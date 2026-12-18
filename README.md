@@ -70,7 +70,7 @@ git clone https://github.com/abhipatnala/coloc-agent-sandbox.git
 cd coloc-agent-sandbox
 
 # Install editable (Python >= 3.11, stdlib only)
-pip install --no-build-isolation --no-deps -e .
+pip install -e .
 
 # Run compile checks and all 27 unit & regression tests
 make check
