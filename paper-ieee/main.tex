@@ -434,6 +434,9 @@ The sharp drop in KV hit rate between $N=48$ ($70.1\%$) and $N=96$ ($28.7\%$) in
 Our repository includes an experimental, unwired prototype (\texttt{copack\_agents/rebalancer.py}) that scrapes \texttt{vLLM /metrics} alongside cgroup~v2 PSI and supports a two-phase \texttt{pre\_shrink\_hook}. Turning this into real elastic RAM sharing requires replacing \texttt{vLLM}'s monolithic CPU KV allocation with independently registered host slabs that can be drained via \texttt{auto\_belady} (\texttt{CLOSED} $\to$ \texttt{IDLE} first) and handed back to cgroup~v2 \texttt{memory.max}—and vice versa—at runtime.
 % cut: slab size is a design proposal with no source :: 128; 256
 
+\textbf{Shared engine process.} All co-located agents send their requests to one \texttt{vLLM} process, so they share its scheduler, its GPU, its CPU KV buffer and its NVMe directory. Per-agent cache salting removes one channel between them: prefix-cache reuse, and the timing signal that such reuse gives. It does not cover the rest. The priority integer of a request depends on other agents' prompt sizes and deferrals, and \texttt{auto\_belady} evicts by other agents' phases, so the latency one agent sees carries information about the others. Nothing forces a caller to use the salt of \texttt{CacheSaltRegistry}, because no gateway sits in front of \texttt{vLLM}. We did not check that offloaded blocks on the CPU and NVMe tiers are keyed by the salted hash. The salt is the first $16$ bytes of the MAC, and per-agent salts give up prefix sharing between agents, including a common system prompt; we have not measured that cost. Agents that do not trust each other need one engine process per trust domain.
+% src: code:copack_agents/priority_proxy.py :: 16
+
 Three additional limitations define our roadmap beyond \texttt{v0.0.1}:
 \begin{enumerate}
   \item \textbf{Engine \& OS Coupling:} \texttt{VLLMPhaseAwareCachePolicy} subclasses \texttt{vLLM 0.35.0}'s internal \texttt{LRUCachePolicy} (\texttt{\_iter\_evictable}, \texttt{\_unindex}), and the sandbox layer requires Linux \texttt{cgroup v2}/\texttt{userfaultfd}/$4\text{ KiB}$ pages. Decoupling engine and sandbox adapters behind clean interfaces (supporting \texttt{vLLM}, SGLang, llama.cpp, Firecracker, and containers) is our next engineering milestone.
@@ -456,6 +459,25 @@ Co-locating stateful agent sandboxes with a local LLM on one tight-RAM Linux hos
 % src: results/density_c_1024.summary.json :: 1024
 % src: results/density_py.summary.json :: 512
 % src: code:copack_agents/config.py :: 5.0
+
+% --- AI-use disclosure: DRAFT ---------------------------------------------
+% Venue rules, as read for this draft:
+%   - IEEE general rule: disclose AI-generated content (text, figures, images,
+%     code) in the acknowledgments; name the system, the sections that use
+%     it and the level of use.
+%   - Some venues want a section with this exact title, counted in the page
+%     limit, that also states the purpose, the extent and the validation done.
+%   - arXiv: report significant use of generative AI in the work itself; a
+%     tool is never an author.
+% Move the text to Acknowledgments if the target venue follows the general
+% rule. Note for the authors: the draft-status marks, the source comments and
+% the wording changes of this revision were prepared with an AI assistant and
+% belong in this list.
+\section*{Use of AI Disclosure}
+{\color{pendingcolor}\textsf{[Draft, for the authors to complete and confirm before any submission. Each bracket must name the real tool, sections and figures. Delete what does not apply.]}}
+
+We used [AI system, vendor and version] to [draft / edit] the text of Sections [list], to write the scripts that draw Figures [list] from our measured data, and to [other use, for example code in the artifact, or the check of the numbers against the results files]. [Confirm or correct: The authors designed the experiments and ran every measurement. No AI system generated data, results or references. The authors checked every number against the results files and every reference against its source, and edited all generated text.] The authors take full responsibility for the content of this paper.
+% ---------------------------------------------------------------------------
 
 \bibliographystyle{IEEEtran}
 \bibliography{references}
