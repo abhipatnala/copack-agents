@@ -1,0 +1,210 @@
+#!/usr/bin/env python3
+"""Check that every number in main.tex has a named source or a pending mark.
+
+Rules that main.tex follows:
+
+* A block is a run of lines with no blank line in it (a paragraph, a table,
+  a figure, an equation, a list).
+* A block that prints numbers ends with comment lines of the form
+      % src: <where> :: <value>; <value>; ...
+  <where> is one of
+      results/<file>   a results file in this repo (a measured number)
+      code:<path>      a file in this repo (a design constant, a setting,
+                       a workload parameter or a line count; not a measurement)
+      derived          arithmetic on numbers that have a source in the paper
+* A number with no source is wrapped in \\pending{<claim id>}{<text>}. Claim ids
+  are rows of the claims tables of the two audits: M<n> memory, I<n> inference.
+* A number that was cut from the text is recorded as
+      % cut: <claim id or reason> :: <value>; ...
+
+The script prints the counts and exits 1 if a number has neither a source nor
+a pending mark, or if a named file does not exist.
+
+Not counted as numbers: text inside \\texttt (identifiers, file names, versions),
+labels, references, citations, layout arguments, and the names in EXEMPT below.
+A number is matched to a source by value within its block, so two equal values
+in one block share one source line. The script does not open the results
+files: it checks that each number names a source, not that the value is right.
+
+Usage: python3 check_sources.py [--list]      (standard library only)
+"""
+import os
+import re
+import sys
+from collections import Counter
+from decimal import Decimal, InvalidOperation
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+REPO = os.path.dirname(HERE)
+
+# Names and versions that hold digits but are not quantities.
+EXEMPT = [
+    r"Python[~ ]?3\.\d+\+?", r"Qwen2\.5", r"Linux~?7\.0", r"\bC11\b", r"cgroup~?v2", r"\bL4\b",
+    r"Turn-0", r"Stage~?0b", r"\bQ[1-4]\b", r"\(\d\)~", r"\d+\\text\{B\}",
+    r"\b14B\b", r"\b7B\b", r"\bFP16\b", r"RAID-0", r"SHA-256", r"HMAC-SHA256",
+    r"\bp50\b", r"\bp95\b", r"Shrt95", r"Hvy95", r"t_0", r"\\mathbb\{1\}",
+    r"\bT4\b", r"\bT5\b", r"\\S\b",
+]
+# Commands whose arguments are layout, labels or identifiers.
+STRIP_CMDS = [
+    (r"\\(?:label|ref|cite|bibliographystyle|bibliography|includegraphics"
+     r"|begin|end|texttt|pendingnote)", None),
+]
+NUM = re.compile(r"\d+(?:\.\d+)?")
+
+
+def norm(tok):
+    try:
+        d = Decimal(tok).normalize()
+    except InvalidOperation:
+        return tok
+    return format(d, "f")
+
+
+def take_group(s, i):
+    """s[i] is '{'. Return (content, index after the matching '}')."""
+    depth = 0
+    for j in range(i, len(s)):
+        if s[j] == "{" and (j == 0 or s[j - 1] != "\\"):
+            depth += 1
+        elif s[j] == "}" and s[j - 1] != "\\":
+            depth -= 1
+            if depth == 0:
+                return s[i + 1:j], j + 1
+    return s[i + 1:], len(s)
+
+
+def strip_command(s, name_re, nargs, keep_last=False):
+    """Remove \\name[opt]{arg}... (nargs brace groups; all groups if None)."""
+    out, pos = [], 0
+    for m in re.finditer(name_re, s):
+        if m.start() < pos:
+            continue
+        out.append(s[pos:m.start()])
+        i = m.end()
+        while i < len(s) and s[i] == "[":
+            i = s.index("]", i) + 1
+        kept, n = "", 0
+        while i < len(s) and s[i] == "{" and (nargs is None or n < nargs):
+            kept, i = take_group(s, i)
+            n += 1
+        out.append(" " + kept + " " if keep_last else " ")
+        pos = i
+    out.append(s[pos:])
+    return "".join(out)
+
+
+def split_pending(s):
+    """Return (text without \\pending marks, list of (id, body))."""
+    marks, out, pos = [], [], 0
+    for m in re.finditer(r"\\pending(?=\{)", s):
+        if m.start() < pos:
+            continue
+        out.append(s[pos:m.start()])
+        cid, i = take_group(s, m.end())
+        body, i = take_group(s, i)
+        marks.append((cid, body))
+        pos = i
+    out.append(s[pos:])
+    return "".join(out), marks
+
+
+def numbers(s):
+    s = strip_command(s, STRIP_CMDS[0][0], None)
+    s = strip_command(s, r"\\(?:setlength|resizebox)", 2)
+    s = strip_command(s, r"\\multicolumn", 2)
+    s = re.sub(r"\[[tbhp!]+\]", " ", s)
+    for pat in EXEMPT:
+        s = re.sub(pat, " ", s)
+    s = s.replace("{,}", "")
+    s = re.sub(r"(?<=\d),(?=\d{3})", "", s)
+    return [norm(t) for t in NUM.findall(s)]
+
+
+def main():
+    show = "--list" in sys.argv
+    lines = open(os.path.join(HERE, "main.tex"), encoding="utf-8").read().split("\n")
+    start = next(i for i, l in enumerate(lines) if l.startswith(r"\begin{document}"))
+    end = next(i for i, l in enumerate(lines) if l.startswith(r"\bibliographystyle"))
+    blocks, cur = [], []
+    for no in range(start + 1, end):
+        if lines[no].strip() == "":
+            if cur:
+                blocks.append(cur)
+            cur = []
+        else:
+            cur.append((no + 1, lines[no]))
+    if cur:
+        blocks.append(cur)
+
+    counts, bad, missing = Counter(), [], set()
+    pend_marks, pend_nums, cut_nums = Counter(), 0, 0
+    files = Counter()
+    for block in blocks:
+        text, src = [], []
+        for no, line in block:
+            st = line.strip()
+            m = re.match(r"%\s*(src|cut):\s*(.*?)\s*::\s*(.*)$", st)
+            if m:
+                vals = [norm(v.strip().lstrip("+-")) for v in m.group(3).split(";") if v.strip()]
+                if m.group(1) == "cut":
+                    cut_nums += len(vals)
+                    continue
+                where = m.group(2)
+                if where.startswith("results/"):
+                    cat, path = "results", where.split()[0]
+                elif where.startswith("code:"):
+                    cat, path = "code", where[5:].split()[0]
+                elif where.startswith("derived"):
+                    cat, path = "derived", None
+                else:
+                    bad.append((no, "unknown source kind: " + where))
+                    continue
+                if path and not os.path.exists(os.path.join(REPO, path)):
+                    missing.add(path)
+                src.append((cat, path, set(vals)))
+            elif st.startswith("%"):
+                continue
+            else:
+                # drop a trailing TeX comment, keep \% signs
+                text.append((no, re.sub(r"(?<!\\)%.*$", "", line)))
+        body = " ".join(t for _, t in text)
+        body, marks = split_pending(body)
+        for cid, inner in marks:
+            pend_marks[cid] += 1
+            pend_nums += len(numbers(inner))
+        first = text[0][0] if text else block[0][0]
+        for tok in numbers(body):
+            for cat, path, vals in src:
+                if tok in vals:
+                    counts[cat] += 1
+                    if path:
+                        files[path] += 1
+                    break
+            else:
+                bad.append((first, "number %s has no source in the block that starts here" % tok))
+
+    backed = counts["results"] + counts["code"] + counts["derived"]
+    print("numbers with a source:           %d" % backed)
+    print("  results file (measured):       %d" % counts["results"])
+    print("  code (constant, setting):      %d" % counts["code"])
+    print("  derived (arithmetic):          %d" % counts["derived"])
+    print("pending marks:                   %d" % sum(pend_marks.values()))
+    print("  numbers inside pending marks:  %d" % pend_nums)
+    print("  claim ids: " + ", ".join("%s x%d" % kv for kv in sorted(
+        pend_marks.items(), key=lambda kv: (kv[0][0], int(re.sub(r"\D", "", kv[0]) or 0)))))
+    print("numbers cut (from % cut: lines): " + str(cut_nums))
+    print("numbers with no source and no pending mark: %d" % sum(
+        1 for _, why in bad if why.startswith("number")))
+    if show:
+        for path, n in sorted(files.items()):
+            print("  %4d  %s" % (n, path))
+    for no, why in bad:
+        print("main.tex:%d: %s" % (no, why))
+    for path in sorted(missing):
+        print("missing file: " + path)
+    return 1 if bad or missing else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
