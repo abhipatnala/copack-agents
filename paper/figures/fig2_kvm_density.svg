@@ -1,0 +1,100 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 360" width="880" height="360" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
+  <title>Firecracker MicroVM Density and Kernel Metadata Wall in Strict 5 GiB RAM</title>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="880" height="360" fill="#FFFFFF"/>
+  <text x="440.0" y="22.0" font-size="13" font-weight="700" fill="#1B365D" text-anchor="middle">Firecracker Zero-Swap MicroVM Density in Strict 5.0 GiB RAM (1,024 Calibrated C VMs = 512 GiB Nominal)</text>
+  <rect x="52.0" y="54.0" width="375.0" height="232.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="239.5" y="44.0" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">(a) VMs Packed Before OOM Wall (5.0 GiB Cap)</text>
+  <line x1="52.0" y1="286.0" x2="427.0" y2="286.0" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="46.0" y="289.5" font-size="9.5" font-weight="500" fill="#475569" text-anchor="end">0</text>
+  <line x1="52.0" y1="235.7" x2="427.0" y2="235.7" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="239.2" font-size="9.5" font-weight="500" fill="#475569" text-anchor="end">256</text>
+  <line x1="52.0" y1="185.3" x2="427.0" y2="185.3" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="188.8" font-size="9.5" font-weight="500" fill="#475569" text-anchor="end">512</text>
+  <line x1="52.0" y1="135.0" x2="427.0" y2="135.0" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="138.5" font-size="9.5" font-weight="500" fill="#475569" text-anchor="end">768</text>
+  <line x1="52.0" y1="84.7" x2="427.0" y2="84.7" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="88.2" font-size="9.5" font-weight="500" fill="#475569" text-anchor="end">1024</text>
+  <line x1="52.0" y1="84.7" x2="427.0" y2="84.7" stroke="#0D9488" stroke-width="1.2" stroke-dasharray="5,3"/>
+  <rect x="64.0" y="283.8" width="40.0" height="2.2" rx="3.0" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="84.0" y="278.8" font-size="9" font-weight="700" fill="#DC2626" text-anchor="middle">11 (OOM)</text>
+  <text x="84.0" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">No-Swap</text>
+  <text x="84.0" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Unique</text>
+  <rect x="126.2" y="260.8" width="40.0" height="25.2" rx="3.0" fill="#EA580C" stroke="none" stroke-width="0"/>
+  <text x="146.2" y="255.8" font-size="9" font-weight="700" fill="#EA580C" text-anchor="middle">128 (OOM)</text>
+  <text x="146.2" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">No-Swap</text>
+  <text x="146.2" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Golden</text>
+  <rect x="188.4" y="223.1" width="40.0" height="62.9" rx="3.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <text x="208.4" y="218.1" font-size="9" font-weight="700" fill="#D97706" text-anchor="middle">320 (OOM)</text>
+  <text x="208.4" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">8G Swap</text>
+  <text x="208.4" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Golden</text>
+  <rect x="250.6" y="108.3" width="40.0" height="177.7" rx="3.0" fill="#B45309" stroke="none" stroke-width="0"/>
+  <text x="270.6" y="103.3" font-size="9" font-weight="700" fill="#B45309" text-anchor="middle">904 (OOM)</text>
+  <text x="270.6" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">32G Swap</text>
+  <text x="270.6" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Golden</text>
+  <rect x="312.8" y="84.7" width="40.0" height="201.3" rx="3.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <text x="332.8" y="79.7" font-size="9" font-weight="700" fill="#2563EB" text-anchor="middle">1,024</text>
+  <text x="332.8" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">Coloco</text>
+  <text x="332.8" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Base uffd</text>
+  <rect x="375.0" y="84.7" width="40.0" height="201.3" rx="3.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="395.0" y="79.7" font-size="9" font-weight="700" fill="#0D9488" text-anchor="middle">1,024</text>
+  <text x="395.0" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">Coloco</text>
+  <text x="395.0" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Clustered</text>
+  <text x="14.0" y="170.0" font-size="10" font-weight="600" fill="#475569" text-anchor="middle" transform="rotate(-90 14.0 170.0)">VMs Intact</text>
+  <text x="239.5" y="346.0" font-size="9.5" font-weight="500" fill="#475569" text-anchor="middle">Coloco clustered SSD delta: 37.53 GiB (0 OOM, 100/100 checksum verified)</text>
+  <rect x="492.0" y="54.0" width="362.0" height="232.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="673.0" y="44.0" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">(b) Non-Swappable Kernel RAM vs. Packed VMs</text>
+  <line x1="492.0" y1="286.0" x2="854.0" y2="286.0" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="486.0" y="289.5" font-size="9" font-weight="500" fill="#475569" text-anchor="end">0.0G</text>
+  <line x1="492.0" y1="248.9" x2="854.0" y2="248.9" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="486.0" y="252.4" font-size="9" font-weight="500" fill="#475569" text-anchor="end">0.5G</text>
+  <line x1="492.0" y1="211.8" x2="854.0" y2="211.8" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="486.0" y="215.3" font-size="9" font-weight="500" fill="#475569" text-anchor="end">1.0G</text>
+  <line x1="492.0" y1="174.6" x2="854.0" y2="174.6" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="486.0" y="178.1" font-size="9" font-weight="500" fill="#475569" text-anchor="end">1.5G</text>
+  <line x1="492.0" y1="137.5" x2="854.0" y2="137.5" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="486.0" y="141.0" font-size="9" font-weight="500" fill="#475569" text-anchor="end">2.0G</text>
+  <line x1="492.0" y1="100.4" x2="854.0" y2="100.4" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="486.0" y="103.9" font-size="9" font-weight="500" fill="#475569" text-anchor="end">2.5G</text>
+  <line x1="492.0" y1="63.3" x2="854.0" y2="63.3" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="486.0" y="66.8" font-size="9" font-weight="500" fill="#475569" text-anchor="end">3.0G</text>
+  <line x1="492.0" y1="54.0" x2="492.0" y2="286.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="492.0" y="300.0" font-size="9.5" font-weight="500" fill="#475569" text-anchor="middle">0</text>
+  <line x1="580.3" y1="54.0" x2="580.3" y2="286.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="2,4"/>
+  <text x="580.3" y="300.0" font-size="9.5" font-weight="500" fill="#475569" text-anchor="middle">256</text>
+  <line x1="668.5" y1="54.0" x2="668.5" y2="286.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="2,4"/>
+  <text x="668.5" y="300.0" font-size="9.5" font-weight="500" fill="#475569" text-anchor="middle">512</text>
+  <line x1="756.8" y1="54.0" x2="756.8" y2="286.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="2,4"/>
+  <text x="756.8" y="300.0" font-size="9.5" font-weight="500" fill="#475569" text-anchor="middle">768</text>
+  <line x1="845.0" y1="54.0" x2="845.0" y2="286.0" stroke="#E2E8F0" stroke-width="0.8" stroke-dasharray="2,4"/>
+  <text x="845.0" y="300.0" font-size="9.5" font-weight="500" fill="#475569" text-anchor="middle">1024</text>
+  <text x="673.0" y="316.0" font-size="10" font-weight="600" fill="#475569" text-anchor="middle">Number of Packed MicroVMs (N)</text>
+  <text x="446.0" y="170.0" font-size="10" font-weight="600" fill="#475569" text-anchor="middle" transform="rotate(-90 446.0 170.0)">Kernel RAM (GiB)</text>
+  <polyline fill="none" stroke="#DC2626" stroke-width="2.4" points="494.8,284.1 497.5,282.3 500.3,280.4 503.0,278.6 508.5,274.8 514.1,271.1 525.1,263.7 536.1,256.3 558.2,241.4 580.3,226.5 624.4,196.8 668.5,167.1 756.8,107.7 803.7,77.7"/>
+  <circle cx="803.7" cy="77.7" r="4.2" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="797.7" y="68.7" font-size="9" font-weight="700" fill="#DC2626" text-anchor="end">OOM @ 905 (2.81 GiB)</text>
+  <polyline fill="none" stroke="#D97706" stroke-width="2.4" stroke-dasharray="4,3" points="494.8,284.1 497.5,282.3 500.3,280.4 503.0,278.6 508.5,274.8 514.1,271.1 525.1,263.7 536.1,256.3 558.2,241.4 580.3,226.5 602.3,212.8"/>
+  <circle cx="602.3" cy="212.8" r="4.2" fill="#D97706" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="608.3" y="215.8" font-size="8.5" font-weight="700" fill="#D97706" text-anchor="start">OOM @ 321</text>
+  <polyline fill="none" stroke="#0D9488" stroke-width="2.4" points="494.8,284.1 497.5,282.2 500.3,280.2 503.0,278.3 508.5,274.5 514.1,270.6 525.1,265.0 536.1,263.3 558.2,262.8 580.3,263.0 624.4,263.0 668.5,262.9 756.8,262.9 845.0,262.7 845.0,267.4"/>
+  <circle cx="845.0" cy="267.4" r="4.2" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="841.0" y="257.4" font-size="9" font-weight="700" fill="#0D9488" text-anchor="end">0.25 GiB @ 1,024 (0 OOM)</text>
+  <rect x="502.0" y="62.0" width="198.0" height="56.0" rx="4.0" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.0"/>
+  <line x1="510.0" y1="73.0" x2="528.0" y2="73.0" stroke="#DC2626" stroke-width="2.3"/>
+  <text x="534.0" y="76.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">Linux 32 GiB Swap (OOM @ 905)</text>
+  <line x1="510.0" y1="89.0" x2="528.0" y2="89.0" stroke="#D97706" stroke-width="2.3" stroke-dasharray="4,3"/>
+  <text x="534.0" y="92.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">Linux 8 GiB Swap (OOM @ 321)</text>
+  <line x1="510.0" y1="105.0" x2="528.0" y2="105.0" stroke="#0D9488" stroke-width="2.3"/>
+  <text x="534.0" y="108.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">Coloco Zero-Swap (1,024 ok)</text>
+  <text x="673.0" y="346.0" font-size="9.5" font-weight="600" fill="#1B365D" text-anchor="middle">Exiting idle microVMs reclaims 100% of page tables &amp; KVM slab (11.2x lower kernel RAM)</text>
+</svg>

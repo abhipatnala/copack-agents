@@ -1,0 +1,6 @@
+model,policy,priority,makespan_s,ttft_p50_ms,ttft_p95_ms,short_p95_ms,heavy_p95_ms,heavy_max_ms,nvme_read_gb,nvme_write_gb
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,lru_fcfs,False,512.27,28495.8,112320.4,72128.9,229542.7,245892.3,201.33,32.64
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,arc_pri,True,438.99,8387.6,114460.3,55593.3,155771.3,250777.5,158.91,32.6
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,high_q_pri,True,487.75,7681.0,123831.0,34731.0,172026.1,223215.8,208.36,31.8
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,low_q_pri,True,423.05,10602.1,98585.3,52420.3,124648.6,176993.9,153.61,32.13
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,auto_belady_aged_pri,True,413.21,6954.1,115180.2,34617.5,130824.1,183590.8,145.45,32.36

@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "coloc-agent-sandbox"
+version = "0.0.1"
+description = "Coloco: zero-swap microVM density coordinator and phase-aware vLLM KV-cache scheduler for co-located AI coding agents"
+readme = "README.md"
+license = { text = "Apache-2.0" }
+authors = [
+  { name = "Avinash Patnala" }
+]
+requires-python = ">=3.11"
+dependencies = []
+keywords = [
+  "ai-agents",
+  "firecracker",
+  "microvm",
+  "vllm",
+  "kv-cache",
+  "scheduler",
+  "userfaultfd",
+  "cgroup-v2",
+  "unified-memory",
+]
+classifiers = [
+  "Development Status :: 3 - Alpha",
+  "Intended Audience :: Developers",
+  "Intended Audience :: Science/Research",
+  "License :: OSI Approved :: Apache Software License",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: System :: Operating Systems",
+  "Topic :: Scientific/Engineering :: Artificial Intelligence",
+]
+
+[project.scripts]
+coloc-sandbox = "coloc_sandbox.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["coloc_sandbox*", "benchmarks*"]

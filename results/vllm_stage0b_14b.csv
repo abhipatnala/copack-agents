@@ -1,0 +1,7 @@
+model,cpu_buf,ctx_tokens,cold_ms,gpu_hit_ms,reload_ms,speedup_vs_cold,nvme_read_mb
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,2.0G_cliff,8192,4887.3,184.4,2176.9,2.25,1344.0
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,2.0G_cliff,16384,10578.2,205.6,13464.6,0.79,4032.0
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,2.0G_cliff,24576,17378.6,225.1,19962.3,0.87,4032.0
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,6.0G_fixed,8192,5177.1,185.4,2167.4,2.39,1344.0
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,6.0G_fixed,16384,10626.9,200.0,4092.2,2.6,2592.0
+Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,6.0G_fixed,24576,17152.4,224.2,6010.5,2.85,3840.0

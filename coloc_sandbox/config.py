@@ -1,0 +1,240 @@
+"""Configuration dataclasses, security validation, and vLLM staging-cliff guards."""
+
+from __future__ import annotations
+
+import json
+import os
+import stat
+from dataclasses import asdict, dataclass, field
+from pathlib import Path
+from typing import Any
+
+
+# Measured KV bytes per token for benchmarked open models (BF16 / GPTQ-Int4)
+MODEL_KV_BYTES_PER_TOKEN: dict[str, int] = {
+    "Qwen/Qwen2.5-7B-Instruct": 56 * 1024,          # 56 KiB/tok
+    "Qwen/Qwen2.5-Coder-7B-Instruct": 56 * 1024,    # 56 KiB/tok
+    "Qwen/Qwen2.5-Coder-14B-Instruct": 192 * 1024,  # 192 KiB/tok
+    "Qwen/Qwen3-30B-A3B-GPTQ-Int4": 96 * 1024,      # 96 KiB/tok
+}
+
+
+def ensure_private_dir(path: str | Path, mode: int = 0o700) -> Path:
+    """Create directory with restricted permissions (0700 by default)."""
+    p = Path(path)
+    p.mkdir(parents=True, exist_ok=True)
+    os.chmod(p, mode)
+    return p
+
+
+def atomic_write_json(path: str | Path, payload: Any, mode: int = 0o600) -> None:
+    """Atomically write JSON with O_NOFOLLOW and restricted mode (0600)."""
+    target = Path(path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_name(f".{target.name}.{os.getpid()}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0)
+    data = json.dumps(payload, separators=(",", ":")).encode("utf-8")
+    fd = os.open(str(tmp), flags, mode)
+    try:
+        os.write(fd, data)
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+    os.chmod(tmp, mode)
+    os.replace(tmp, target)
+
+
+def check_no_symlink(path: str | Path) -> None:
+    p = Path(path)
+    if p.exists() and p.is_symlink():
+        raise ValueError(f"Refusing symlink path for security: {p}")
+
+
+@dataclass
+class PathsConfig:
+    work_dir: str = "/mnt/nvme/coloc"
+    snapshots_dir: str = "/mnt/nvme/coloc/snapshots"
+    sockets_dir: str = "/mnt/nvme/coloc/sockets"
+    logs_dir: str = "/mnt/nvme/coloc/logs"
+    golden_dir: str = "/mnt/nvme/coloc/golden"
+    kv_dir: str = "/mnt/nvme/coloc/kvcache"
+    diff_ring_path: str = "/dev/shm/coloc_diff_ring.slot"
+    io_gate_path: str = "/dev/shm/coloc_io_gate.shm"
+    phase_map_path: str = "/dev/shm/coloc_agent_phases.json"
+    bin_dir: str = "./bin"
+    firecracker_bin: str = "/usr/local/bin/firecracker"
+    kernel_path: str = "/mnt/nvme/coloc/assets/vmlinux"
+    rootfs_path: str = "/mnt/nvme/coloc/assets/rootfs.ext4"
+
+    def validate(self) -> None:
+        for attr in (
+            "work_dir",
+            "snapshots_dir",
+            "sockets_dir",
+            "logs_dir",
+            "golden_dir",
+            "kv_dir",
+            "diff_ring_path",
+            "io_gate_path",
+            "phase_map_path",
+        ):
+            val = getattr(self, attr)
+            if not val or ".." in Path(val).parts:
+                raise ValueError(f"Invalid path for {attr}: {val!r}")
+            check_no_symlink(val)
+
+    def ensure_dirs(self) -> None:
+        self.validate()
+        for d in (
+            self.work_dir,
+            self.snapshots_dir,
+            self.sockets_dir,
+            self.logs_dir,
+            self.golden_dir,
+            self.kv_dir,
+        ):
+            ensure_private_dir(d, 0o700)
+
+
+@dataclass
+class CoordinatorConfig:
+    backend: str = "uffd"  # "uffd" | "file"
+    cgroup_name: str = "bench_fc2"
+    memory_max_mb: int = 5120  # 5.0 GiB strict cap
+    swap_max_mb: int = 0       # 0 = zero-swap enforced
+    high_wm_frac: float = 0.72
+    admit_cap_frac: float = 0.88
+    inflight_reserve_mb: float = 80.0
+    cooldown_s: float = 0.5
+    thrash_window_s: float = 10.0
+    guest_mem_mb: int = 672    # 512 MiB workload + 160 MiB kernel headroom
+    vcpu_count: int = 1
+    vsock_port: int = 5252
+    # File backend tuning
+    drop_shadow_cache: bool = True
+    readahead_kb: int = 128
+    # UFFD backend tuning (v2 exact defaults: cluster_kb=4, prefetch_hot=False)
+    uffd_cluster_kb: int = 4
+    uffd_prefetch_hot: bool = False
+    uffd_zero_fastpath: bool = False
+    # v2.1 Intelligent Optimizations (opt-in so pure v2 and v2.1 can be A/B tested)
+    smart_mode: bool = False
+    adaptive_watermark: bool = False
+    psi_backoff_threshold_avg10: float = 2.0
+    smart_max_wm_frac: float = 0.84
+    merge_in_cgroup: bool = False
+    merge_direct_io: bool = False
+    pipelined_freeze: bool = False
+    enable_io_gate: bool = True
+    paths: PathsConfig = field(default_factory=PathsConfig)
+
+    def apply_smart_defaults(self) -> None:
+        """Enable v2.1 intelligent optimizations when smart_mode=True."""
+        if not self.smart_mode:
+            return
+        self.adaptive_watermark = True
+        self.merge_in_cgroup = True
+        # Buffered pwrite + fdatasync + POSIX_FADV_DONTNEED coalesces scattered 4 KiB
+        # random diffs ~10x faster than per-page O_DIRECT while leaving 0 MiB page cache.
+        self.merge_direct_io = False
+        self.pipelined_freeze = True
+        if self.backend == "uffd":
+            if self.uffd_cluster_kb == 4:
+                self.uffd_cluster_kb = 32
+            self.uffd_prefetch_hot = True
+            self.uffd_zero_fastpath = True
+
+    def validate(self) -> None:
+        if self.backend not in ("uffd", "file"):
+            raise ValueError(f"Unsupported backend: {self.backend!r}")
+        if self.memory_max_mb < 256:
+            raise ValueError(f"memory_max_mb too small: {self.memory_max_mb}")
+        if self.swap_max_mb < 0:
+            raise ValueError(f"swap_max_mb cannot be negative: {self.swap_max_mb}")
+        if not (0.30 <= self.high_wm_frac < self.admit_cap_frac <= 0.98):
+            raise ValueError(
+                f"Invalid watermarks: high_wm_frac={self.high_wm_frac}, "
+                f"admit_cap_frac={self.admit_cap_frac}"
+            )
+        if self.uffd_cluster_kb not in (4, 8, 16, 32, 64, 128, 256):
+            raise ValueError(f"uffd_cluster_kb must be power of 2 in 4..256: {self.uffd_cluster_kb}")
+        self.paths.validate()
+
+
+@dataclass
+class VLLMConfig:
+    model: str = "Qwen/Qwen2.5-Coder-14B-Instruct"
+    max_prompt_tokens: int = 24576
+    cpu_bytes_to_use: int = int(6.0 * 1024**3)
+    kv_bytes_per_token: int | None = None
+    nvme_dir: str = "/mnt/nvme/coloc/kvcache"
+    block_size: int = 256
+    policy_mode: str = "auto_belady"  # "high_queue" | "low_queue" | "eta_s" | "auto_belady"
+    scheduling_policy: str = "priority"  # "fcfs" | "priority"
+    safety_margin: float = 1.25
+
+    def single_prompt_kv_bytes(self) -> int:
+        bpt = self.kv_bytes_per_token or MODEL_KV_BYTES_PER_TOKEN.get(self.model)
+        if bpt is None:
+            raise ValueError(
+                f"Unknown kv_bytes_per_token for model {self.model!r}; specify explicitly."
+            )
+        return self.max_prompt_tokens * bpt
+
+    def validate(self) -> None:
+        if self.policy_mode not in ("high_queue", "low_queue", "eta_s", "auto_belady"):
+            raise ValueError(f"Invalid policy_mode: {self.policy_mode!r}")
+        if self.scheduling_policy not in ("fcfs", "priority"):
+            raise ValueError(f"Invalid scheduling_policy: {self.scheduling_policy!r}")
+        single_kv = self.single_prompt_kv_bytes()
+        min_cpu = int(single_kv * self.safety_margin)
+        if self.cpu_bytes_to_use < min_cpu:
+            raise ValueError(
+                f"vLLM CPU staging-buffer cliff detected! "
+                f"Single {self.max_prompt_tokens}-tok prompt KV for {self.model} is "
+                f"{single_kv / (1024**3):.2f} GiB, requiring cpu_bytes_to_use >= "
+                f"{min_cpu / (1024**3):.2f} GiB (got {self.cpu_bytes_to_use / (1024**3):.2f} GiB). "
+                f"Below this cliff, NVMe reload thrashes to 0.77x-0.85x (slower than cold prefill)."
+            )
+
+    def to_kv_transfer_config(self, phase_map_path: str) -> dict[str, Any]:
+        self.validate()
+        return {
+            "kv_connector": "OffloadingConnector",
+            "kv_role": "kv_both",
+            "kv_connector_extra_config": {
+                "spec_name": "TieringOffloadingSpec",
+                "cpu_bytes_to_use": self.cpu_bytes_to_use,
+                "block_size": self.block_size,
+                "eviction_policy": "VLLMPhaseAwareCachePolicy",
+                "cache_policy_module_path": "coloc_sandbox.vllm_phase_policy",
+                "secondary_tiers": [
+                    {
+                        "type": "fs",
+                        "root_dir": self.nvme_dir,
+                        "n_read_threads": 16,
+                        "n_write_threads": 16,
+                    }
+                ],
+                "phase_map_path_hint": phase_map_path,
+                "policy_mode_hint": self.policy_mode,
+            },
+        }
+
+
+def save_config(cfg: CoordinatorConfig, path: str | Path) -> None:
+    cfg.validate()
+    atomic_write_json(path, asdict(cfg), mode=0o600)
+
+
+def load_config(path: str | Path) -> CoordinatorConfig:
+    check_no_symlink(path)
+    st = os.stat(path)
+    if stat.S_ISLNK(st.st_mode):
+        raise ValueError(f"Symlink rejected: {path}")
+    raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    paths = PathsConfig(**raw.pop("paths", {}))
+    cfg = CoordinatorConfig(paths=paths, **raw)
+    cfg.apply_smart_defaults()
+    cfg.validate()
+    return cfg

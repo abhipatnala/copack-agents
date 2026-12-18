@@ -1,0 +1,57 @@
+{
+  "integrity": [
+    {
+      "backend": "file",
+      "smart_mode": false,
+      "cycles": 25,
+      "passed": true,
+      "final_verify": "OK 131072 81575 42",
+      "wake_p50_ms": 56.22,
+      "wake_max_ms": 61.63,
+      "touch_p50_ms": 390.11,
+      "avg_diff_mb": 22.66,
+      "uffd_coalesced_pages": 0,
+      "uffd_prefetch_pages": 0
+    },
+    {
+      "backend": "uffd",
+      "smart_mode": false,
+      "cycles": 25,
+      "passed": true,
+      "final_verify": "OK 131072 81575 42",
+      "wake_p50_ms": 112.24,
+      "wake_max_ms": 132.47,
+      "touch_p50_ms": 1109.19,
+      "avg_diff_mb": 516.87,
+      "uffd_coalesced_pages": 0,
+      "uffd_prefetch_pages": 0
+    },
+    {
+      "backend": "uffd",
+      "smart_mode": true,
+      "cycles": 25,
+      "passed": true,
+      "final_verify": "OK 131072 81575 42",
+      "wake_p50_ms": 86.15,
+      "wake_max_ms": 139.99,
+      "touch_p50_ms": 1715.87,
+      "avg_diff_mb": 516.72,
+      "uffd_coalesced_pages": 668490,
+      "uffd_prefetch_pages": 2532137
+    }
+  ],
+  "rng": [
+    {
+      "backend": "file",
+      "rng_a": "RNG af3760bf82c06e11a27489ea99cb166c",
+      "rng_b": "RNG ea54550801cc907b043f2486dd8150ef",
+      "rng_unique": true
+    },
+    {
+      "backend": "uffd",
+      "rng_a": "RNG e40ef90d4ddaf5237746221a1776c8cc",
+      "rng_b": "RNG 6f09e2b796455f44849356632f9b74a4",
+      "rng_unique": true
+    }
+  ]
+}

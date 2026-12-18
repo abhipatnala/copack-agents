@@ -1,0 +1,47 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+jobs:
+  build-c-helpers:
+    name: Build C helpers (Linux GCC -Werror)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y gcc libc6-dev
+      - name: Compile C helpers with -O2 -Wall -Wextra -Werror
+        run: make build
+      - name: Verify binaries exist
+        run: ls -lh bin/uffd_daemon bin/merge_diff bin/pagemap_trim bin/memtouch_vsock
+
+  python-tests:
+    name: Python ${{ matrix.python-version }} unit tests & CLI checks
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python-version: ["3.11", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Install package (editable)
+        run: pip install --no-build-isolation --no-deps -e .
+      - name: Compile-check all Python modules
+        run: python3 -m compileall -q coloc_sandbox benchmarks tests
+      - name: Run unit test suite
+        run: python3 -m unittest discover -s tests -v
+      - name: Verify CLI staging-cliff guard rejects undersized CPU KV buffer
+        run: |
+          if coloc-sandbox gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct --max-prompt-tokens 24576 --cpu-gb 2.0; then
+            echo "Expected staging-cliff rejection!" >&2
+            exit 1
+          fi
+          coloc-sandbox gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct --max-prompt-tokens 24576 --cpu-gb 6.0 > /dev/null
+      - name: Verify data-driven paper figure generator
+        run: python3 paper/generate_figures.py

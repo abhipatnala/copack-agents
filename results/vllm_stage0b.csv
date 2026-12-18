@@ -1,0 +1,5 @@
+model,cpu_buf,ctx_tokens,cold_ms,gpu_hit_ms,reload_ms,speedup_vs_cold,nvme_read_mb
+Qwen/Qwen2.5-Coder-7B-Instruct,2.0G,4096,1065.2,100.9,91.6,11.63,0.0
+Qwen/Qwen2.5-Coder-7B-Instruct,2.0G,8192,2011.2,110.3,104.5,19.25,0.0
+Qwen/Qwen2.5-Coder-7B-Instruct,2.0G,16384,4098.2,127.0,124.8,32.84,0.0
+Qwen/Qwen2.5-Coder-7B-Instruct,2.0G,24576,6627.2,158.9,152.6,43.44,0.0

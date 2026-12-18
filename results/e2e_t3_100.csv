@@ -1,0 +1,4 @@
+trace,profile,mode,kv_gb,sb_gb,sleep_floor_s,makespan_s,ttft_p50_ms,ttft_p95_ms,wait_p95_ms,turn_p95_s,sb_write_mb,sb_read_mb,kv_read_mb,kv_cpu_hits,ram_peak_gb,swap_peak_gb,trims,diffs,restores,io_gate_yields,oom_kills,errors
+T3_sparse_desktop_n100,qwen25_7b_a100,B0_swap_golden,3.0,7.0,165.01,184.83,451.1,2403.3,0.0,13.29,10445.4,210317.8,31136.0,0,7.0,8.2,0,0,0,0,0,0
+T3_sparse_desktop_n100,qwen25_7b_a100,V4_uffd,5.0,5.0,165.01,178.38,269.5,815.6,178.8,8.09,7979.1,10774.4,30254.0,63,3.9,0.0,0,156,131,196,0,0
+T3_sparse_desktop_n100,qwen25_7b_a100,V5_smart_uffd,5.0,5.0,165.01,178.72,273.4,811.6,290.1,8.14,8889.4,15740.1,30254.0,63,4.55,0.0,0,195,143,929,0,0
