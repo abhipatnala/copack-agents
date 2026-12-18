@@ -1,6 +1,6 @@
 # Coloco (`coloc-agent-sandbox` v0.0.1)
 
-[![CI](https://github.com/avinashpatnala/coloc-agent-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/avinashpatnala/coloc-agent-sandbox/actions/workflows/ci.yml)
+[![CI](https://github.com/abhipatnala/coloc-agent-sandbox/actions/workflows/ci.yml/badge.svg)](https://github.com/abhipatnala/coloc-agent-sandbox/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 
@@ -66,7 +66,7 @@ All datasets are checked into [`results/`](results/). Because GCP L4 GPU instanc
 ## Quickstart
 
 ```bash
-git clone https://github.com/<your-username>/coloc-agent-sandbox.git
+git clone https://github.com/abhipatnala/coloc-agent-sandbox.git
 cd coloc-agent-sandbox
 
 # Install editable (Python >= 3.11, stdlib only)
