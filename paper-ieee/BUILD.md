@@ -1,25 +1,89 @@
 # IEEE version of the paper
 
-This folder holds the paper in the IEEEtran conference class. It is a port of
-`paper/main.tex` (acmart). The text, sections, tables, figures and references
-are the same as in `paper/`. Only the layout changed.
+This folder holds the paper in the IEEEtran conference class. It started as a
+port of `paper/main.tex` (acmart) with the same text. The text has changed
+since then: see "What changed against paper/main.tex" below.
 
 ## Build
 
-You need Docker and a TeX Live image named `paper-tex` (TeX Live 2026, built
-from `texlive/texlive:latest-small` with `ieeetran`, `booktabs`, `microtype`,
-`xcolor`, `caption` and the Times fonts installed through `tlmgr`).
+You need Docker and `python3` (standard library only). Nothing else: the
+recipe for the TeX image is `Dockerfile` in this folder.
 
 ```
 ./build.sh
 ```
 
-The script runs pdflatex, bibtex, pdflatex and pdflatex in the container and
-writes `main.pdf` here. It stops on the first LaTeX error and then prints the
-warnings of the last pass. The image already has `IEEEtran.cls` and
-`IEEEtran.bst`, so this folder does not carry copies of them.
+The script:
+
+1. builds the image `copack-paper-tex` from `./Dockerfile` if it does not
+   exist yet (a few minutes, once; it downloads packages from CTAN);
+2. runs pdflatex, bibtex, pdflatex and pdflatex in the image and writes
+   `main.pdf` here;
+3. stops on the first LaTeX error, and fails if a reference or a citation is
+   undefined;
+4. runs `check_sources.py` and prints its counts.
+
+The full output of every pass is in `build.log`.
+
+### The image
+
+| Part | Value |
+|---|---|
+| Base | `texlive/texlive` (public image of the Island of TeX project), scheme small, TeX Live 2026 |
+| Pin | by digest, in the `TEXLIVE_IMAGE` argument of `Dockerfile` |
+| Added with `tlmgr` | `ieeetran cite booktabs microtype xcolor psnfss times helvetic courier collection-fontsrecommended` |
+| Class and style files | `IEEEtran.cls` and `IEEEtran.bst` come from the image; this folder carries no copies |
+
+Limits of the pin, stated plainly:
+
+- The base image is fixed by its digest. The packages that `tlmgr` adds come
+  from the current CTAN mirror, so two image builds on different days can
+  differ in package versions inside TeX Live 2026.
+- When TeX Live 2027 is released, `tlmgr` in this base will refuse the new
+  repository. Then either set the build argument `TLMGR_REPO` to the frozen
+  2026 repository (the `tlnet-final` folder of a TeX Live historic archive),
+  or move `TEXLIVE_IMAGE` to a newer digest.
+- To use an image you already have, run `PAPER_TEX_IMAGE=<name> ./build.sh`.
+  Any TeX Live image with the packages above works.
+
+### What is tracked
+
+`main.tex`, `references.bib`, `figures/*.pdf`, `Dockerfile`, `build.sh`,
+`check_sources.py`, `BUILD.md` and `.gitignore`. Build outputs (`main.pdf`,
+`*.aux`, `*.bbl`, `*.blg`, `*.log`, `*.out`) are in `.gitignore` and are never
+committed.
+
+## Draft status marks and the source check
+
+The draft says which of its numbers are open:
+
+- `\pending{<claim id>}{<text>}` prints `<text>` in colour, followed by the
+  claim id. It marks a number that no results file backs today, or a claim
+  that is wrong as written. Ids are rows of the claims tables of the two
+  audits of the draft: `M<n>` memory side, `I<n>` inference side.
+- `\pendingnote{<claim id>}{<note>}` prints a one-line note that names the
+  experiment that settles the claim.
+- Every other number has a source. Each block of `main.tex` (a paragraph, a
+  table, a figure, an equation) ends with comment lines
+  `% src: <where> :: <values>`. `<where>` is `results/<file>` for a measured
+  number, `code:<path>` for a design constant, a setting or a line count, or
+  `derived` for arithmetic on sourced numbers.
+- A number that was cut is recorded as `% cut: <reason> :: <values>`.
+
+`python3 check_sources.py` counts the numbers of each kind and exits 1 if a
+number has neither a source nor a pending mark, or if a named file does not
+exist. Its limits: it matches a number to a source by value inside one block;
+it skips text in `\texttt` (identifiers, file names, versions) and the notes;
+it does not open the results files, so it shows that each number names a
+source, not that the value is right.
+
+When a rerun backs a marked claim, replace the `\pending` with the new text
+and add its `% src:` line. When none is left, remove the macros and the legend
+under the abstract.
 
 ## What changed against paper/main.tex
+
+Layout (the port):
 
 | Part | paper/ (acmart) | paper-ieee/ (IEEEtran) |
 |---|---|---|
@@ -30,17 +94,30 @@ warnings of the last pass. The image already has `IEEEtran.cls` and
 | Table III | `table*` | scaled to the text width with `\resizebox` |
 | Two `f` clamp functions after Eq. 2 | one display line | two lines in `gather*`, so they fit one column |
 
-The files `references.bib` and `figures/*.pdf` are byte copies of the files in
-`paper/`. No sentence of the text changed.
+Text (after the port; `git log -- paper-ieee/main.tex` has one commit for each):
 
-The port adds no copyright notice, no conference name and nothing that claims
-publication.
+| Change | What |
+|---|---|
+| Numbers | Six values corrected against the results files; numbers with no results file cut or marked `\pending`; a `% src:` comment for every other number |
+| Claims | Claims that the code or the results do not support as written are marked `\pending`, each with a note that names the experiment |
+| Names | The priority rule is a deadline rule with a capped size term (the figures still say "VFT"); `auto_belady` is a phase-conditioned next-use heuristic; `cache_salt` is per-agent cache salting, a mitigation |
+| Limitations | A paragraph on the shared engine process and what the salt does not cover |
+| AI use | A "Use of AI Disclosure" section, as a draft for the authors to complete |
 
-## Known issues, left for the rewrite
+Not changed: the thesis of the abstract, the framing of the introduction, the
+Related Work section, `references.bib` and the figure files, which are byte
+copies of `paper/figures/`.
 
-- Upstream has no keyword list, so the port has no `IEEEkeywords` block.
-- The abstract has two paragraphs. IEEE abstracts are one paragraph, and the
-  gap between the two paragraphs stretches on page 1.
+The paper carries no copyright notice, no conference name and nothing that
+claims publication.
+
+## Known issues
+
+- Upstream has no keyword list, so there is no `IEEEkeywords` block.
+- The abstract has two paragraphs and carries draft notes. IEEE abstracts are
+  one paragraph.
+- The figures and Related Work still use the name "VFT" and "virtual finish
+  times" for the priority rule.
 - Table III is about 72 pt wider than the text at its natural size. The scaled
   table has very small type.
 - One overfull line of 4.7 pt in Section III-B (the paragraph that starts
@@ -53,7 +130,5 @@ publication.
   This is the same as upstream.
 - The figure PDFs embed Helvetica Neue and Arial subsets from the tool that
   drew them.
-- `paper/main.tex` itself does not build in the `paper-tex` image, which has
-  no `acmart.cls`. With acmart added it builds with one class error (no
-  country in the affiliation) and falls back to Computer Modern because the
-  acmart fonts are absent.
+- `paper/main.tex` itself does not build in this image, which has no
+  `acmart.cls`.
