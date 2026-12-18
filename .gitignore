@@ -1,0 +1,40 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Compiled C helpers & temporary build artifacts
+bin/
+*.o
+*.so
+
+# LaTeX build intermediates (keep paper/main.tex, paper/references.bib, paper/figures/, paper/main.pdf)
+paper/*.aux
+paper/*.bbl
+paper/*.blg
+paper/*.fdb_latexmk
+paper/*.fls
+paper/*.log
+paper/*.out
+paper/*.synctex.gz
+paper/*.toc
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+
+# Runtime / benchmark scratch logs
+results/*.log
+results/*.done
+/mnt/

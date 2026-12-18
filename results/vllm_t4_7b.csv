@@ -1,0 +1,6 @@
+model,policy,priority,makespan_s,ttft_p50_ms,ttft_p95_ms,short_p95_ms,heavy_p95_ms,heavy_max_ms,nvme_read_gb,nvme_write_gb
+Qwen/Qwen2.5-Coder-7B-Instruct,lru_fcfs,False,129.03,3006.7,11592.6,9551.9,30489.3,39519.9,27.41,9.56
+Qwen/Qwen2.5-Coder-7B-Instruct,arc_fcfs,False,117.0,2912.2,7278.2,7158.9,9681.3,10634.1,14.11,9.56
+Qwen/Qwen2.5-Coder-7B-Instruct,high_q_fcfs,False,114.67,2401.8,9763.0,9338.6,10997.8,13492.6,15.3,9.56
+Qwen/Qwen2.5-Coder-7B-Instruct,low_q_fcfs,False,117.03,2790.5,8447.3,8447.3,10126.7,16148.8,20.45,9.56
+Qwen/Qwen2.5-Coder-7B-Instruct,auto_belady_aged_pri,True,119.58,1905.7,7484.3,3015.3,9661.1,24847.9,21.34,9.49

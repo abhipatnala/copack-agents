@@ -1,0 +1,1 @@
+{"mode": "low_queue", "inserts": 0, "touches": 0, "evictions": 2251, "evicted_idle": 51, "evicted_unknown": 0, "evicted_thinking": 1461, "evicted_acting": 737, "evicted_shared": 2, "phase_reloads": 80}

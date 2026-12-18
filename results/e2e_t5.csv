@@ -1,0 +1,5 @@
+trace,profile,mode,kv_gb,sb_gb,sleep_floor_s,makespan_s,ttft_p50_ms,ttft_p95_ms,wait_p95_ms,turn_p95_s,sb_write_mb,sb_read_mb,kv_read_mb,kv_cpu_hits,ram_peak_gb,swap_peak_gb,trims,diffs,restores,io_gate_yields,oom_kills,errors
+T5_hetero_burst_n24,qwen25_7b_a100,B0_swap_golden,6.5,3.5,39.95,81.73,5988.9,5988.9,0.0,10.59,5695.7,200980.0,0.0,206,3.5,1.17,0,0,0,0,0,24
+T5_hetero_burst_n24,qwen25_7b_a100,V4_file_sh,6.5,3.5,39.95,132.23,117.4,4343.7,58110.2,69.2,6574.2,244040.0,0.0,478,3.5,0.0,57,45,29,0,0,16
+T5_hetero_burst_n24,qwen25_7b_a100,V4_uffd,6.5,3.5,39.95,67.4,319.8,1946.9,129.1,10.48,1964.2,614.5,10220.0,1851,2.67,0.0,0,16,15,0,0,0
+T5_hetero_burst_n24,qwen25_7b_a100,V5_smart_uffd,6.5,3.5,39.95,76.87,346.0,862.1,203.0,9.39,3060.9,1846.9,10808.0,1742,3.49,0.0,0,24,23,219,0,1

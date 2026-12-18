@@ -1,0 +1,1 @@
+{"mode": "auto_belady", "inserts": 0, "touches": 0, "evictions": 15685, "evicted_idle": 2753, "evicted_unknown": 561, "evicted_thinking": 11480, "evicted_acting": 891, "evicted_shared": 0, "phase_reloads": 1315}

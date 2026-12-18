@@ -1,0 +1,98 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 365" width="880" height="365" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
+  <title>Randomized Messy Real-World Pure-Scheduler Head-to-Head (N=48 and N=96)</title>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="880" height="365" fill="#FFFFFF"/>
+  <text x="440.0" y="22.0" font-size="12" font-weight="700" fill="#1B365D" text-anchor="middle">Randomized Heterogeneous Coding Fleet (seed=42, per-agent salt) — Pure Scheduler Impact (Identical Delta Runtime)</text>
+  <rect x="52.0" y="56.0" width="424.0" height="226.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="264.0" y="46.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="middle">(a) N = 48: Coloco (v0.0.1) Relative to Identical-Runtime LRU+FCFS</text>
+  <line x1="52.0" y1="282.0" x2="476.0" y2="282.0" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="285.5" font-size="9" font-weight="500" fill="#475569" text-anchor="end">0%</text>
+  <line x1="52.0" y1="243.0" x2="476.0" y2="243.0" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="246.5" font-size="9" font-weight="500" fill="#475569" text-anchor="end">25%</text>
+  <line x1="52.0" y1="204.1" x2="476.0" y2="204.1" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="207.6" font-size="9" font-weight="500" fill="#475569" text-anchor="end">50%</text>
+  <line x1="52.0" y1="165.1" x2="476.0" y2="165.1" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="168.6" font-size="9" font-weight="500" fill="#475569" text-anchor="end">75%</text>
+  <line x1="52.0" y1="126.1" x2="476.0" y2="126.1" stroke="#475569" stroke-width="1.3" stroke-dasharray="4,3"/>
+  <text x="46.0" y="129.6" font-size="9" font-weight="700" fill="#0F172A" text-anchor="end">100%</text>
+  <line x1="52.0" y1="87.2" x2="476.0" y2="87.2" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="46.0" y="90.7" font-size="9" font-weight="500" fill="#475569" text-anchor="end">125%</text>
+  <text x="14.0" y="169.0" font-size="9.5" font-weight="600" fill="#475569" text-anchor="middle" transform="rotate(-90 14.0 169.0)">% of Control (LRU+FCFS)</text>
+  <rect x="64.0" y="146.7" width="38.0" height="135.3" rx="3.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="83.0" y="159.7" font-size="8.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">-13.2%</text>
+  <text x="83.0" y="170.7" font-size="8" font-weight="600" fill="#E0F2FE" text-anchor="middle">493s</text>
+  <text x="83.0" y="296.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="middle">Makespan</text>
+  <text x="83.0" y="307.0" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">(Lower ↓)</text>
+  <rect x="136.4" y="177.8" width="38.0" height="104.2" rx="3.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="155.4" y="163.8" font-size="8.5" font-weight="700" fill="#0D9488" text-anchor="middle">-33.1%</text>
+  <text x="155.4" y="174.3" font-size="8" font-weight="600" fill="#0F172A" text-anchor="middle">79.3s</text>
+  <text x="155.4" y="296.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="middle">Simple Done</text>
+  <text x="155.4" y="307.0" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">(Lower ↓)</text>
+  <rect x="208.8" y="144.4" width="38.0" height="137.6" rx="3.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="227.8" y="157.4" font-size="8.5" font-weight="700" fill="#FFFFFF" text-anchor="middle">-11.7%</text>
+  <text x="227.8" y="168.4" font-size="8" font-weight="600" fill="#E0F2FE" text-anchor="middle">431s</text>
+  <text x="227.8" y="296.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="middle">Complex Done</text>
+  <text x="227.8" y="307.0" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">(Lower ↓)</text>
+  <rect x="281.2" y="170.2" width="38.0" height="111.8" rx="3.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="300.2" y="156.2" font-size="8.5" font-weight="700" fill="#0D9488" text-anchor="middle">-28.3%</text>
+  <text x="300.2" y="166.7" font-size="8" font-weight="600" fill="#0F172A" text-anchor="middle">129G</text>
+  <text x="300.2" y="296.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="middle">NVMe Read</text>
+  <text x="300.2" y="307.0" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">(Lower ↓)</text>
+  <rect x="353.6" y="92.8" width="38.0" height="189.2" rx="3.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <text x="372.6" y="78.8" font-size="8.5" font-weight="700" fill="#2563EB" text-anchor="middle">+21.4%</text>
+  <text x="372.6" y="89.3" font-size="8" font-weight="600" fill="#0F172A" text-anchor="middle">44.3</text>
+  <text x="372.6" y="296.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="middle">Decode tok/s</text>
+  <text x="372.6" y="307.0" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">(Higher ↑)</text>
+  <rect x="426.0" y="88.6" width="38.0" height="193.4" rx="3.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <text x="445.0" y="74.6" font-size="8.5" font-weight="700" fill="#2563EB" text-anchor="middle">+13.6pt</text>
+  <text x="445.0" y="85.1" font-size="8" font-weight="600" fill="#0F172A" text-anchor="middle">70.1%</text>
+  <text x="445.0" y="296.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="middle">KV Hit %</text>
+  <text x="445.0" y="307.0" font-size="8" font-weight="400" fill="#475569" text-anchor="middle">(Higher ↑)</text>
+  <text x="264.0" y="351.0" font-size="8.5" font-weight="600" fill="#DC2626" text-anchor="middle">Note: unscheduled @ N=48 crashed with 20 OOM kills (0/7 Complex survived); both delta runs = 0 OOM</text>
+  <rect x="540.0" y="56.0" width="316.0" height="226.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="698.0" y="46.0" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">(b) N=48 → N=96: Total KV Hit % &amp; 3 GiB Static Wall</text>
+  <line x1="540.0" y1="282.0" x2="856.0" y2="282.0" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="534.0" y="285.5" font-size="9" font-weight="500" fill="#475569" text-anchor="end">0%</text>
+  <line x1="540.0" y1="228.8" x2="856.0" y2="228.8" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="534.0" y="232.3" font-size="9" font-weight="500" fill="#475569" text-anchor="end">20%</text>
+  <line x1="540.0" y1="175.6" x2="856.0" y2="175.6" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="534.0" y="179.1" font-size="9" font-weight="500" fill="#475569" text-anchor="end">40%</text>
+  <line x1="540.0" y1="122.5" x2="856.0" y2="122.5" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="534.0" y="126.0" font-size="9" font-weight="500" fill="#475569" text-anchor="end">60%</text>
+  <line x1="540.0" y1="69.3" x2="856.0" y2="69.3" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <text x="534.0" y="72.8" font-size="9" font-weight="500" fill="#475569" text-anchor="end">80%</text>
+  <text x="502.0" y="169.0" font-size="9.5" font-weight="600" fill="#475569" text-anchor="middle" transform="rotate(-90 502.0 169.0)">Total vLLM KV Hit Rate (%)</text>
+  <rect x="576.0" y="131.8" width="44.0" height="150.2" rx="3.0" fill="#94A3B8" stroke="none" stroke-width="0"/>
+  <rect x="628.0" y="95.6" width="44.0" height="186.4" rx="3.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="598.0" y="126.8" font-size="9.5" font-weight="700" fill="#475569" text-anchor="middle">56.5%</text>
+  <text x="650.0" y="90.6" font-size="9.5" font-weight="700" fill="#0D9488" text-anchor="middle">70.1%</text>
+  <text x="624.0" y="296.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">N = 48 (216 turns)</text>
+  <text x="624.0" y="308.0" font-size="8" font-weight="600" fill="#0D9488" text-anchor="middle">Active KV fits 3G+VRAM</text>
+  <rect x="724.0" y="213.4" width="44.0" height="68.6" rx="3.0" fill="#94A3B8" stroke="none" stroke-width="0"/>
+  <rect x="776.0" y="205.7" width="44.0" height="76.3" rx="3.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="746.0" y="208.4" font-size="9.5" font-weight="700" fill="#475569" text-anchor="middle">25.8%</text>
+  <text x="798.0" y="200.7" font-size="9.5" font-weight="700" fill="#0D9488" text-anchor="middle">28.7%</text>
+  <text x="772.0" y="296.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">N = 96 (425 turns)</text>
+  <text x="772.0" y="308.0" font-size="8" font-weight="600" fill="#DC2626" text-anchor="middle">~15G live KV &gt; 3G static</text>
+  <rect x="690.0" y="68.0" width="158.0" height="66.0" rx="5.0" fill="#FFFBEB" stroke="#D97706" stroke-width="1.2"/>
+  <text x="769.0" y="83.0" font-size="9" font-weight="700" fill="#92400E" text-anchor="middle">Static 3.0 GiB KV Limit</text>
+  <text x="769.0" y="97.0" font-size="8.5" font-weight="600" fill="#0D9488" text-anchor="middle">VFT: 96/96 ok, 0 timeouts</text>
+  <text x="769.0" y="110.0" font-size="8.5" font-weight="600" fill="#1B365D" text-anchor="middle">Simple done: -25.8% (198s)</text>
+  <text x="769.0" y="124.0" font-size="8.5" font-weight="600" fill="#92400E" text-anchor="middle">Needs elastic KV slabs</text>
+  <rect x="550.0" y="68.0" width="132.0" height="38.0" rx="4.0" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="1.0"/>
+  <rect x="558.0" y="75.0" width="10.0" height="10.0" rx="2.0" fill="#94A3B8" stroke="none" stroke-width="0"/>
+  <text x="573.0" y="83.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="start">LRU + FCFS (control)</text>
+  <rect x="558.0" y="90.0" width="10.0" height="10.0" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="573.0" y="98.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="start">Coloco v0.0.1 (VFT)</text>
+  <text x="698.0" y="351.0" font-size="8.5" font-weight="600" fill="#1B365D" text-anchor="middle">vLLM /metrics verified: 1.38M vs 1.12M reused @ N=48; 1.09M vs 0.98M @ N=96</text>
+</svg>

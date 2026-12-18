@@ -1,0 +1,71 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 445" width="880" height="445" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
+  <title>Coloco v0.0.1 System Architecture</title>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="880" height="445" fill="#FFFFFF"/>
+  <text x="440.0" y="24.0" font-size="14" font-weight="700" fill="#1B365D" text-anchor="middle">Coloco (v0.0.1) — Single-Box Co-Located Agent &amp; LLM Architecture</text>
+  <text x="440.0" y="41.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">Zero-Swap MicroVM Pool  |  Lock-Free Phase Signaling  |  Virtual Finish Time Priority  |  Shared NVMe Gate</text>
+  <rect x="24.0" y="56.0" width="832.0" height="62.0" rx="8.0" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
+  <text x="40.0" y="74.0" font-size="10.5" font-weight="700" fill="#1B365D" text-anchor="start">Heterogeneous Coding-Agent Fleet (N concurrent sessions: Simple 2-3t, Medium 4-6t, Complex 8-12t / 22k ctx, Sleeper 15-26s IDLE)</text>
+  <rect x="40.0" y="82.0" width="430.0" height="28.0" rx="5.0" fill="#FFFFFF" stroke="#1B365D" stroke-width="1.1"/>
+  <text x="255.0" y="100.0" font-size="10" font-weight="600" fill="#1B365D" text-anchor="middle">PrioritySchedulerHelper: Starvation-Free Virtual Finish Time (VFT) Deadlines</text>
+  <rect x="486.0" y="82.0" width="354.0" height="28.0" rx="5.0" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.1"/>
+  <text x="663.0" y="100.0" font-size="10" font-weight="600" fill="#0D9488" text-anchor="middle">CacheSaltRegistry: 128-bit Per-Agent HMAC-SHA256 Salt Isolation</text>
+  <rect x="24.0" y="146.0" width="338.0" height="198.0" rx="8.0" fill="#F8FAFC" stroke="#1B365D" stroke-width="1.6"/>
+  <rect x="24.0" y="146.0" width="338.0" height="28.0" rx="6.0" fill="#1B365D" stroke="#1B365D" stroke-width="1.0"/>
+  <text x="193.0" y="164.0" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">Zero-Swap Sandbox Pool (cgroup v2, swap.max = 0)</text>
+  <rect x="38.0" y="184.0" width="310.0" height="44.0" rx="5.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+  <text x="193.0" y="200.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">Hard RAM Admission + SplitPhaseMemoryBudget</text>
+  <text x="193.0" y="216.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Observed VmRSS + pytest burst lease + Linux PSI backoff (0 OOM)</text>
+  <rect x="38.0" y="236.0" width="310.0" height="46.0" rx="5.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+  <text x="193.0" y="252.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">Firecracker MicroVMs / Delta Coding Sandboxes</text>
+  <text x="193.0" y="268.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">1 Shared Golden Base + Dirty 4 KiB Deltas -&gt; Exit Idle VM (0 RAM)</text>
+  <rect x="38.0" y="290.0" width="310.0" height="44.0" rx="5.0" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.0"/>
+  <text x="193.0" y="306.0" font-size="9.5" font-weight="700" fill="#2563EB" text-anchor="middle">C11 Helpers (-O2 -Werror): uffd_daemon (O_DIRECT 32 KiB)</text>
+  <text x="193.0" y="322.0" font-size="9" font-weight="400" fill="#1B365D" text-anchor="middle">merge_diff (--direct SEEK_DATA)  |  pagemap_trim  |  memtouch_vsock</text>
+  <rect x="380.0" y="158.0" width="120.0" height="82.0" rx="8.0" fill="#ECFDF5" stroke="#0D9488" stroke-width="1.4"/>
+  <text x="440.0" y="177.0" font-size="10.5" font-weight="700" fill="#0D9488" text-anchor="middle">PhaseMapSHM</text>
+  <text x="440.0" y="193.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">64B Lock-Free</text>
+  <text x="440.0" y="206.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">mmap Seqlock</text>
+  <text x="440.0" y="221.0" font-size="8.5" font-weight="700" fill="#DC2626" text-anchor="middle">CLOSED / IDLE</text>
+  <text x="440.0" y="233.0" font-size="8.5" font-weight="600" fill="#0D9488" text-anchor="middle">THINK / ACT</text>
+  <rect x="380.0" y="254.0" width="120.0" height="78.0" rx="8.0" fill="#FFFBEB" stroke="#D97706" stroke-width="1.4"/>
+  <text x="440.0" y="273.0" font-size="10.5" font-weight="700" fill="#D97706" text-anchor="middle">NVMeIOGate</text>
+  <text x="440.0" y="289.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">64B Atomic SHM</text>
+  <text x="440.0" y="304.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Yields Sandbox</text>
+  <text x="440.0" y="317.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Writes on KV Read</text>
+  <rect x="518.0" y="146.0" width="338.0" height="198.0" rx="8.0" fill="#F8FAFC" stroke="#0D9488" stroke-width="1.6"/>
+  <rect x="518.0" y="146.0" width="338.0" height="28.0" rx="6.0" fill="#0D9488" stroke="#0D9488" stroke-width="1.0"/>
+  <text x="687.0" y="164.0" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">Live vLLM 0.35.0 Engine (Single GPU + Offload Tier)</text>
+  <rect x="532.0" y="184.0" width="310.0" height="44.0" rx="5.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+  <text x="687.0" y="200.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">Native --scheduling-policy priority + GPU VRAM KV</text>
+  <text x="687.0" y="216.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Served in VFT deadline order; Prometheus /metrics telemetry</text>
+  <rect x="532.0" y="236.0" width="310.0" height="46.0" rx="5.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
+  <text x="687.0" y="252.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">VLLMPhaseAwareCachePolicy (auto_belady Plugin)</text>
+  <text x="687.0" y="268.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Belady-MIN ETA eviction: CLOSED -&gt; IDLE -&gt; high/low-q auto-flip</text>
+  <rect x="532.0" y="290.0" width="310.0" height="44.0" rx="5.0" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.0"/>
+  <text x="687.0" y="306.0" font-size="9.5" font-weight="700" fill="#0D9488" text-anchor="middle">CPU KV Staging Buffer (Cliff-Guarded) + NVMeKVGC</text>
+  <text x="687.0" y="322.0" font-size="9" font-weight="400" fill="#1B365D" text-anchor="middle">coloc-sandbox gen-vllm-config (&gt;= 1.25x max prompt KV) + LRU GC</text>
+  <rect x="24.0" y="372.0" width="832.0" height="54.0" rx="8.0" fill="#1E293B" stroke="#0F172A" stroke-width="1.4"/>
+  <text x="440.0" y="392.0" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">Shared Local NVMe SSD  (XFS reflink=1, -o noatime — NEVER -o discard)</text>
+  <text x="215.0" y="412.0" font-size="9.5" font-weight="400" fill="#CBD5E1" text-anchor="middle">mem.golden (shared RO) + sparse mem.delta + dirty.bm / hot.bm</text>
+  <text x="665.0" y="412.0" font-size="9.5" font-weight="400" fill="#CBD5E1" text-anchor="middle">TieringOffloadingSpec fs KV blocks (16R/16W threads) + NVMe GC</text>
+  <line x1="440.0" y1="399.0" x2="440.0" y2="420.0" stroke="#475569" stroke-width="1.0" stroke-dasharray="3,3"/>
+  <line x1="193.0" y1="118.0" x2="193.0" y2="144.0" stroke="#1B365D" stroke-width="1.5" marker-end="url(#arrow-dark)"/>
+  <line x1="687.0" y1="118.0" x2="687.0" y2="144.0" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
+  <line x1="362.0" y1="199.0" x2="378.0" y2="199.0" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
+  <line x1="500.0" y1="199.0" x2="516.0" y2="199.0" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arrow-teal)"/>
+  <line x1="518.0" y1="293.0" x2="502.0" y2="293.0" stroke="#D97706" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
+  <line x1="380.0" y1="293.0" x2="364.0" y2="293.0" stroke="#D97706" stroke-width="1.5" marker-end="url(#arrow-amber)"/>
+  <line x1="193.0" y1="344.0" x2="193.0" y2="370.0" stroke="#1B365D" stroke-width="1.5" marker-end="url(#arrow-dark)" marker-start="url(#arrow-dark)"/>
+  <line x1="687.0" y1="344.0" x2="687.0" y2="370.0" stroke="#0D9488" stroke-width="1.5" marker-end="url(#arrow-teal)" marker-start="url(#arrow-teal)"/>
+</svg>
