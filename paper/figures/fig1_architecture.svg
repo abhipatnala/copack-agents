@@ -15,7 +15,7 @@
   <text x="440.0" y="24.0" font-size="14" font-weight="700" fill="#1B365D" text-anchor="middle">Coloco (v0.0.1) — Linux Single-Host Co-Located Agent &amp; vLLM Prototype</text>
   <text x="440.0" y="41.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">Zero-Swap Sandbox Pool  |  Lock-Free Phase Signaling  |  Virtual Finish Time Priority  |  Shared NVMe Gate</text>
   <rect x="24.0" y="56.0" width="832.0" height="62.0" rx="8.0" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
-  <text x="40.0" y="74.0" font-size="10.5" font-weight="700" fill="#1B365D" text-anchor="start">Heterogeneous Coding-Agent Fleet (N concurrent sessions: Simple 2-3t, Medium 4-6t, Complex 8-12t / 22k ctx, Sleeper 15-26s IDLE)</text>
+  <text x="40.0" y="74.0" font-size="10.2" font-weight="700" fill="#1B365D" text-anchor="start">Heterogeneous Stateful AI Agent Fleet (N concurrent sessions: short 2-3t, medium 4-6t, long 8-12t / 22k ctx, sleeper 15-26s IDLE)</text>
   <rect x="40.0" y="82.0" width="430.0" height="28.0" rx="5.0" fill="#FFFFFF" stroke="#1B365D" stroke-width="1.1"/>
   <text x="255.0" y="100.0" font-size="10" font-weight="600" fill="#1B365D" text-anchor="middle">PrioritySchedulerHelper: Starvation-Free Virtual Finish Time (VFT) Deadlines</text>
   <rect x="486.0" y="82.0" width="354.0" height="28.0" rx="5.0" fill="#FFFFFF" stroke="#0D9488" stroke-width="1.1"/>
