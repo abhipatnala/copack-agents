@@ -31,17 +31,17 @@ jobs:
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install package (editable)
-        run: pip install --no-build-isolation --no-deps -e .
+        run: pip install --no-deps -e .
       - name: Compile-check all Python modules
         run: python3 -m compileall -q coloc_sandbox benchmarks tests
       - name: Run unit test suite
         run: python3 -m unittest discover -s tests -v
       - name: Verify CLI staging-cliff guard rejects undersized CPU KV buffer
         run: |
-          if coloc-sandbox gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct --max-prompt-tokens 24576 --cpu-gb 2.0; then
+          if coloc-sandbox gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ --max-prompt-tokens 24576 --cpu-gb 2.0; then
             echo "Expected staging-cliff rejection!" >&2
             exit 1
           fi
-          coloc-sandbox gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct --max-prompt-tokens 24576 --cpu-gb 6.0 > /dev/null
+          coloc-sandbox gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ --max-prompt-tokens 24576 --cpu-gb 6.0 > /dev/null
       - name: Verify data-driven paper figure generator
         run: python3 paper/generate_figures.py
