@@ -22,6 +22,9 @@
 \definecolor{pendingcolor}{RGB}{190,50,0}
 \DeclareRobustCommand{\pending}[2]{{\color{pendingcolor}#2\,{\footnotesize\textsf{[#1]}}}}
 \DeclareRobustCommand{\pendingnote}[2]{{\color{pendingcolor}\footnotesize\textsf{[Open, #1: #2]}}}
+% \draftnote{<text>} prints a one-line note in the same colour about the state
+% of a whole section.
+\DeclareRobustCommand{\draftnote}[1]{{\color{pendingcolor}\footnotesize\textsf{[Draft: #1]}}}
 \newcommand{\pendinglegend}{\par\smallskip\noindent{\color{pendingcolor}\footnotesize\textsf{Draft status: text in this colour is not yet backed by a results file or is known to be wrong as written. The bracketed id names the open claim (M: memory side, I: inference side). A rerun or a correction is pending.}}}
 % -------------------------------------------------------------------------
 
@@ -444,12 +447,9 @@ Three additional limitations define our roadmap beyond \texttt{v0.0.1}:
 \end{enumerate}
 % src: code:csrc/merge_diff.c :: 4
 
-\section{Related Work}
-\label{sec:related}
-
-Firecracker~\cite{agache2020firecracker}, Catalyzer~\cite{du2020catalyzer}, REAP~\cite{ustiugov2021reap}, and FaaSnap~\cite{ao2022faasnap} optimize microVM snapshot restoration and working-set prefetching for stateless serverless functions, while CRIU~\cite{criu2026readme} checkpoints user-space Linux process trees. CoPack-Agents builds on golden snapshots and \texttt{userfaultfd} paging, adding dirty-page delta freezing and full process exit specifically to keep non-swappable KVM kernel metadata bounded inside a zero-swap cgroup co-located with an LLM.
-
-On the LLM serving side, vLLM~\cite{kwon2023pagedattention}, SGLang~\cite{zheng2024sglangnips} (and its hierarchical HiCache), LMCache~\cite{liu2025lmcache}, CachedAttention~\cite{gao2024cachedattention_atc}, and CacheGen~\cite{liu2024cachegen_sigcomm} optimize GPU KV allocation, prefix trees, compression, and multi-tier offloading, while ARC~\cite{megiddo2003arc_fast} balances recency and frequency without application hints. CoPack-Agents operates at the OS--engine boundary: it propagates authoritative sandbox lifecycle transitions (\texttt{PhaseMapSHM}, \texttt{destroy\_agent()}) into tiered KV eviction, adapts fair-queueing virtual finish times~\cite{demers1989wfq,parekh1993gps} to prevent Turn-0 starvation inside a static priority queue, and mediates shared NVMe contention via \texttt{NVMeIOGate}.
+% Related Work is its own file, related-work.tex (a draft: its statements
+% about other work are under check against the cited papers).
+\input{related-work}
 
 \section{Conclusion}
 \label{sec:conclusion}
