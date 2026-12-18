@@ -26,13 +26,21 @@
  * yields briefly whenever the 64-byte NVMe I/O gate indicates urgent vLLM
  * KV-cache reads.
  *
- * v2.1 Optimization (--direct): Writes extents directly with O_DIRECT on a
- * 4 KiB-aligned 2 MiB buffer so merge_diff uses 0 MiB host page cache and can
- * safely execute inside the strict sandbox cgroup v2!
+ * Optional --direct mode writes extents directly with O_DIRECT on a
+ * 4 KiB-aligned 2 MiB buffer; default buffered pwrite + fdatasync +
+ * POSIX_FADV_DONTNEED coalesces scattered 4 KiB diffs while dropping page cache.
  */
 
 #define PAGE_SIZE_4K 4096ULL
 #define BUF_BYTES    (2ULL * 1024ULL * 1024ULL)
+
+#if defined(__APPLE__)
+#define STAT_MTIME_SEC(st)  ((int64_t)(st).st_mtimespec.tv_sec)
+#define STAT_MTIME_NSEC(st) ((int64_t)(st).st_mtimespec.tv_nsec)
+#else
+#define STAT_MTIME_SEC(st)  ((int64_t)(st).st_mtim.tv_sec)
+#define STAT_MTIME_NSEC(st) ((int64_t)(st).st_mtim.tv_nsec)
+#endif
 
 static uint64_t now_ns(void) {
     struct timespec ts;
@@ -107,26 +115,62 @@ static inline void hash_page_128(const uint8_t *page, uint64_t *h1, uint64_t *h2
     *h2 = b;
 }
 
+#define H128_CACHE_MAGIC   0x434F4C4F48313238ULL /* "COLOH128" */
+#define H128_CACHE_VERSION 1U
+
+typedef struct {
+    uint64_t magic;
+    uint32_t version;
+    uint32_t reserved;
+    uint64_t golden_ino;
+    uint64_t golden_size;
+    int64_t  golden_mtime_sec;
+    int64_t  golden_mtime_nsec;
+    uint64_t total_pages;
+} h128_header_t;
+
 typedef struct {
     uint64_t h1;
     uint64_t h2;
 } page_hash128_t;
 
 static page_hash128_t *load_or_build_golden_hashes(const char *golden_path, uint64_t total_pages) {
-    /* Cache 128-bit per-page hashes in <golden_path>.h128 (~2.6 MiB for 672 MiB VM).
-     * Built once per golden snapshot -> ZERO NVMe reads of mem.golden on all freezes! */
+    /* Cache 128-bit per-page hashes in <golden_path>.h128 (~2.6 MiB for 672 MiB VM),
+     * keyed by (st_ino, st_size, st_mtim, total_pages) so rebuilding mem.golden at
+     * the same size never reuses stale hashes. Built once per golden snapshot ->
+     * zero NVMe reads of mem.golden on subsequent freezes. */
     char hpath[1024];
     int n = snprintf(hpath, sizeof(hpath), "%s.h128", golden_path);
     if (n <= 0 || (size_t)n >= sizeof(hpath)) return NULL;
 
+    int gfd = open(golden_path, O_RDONLY | O_NOFOLLOW);
+    if (gfd < 0) return NULL;
+    struct stat gst;
+    if (fstat(gfd, &gst) != 0) {
+        close(gfd);
+        return NULL;
+    }
+
     size_t want_bytes = (size_t)(total_pages * sizeof(page_hash128_t));
+    size_t want_file_bytes = sizeof(h128_header_t) + want_bytes;
+
     int hfd = open(hpath, O_RDONLY | O_NOFOLLOW);
     if (hfd >= 0) {
         struct stat st;
-        if (fstat(hfd, &st) == 0 && (size_t)st.st_size == want_bytes) {
+        h128_header_t hdr;
+        if (fstat(hfd, &st) == 0 && (size_t)st.st_size == want_file_bytes &&
+            pread_all(hfd, &hdr, sizeof(hdr), 0) == 0 &&
+            hdr.magic == H128_CACHE_MAGIC &&
+            hdr.version == H128_CACHE_VERSION &&
+            hdr.golden_ino == (uint64_t)gst.st_ino &&
+            hdr.golden_size == (uint64_t)gst.st_size &&
+            hdr.golden_mtime_sec == STAT_MTIME_SEC(gst) &&
+            hdr.golden_mtime_nsec == STAT_MTIME_NSEC(gst) &&
+            hdr.total_pages == total_pages) {
             page_hash128_t *arr = (page_hash128_t *)malloc(want_bytes);
-            if (arr && pread_all(hfd, arr, want_bytes, 0) == 0) {
+            if (arr && pread_all(hfd, arr, want_bytes, (off_t)sizeof(h128_header_t)) == 0) {
                 close(hfd);
+                close(gfd);
                 return arr;
             }
             free(arr);
@@ -134,8 +178,6 @@ static page_hash128_t *load_or_build_golden_hashes(const char *golden_path, uint
         close(hfd);
     }
 
-    int gfd = open(golden_path, O_RDONLY | O_NOFOLLOW);
-    if (gfd < 0) return NULL;
     page_hash128_t *arr = (page_hash128_t *)calloc(total_pages, sizeof(page_hash128_t));
     uint8_t *gbuf = (uint8_t *)malloc(BUF_BYTES);
     if (!arr || !gbuf) {
@@ -146,11 +188,15 @@ static page_hash128_t *load_or_build_golden_hashes(const char *golden_path, uint
     }
 
     uint64_t p = 0;
+    bool read_ok = true;
     while (p < total_pages) {
         uint64_t batch_pages = total_pages - p;
         if (batch_pages > BUF_BYTES / PAGE_SIZE_4K) batch_pages = BUF_BYTES / PAGE_SIZE_4K;
         size_t len = (size_t)(batch_pages * PAGE_SIZE_4K);
-        if (pread_all(gfd, gbuf, len, (off_t)(p * PAGE_SIZE_4K)) != 0) break;
+        if (pread_all(gfd, gbuf, len, (off_t)(p * PAGE_SIZE_4K)) != 0) {
+            read_ok = false;
+            break;
+        }
         for (uint64_t i = 0; i < batch_pages; i++) {
             hash_page_128(gbuf + i * PAGE_SIZE_4K, &arr[p + i].h1, &arr[p + i].h2);
         }
@@ -162,12 +208,28 @@ static page_hash128_t *load_or_build_golden_hashes(const char *golden_path, uint
     close(gfd);
     free(gbuf);
 
-    /* Atomically write cache file */
+    if (!read_ok) {
+        free(arr);
+        return NULL;
+    }
+
+    /* Atomically write validated header + hash table */
+    h128_header_t hdr;
+    memset(&hdr, 0, sizeof(hdr));
+    hdr.magic = H128_CACHE_MAGIC;
+    hdr.version = H128_CACHE_VERSION;
+    hdr.golden_ino = (uint64_t)gst.st_ino;
+    hdr.golden_size = (uint64_t)gst.st_size;
+    hdr.golden_mtime_sec = STAT_MTIME_SEC(gst);
+    hdr.golden_mtime_nsec = STAT_MTIME_NSEC(gst);
+    hdr.total_pages = total_pages;
+
     char tmp[1088];
     snprintf(tmp, sizeof(tmp), "%s.%d.tmp", hpath, (int)getpid());
     int wfd = open(tmp, O_WRONLY | O_CREAT | O_TRUNC | O_NOFOLLOW, 0600);
     if (wfd >= 0) {
-        if (pwrite_all(wfd, arr, want_bytes, 0) == 0) {
+        if (pwrite_all(wfd, &hdr, sizeof(hdr), 0) == 0 &&
+            pwrite_all(wfd, arr, want_bytes, (off_t)sizeof(hdr)) == 0) {
             fdatasync(wfd);
             close(wfd);
             rename(tmp, hpath);
@@ -384,9 +446,9 @@ int main(int argc, char **argv) {
             }
 
             if (golden_hashes != NULL) {
-                /* v2.2 Zero-Read 128-bit Golden-Hash Filter: skip any dirty_bm==0
-                 * page whose 128-bit fingerprint matches mem.golden with ZERO NVMe
-                 * reads of mem.golden! */
+                /* Zero-Read 128-bit Golden-Hash Filter: skip any dirty_bm==0
+                 * page whose 128-bit fingerprint matches mem.golden without
+                 * re-reading mem.golden from NVMe. */
                 size_t n_chunk_pages = chunk / PAGE_SIZE_4K;
                 uint64_t base_p = cur / PAGE_SIZE_4K;
                 size_t run_start_k = 0;

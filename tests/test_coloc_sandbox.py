@@ -1,4 +1,4 @@
-"""Comprehensive unit tests for coloc-agent-sandbox v2 and v2.1 smart components."""
+"""Comprehensive unit tests for coloc-agent-sandbox (Coloco v0.0.1)."""
 
 from __future__ import annotations
 
@@ -47,13 +47,15 @@ class TestConfigAndCliffValidator(unittest.TestCase):
 
         # 6.0 GiB CPU buffer passes (> 1.25 * 4.5 = 5.625 GiB)
         good = VLLMConfig(
-            model="Qwen/Qwen2.5-Coder-14B-Instruct",
+            model="Qwen/Qwen2.5-Coder-14B-Instruct-AWQ",
             max_prompt_tokens=24576,
             cpu_bytes_to_use=int(6.0 * 1024**3),
         )
         cfg_json = good.to_kv_transfer_config("/dev/shm/phases.json")
         self.assertEqual(cfg_json["kv_connector"], "OffloadingConnector")
         self.assertEqual(cfg_json["kv_connector_extra_config"]["spec_name"], "TieringOffloadingSpec")
+        self.assertNotIn("phase_map_path_hint", cfg_json["kv_connector_extra_config"])
+        self.assertNotIn("policy_mode_hint", cfg_json["kv_connector_extra_config"])
 
     def test_coordinator_config_roundtrip_and_smart_defaults(self) -> None:
         with tempfile.TemporaryDirectory() as td:
@@ -360,7 +362,7 @@ class TestMockCoordinatorDensityAndLifecycle(unittest.TestCase):
 
         rc_ok = cli_main([
             "gen-vllm-config",
-            "--model", "Qwen/Qwen2.5-Coder-14B-Instruct",
+            "--model", "Qwen/Qwen2.5-Coder-14B-Instruct-AWQ",
             "--max-prompt-tokens", "24576",
             "--cpu-gb", "6.0",
         ])
@@ -394,7 +396,7 @@ class TestV23Upgrades(unittest.TestCase):
 
     def test_io_gate_yield_if_kv_busy(self) -> None:
         with tempfile.TemporaryDirectory() as td:
-            gate = NVMeIOGate(Path(td) / "gate.shm", create=True, mode=0o666)
+            gate = NVMeIOGate(Path(td) / "gate.shm", create=True, mode=0o600)
             try:
                 self.assertFalse(gate.yield_if_kv_busy(max_wait_ms=5.0))
                 gate.enter_kv_read()
@@ -557,6 +559,162 @@ class TestV23Upgrades(unittest.TestCase):
             self.assertTrue(ld["ok"])
             vr = st2.verify("dev_001", expected_turns=2)
             self.assertTrue(vr["ok"])
+
+
+class TestPathARegressions(unittest.TestCase):
+    def test_package_version_is_0_0_1(self) -> None:
+        import coloc_sandbox
+
+        self.assertEqual(coloc_sandbox.__version__, "0.0.1")
+
+    def test_vllm_policy_stub_raises_without_vllm(self) -> None:
+        from coloc_sandbox.vllm_phase_policy import _HAS_VLLM_035_LRU, VLLMPhaseAwareCachePolicy
+
+        if not _HAS_VLLM_035_LRU:
+            with self.assertRaises(ImportError):
+                VLLMPhaseAwareCachePolicy(1024)
+
+    def test_phase_shared_prunes_closed_owners(self) -> None:
+        from coloc_sandbox.vllm_phase_policy import PHASE_CLOSED
+
+        pol = PhaseAwareCachePolicy(mode="high_queue")
+        pol.put("k_shared", "a1")
+        pol.touch("k_shared", "a2")
+        pol.put("k_act", "a_live")
+
+        # Both owners active -> k_shared is SHARED (protected over ACTING)
+        pol.set_phases_direct({"a1": PHASE_IDLE, "a2": PHASE_IDLE, "a_live": PHASE_ACTING})
+        self.assertEqual(pol.evict(1), ["k_act"])
+
+        # Put k_act back; once a2 is CLOSED, k_shared has only 1 active owner (a1=IDLE) -> evicts before ACTING!
+        pol.put("k_act", "a_live")
+        pol.set_phases_direct({"a1": PHASE_IDLE, "a2": PHASE_CLOSED, "a_live": PHASE_ACTING})
+        self.assertEqual(pol.evict(1), ["k_shared"])
+        self.assertEqual(pol.stats["evicted_idle"], 1)
+
+        # If BOTH owners are CLOSED, block is classified CLOSED and evicts before IDLE!
+        pol.put("k_both_closed", "c1")
+        pol.touch("k_both_closed", "c2")
+        pol.put("k_other_idle", "alive_idle")
+        pol.set_phases_direct({"c1": PHASE_CLOSED, "c2": PHASE_CLOSED, "alive_idle": PHASE_IDLE})
+        self.assertEqual(pol.evict(1), ["k_both_closed"])
+        self.assertEqual(pol.stats["evicted_closed"], 1)
+
+    def test_phase_shm_long_ids_and_slot_recycling(self) -> None:
+        from coloc_sandbox.phase_shm import PhaseMapSHM
+        from coloc_sandbox.vllm_phase_policy import PHASE_CLOSED
+
+        prefix = "tenant-prod-us-east1-agent-session-"  # 35 bytes (>32 byte fixed slot)
+        id_a = prefix + "0001"
+        id_b = prefix + "0002"
+        id_c = prefix + "0003"
+        id_d = prefix + "0004"
+
+        with tempfile.TemporaryDirectory() as td:
+            shm_p = Path(td) / "small.shm"
+            writer = PhaseMapSHM(shm_p, create=True, mode=0o600, max_slots=3)
+            try:
+                now = time.monotonic()
+                writer.set_agent(id_a, PHASE_ACTING, ts=now)
+                writer.set_agent(id_b, PHASE_IDLE, ts=now + 1)
+                writer.set_agent(id_c, PHASE_ACTING, ts=now + 2)
+
+                # Long IDs with shared 35-byte prefix must NOT collide!
+                pol = PhaseAwareCachePolicy(phase_shm_path=shm_p, mode="high_queue")
+                pol.maybe_reload_phases(force=True)
+                pol.put("ka", id_a)
+                pol.put("kb", id_b)
+                self.assertEqual(pol.evict(1), ["kb"])
+                self.assertEqual(pol.stats["evicted_idle"], 1)
+
+                # Mark id_b CLOSED -> id_d cleanly recycles id_b's slot without clobbering ACTING slots!
+                writer.set_agent(id_b, PHASE_CLOSED, ts=now + 3)
+                writer.set_agent(id_d, PHASE_ACTING, ts=now + 4)
+                snap = writer.read_if_changed(force=True)
+                self.assertIsNotNone(snap)
+                assert snap is not None
+                self.assertEqual(len(snap.agents), 3)
+
+                # All 3 slots are now ACTING -> inserting a 4th raises OverflowError instead of silent clobber!
+                with self.assertRaises(OverflowError):
+                    writer.set_agent("active_overflow_agent", PHASE_ACTING, ts=now + 5)
+            finally:
+                writer.close()
+
+    def test_rebalancer_prometheus_ratio_and_pre_shrink_hook(self) -> None:
+        from coloc_sandbox.rebalancer import UnifiedMemoryRebalancer, VLLMMetricsSnapshot
+
+        blocked = UnifiedMemoryRebalancer(
+            total_budget_bytes=8 * 1024**3,
+            initial_sandbox_bytes=4 * 1024**3,
+            min_sandbox_bytes=2 * 1024**3,
+            min_kv_bytes=3 * 1024**3,
+            step_bytes=256 * 1024**2,
+            min_interval_s=0.0,
+            pre_shrink_hook=lambda _target: False,
+        )
+        # Raw vLLM Prometheus ratio 0.90 (= 90%) triggers shrink attempt, blocked by pre_shrink_hook
+        sb_stay, _ = blocked.step_from_metrics(
+            sandbox_wake_p50_ms=400.0,
+            sandbox_psi_avg10=0.0,
+            metrics=VLLMMetricsSnapshot(kv_usage_perc=0.90),
+        )
+        self.assertEqual(sb_stay, 4 * 1024**3)
+        self.assertEqual(blocked.shifts_to_kv, 0)
+
+        # When pre_shrink_hook succeeds (or is None), raw ratio 0.90 shrinks sandbox budget properly
+        allowed = UnifiedMemoryRebalancer(
+            total_budget_bytes=8 * 1024**3,
+            initial_sandbox_bytes=4 * 1024**3,
+            min_sandbox_bytes=2 * 1024**3,
+            min_kv_bytes=3 * 1024**3,
+            step_bytes=256 * 1024**2,
+            min_interval_s=0.0,
+            pre_shrink_hook=lambda _target: True,
+        )
+        sb_shrunk, kv_grown = allowed.step_from_metrics(
+            sandbox_wake_p50_ms=400.0,
+            sandbox_psi_avg10=0.0,
+            metrics=VLLMMetricsSnapshot(kv_usage_perc=0.90),
+        )
+        self.assertEqual(sb_shrunk, 4 * 1024**3 - 256 * 1024**2)
+        self.assertEqual(kv_grown, 4 * 1024**3 + 256 * 1024**2)
+        self.assertEqual(allowed.shifts_to_kv, 1)
+
+    def test_fc_coordinator_destroy_agent_emits_phase_closed(self) -> None:
+        from coloc_sandbox.phase_shm import PhaseMapSHM
+
+        with tempfile.TemporaryDirectory() as td:
+            shm_p = Path(td) / "fc_phase.shm"
+            shm = PhaseMapSHM(shm_p, create=True, mode=0o600)
+            cfg = CoordinatorConfig(
+                backend="uffd",
+                memory_max_mb=512,
+                swap_max_mb=0,
+                enable_io_gate=False,
+                paths=PathsConfig(
+                    work_dir=td,
+                    snapshots_dir=f"{td}/snaps",
+                    sockets_dir=f"{td}/socks",
+                    logs_dir=f"{td}/logs",
+                    golden_dir=f"{td}/golden",
+                ),
+            )
+            coord = FCCoordinator(cfg, phase_shm=shm, mock_runtime=True)
+            try:
+                coord.build_golden_snapshot(672)
+                coord.register_agent("agent_z", 1, tier_mb=672)
+                coord.acquire_hot("agent_z", timeout_s=5.0)
+                coord.destroy_agent("agent_z")
+                self.assertEqual(coord._agents["agent_z"].phase, AgentPhase.CLOSED)
+                self.assertEqual(coord.live_vm_count(), 0)
+                snap = shm.read_if_changed(force=True)
+                self.assertIsNotNone(snap)
+                assert snap is not None
+                self.assertEqual(snap.agents["agent_z"]["phase"], "CLOSED")
+            finally:
+                coord.stop()
+                shm.close()
 
 
 if __name__ == "__main__":

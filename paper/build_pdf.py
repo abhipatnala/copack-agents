@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Compile vector PDF figures (for pdflatex/Overleaf) and two-column publication paper/main.pdf.
+"""Compile vector PDF figures (for pdflatex/Overleaf) and two-column paper/main.pdf.
 
 Uses local Google Chrome headless printing to produce crisp vector PDFs with zero
 LaTeX installation required, while keeping paper/main.tex + paper/figures/*.pdf
@@ -86,23 +86,23 @@ def build_paper_html() -> str:
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Coloco: Zero-Swap MicroVM Density and Phase-Aware KV Scheduling for Co-Located Coding Agents</title>
+<title>Coloco: Zero-Swap Sandbox Density and Phase-Aware KV Scheduling for Co-Located Coding Agents</title>
 <style>
   @page {{
     size: letter;
-    margin: 0.60in 0.62in 0.64in 0.62in;
+    margin: 0.48in 0.54in 0.50in 0.54in;
     @bottom-center {{
       content: counter(page);
       font-family: "Times New Roman", Times, Georgia, serif;
-      font-size: 9pt;
+      font-size: 8.6pt;
       color: #475569;
     }}
   }}
   * {{ box-sizing: border-box; }}
   body {{
     font-family: "Times New Roman", Times, Georgia, serif;
-    font-size: 9.15pt;
-    line-height: 1.32;
+    font-size: 8.65pt;
+    line-height: 1.25;
     color: #111827;
     margin: 0;
     padding: 0;
@@ -111,17 +111,17 @@ def build_paper_html() -> str:
   }}
   .title-block {{
     text-align: center;
-    margin-bottom: 16pt;
-    padding-bottom: 10pt;
+    margin-bottom: 11pt;
+    padding-bottom: 7pt;
     border-bottom: 0.75pt solid #CBD5E1;
   }}
   .title-block h1 {{
     font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-    font-size: 16pt;
+    font-size: 15.5pt;
     font-weight: 700;
     line-height: 1.24;
     color: #0F172A;
-    margin: 0 0 8pt 0;
+    margin: 0 0 7pt 0;
   }}
   .author {{
     font-size: 10.5pt;
@@ -130,25 +130,25 @@ def build_paper_html() -> str:
     margin: 0;
   }}
   .affil {{
-    font-size: 9pt;
+    font-size: 8.9pt;
     color: #475569;
     margin: 3pt 0 0 0;
   }}
   .columns {{
     column-count: 2;
-    column-gap: 0.28in;
+    column-gap: 0.27in;
   }}
   .abstract {{
-    margin: 0 0 11pt 0;
-    padding: 0 0 8pt 0;
+    margin: 0 0 10pt 0;
+    padding: 0 0 7pt 0;
     border-bottom: 0.6pt solid #E2E8F0;
-    font-size: 8.9pt;
-    line-height: 1.33;
+    font-size: 8.8pt;
+    line-height: 1.31;
     break-inside: avoid;
   }}
   .abstract-title {{
     font-family: "Helvetica Neue", Arial, sans-serif;
-    font-size: 9pt;
+    font-size: 8.9pt;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.5pt;
@@ -157,41 +157,41 @@ def build_paper_html() -> str:
   }}
   h2 {{
     font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-    font-size: 10.6pt;
+    font-size: 10.2pt;
     font-weight: 700;
     color: #0F172A;
-    margin: 12pt 0 5pt 0;
+    margin: 9.5pt 0 4pt 0;
     break-after: avoid;
   }}
   h3 {{
     font-family: "Helvetica Neue", Helvetica, Arial, sans-serif;
-    font-size: 9.4pt;
+    font-size: 9.1pt;
     font-weight: 700;
     color: #1E293B;
-    margin: 9pt 0 3.5pt 0;
+    margin: 7.5pt 0 2.5pt 0;
     break-after: avoid;
   }}
   p {{
-    margin: 0 0 6.5pt 0;
+    margin: 0 0 5.2pt 0;
     text-indent: 0;
   }}
   ul, ol {{
-    margin: 2pt 0 7pt 0;
+    margin: 1.5pt 0 5.5pt 0;
     padding-left: 14pt;
   }}
   li {{
-    margin-bottom: 3.5pt;
+    margin-bottom: 2.5pt;
   }}
   code {{
     font-family: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
-    font-size: 8pt;
+    font-size: 7.9pt;
     color: #0F172A;
   }}
   .eq-block {{
-    margin: 7pt 0;
-    padding: 5pt 6pt;
+    margin: 6.5pt 0;
+    padding: 4.5pt 6pt;
     font-family: "Times New Roman", Times, serif;
-    font-size: 9pt;
+    font-size: 8.9pt;
     text-align: center;
     break-inside: avoid;
   }}
@@ -202,35 +202,22 @@ def build_paper_html() -> str:
     gap: 6pt;
   }}
   .eq-body {{ flex: 1; text-align: center; }}
-  .eq-num {{ font-size: 8.5pt; color: #334155; }}
-  .prop {{
-    margin: 7pt 0 5pt 0;
-    padding: 6pt 8pt;
-    border-left: 2pt solid #334155;
-    background: #F8FAFC;
-    font-size: 8.9pt;
-    break-inside: avoid;
-  }}
-  .proof {{
-    margin: 0 0 7pt 0;
-    font-size: 8.9pt;
-  }}
+  .eq-num {{ font-size: 8.4pt; color: #334155; }}
   .span-all {{
     column-span: all;
-    margin: 10pt 0 11pt 0;
+    margin: 7.5pt 0 8.5pt 0;
     break-inside: avoid;
   }}
-  .fig-box {{
-    padding: 2pt 0;
-    background: #FFFFFF;
-    break-inside: avoid;
+  .fig-box svg {{
+    width: 95% !important;
+    margin: 0 auto;
   }}
   .caption {{
     font-family: "Helvetica Neue", Arial, sans-serif;
-    font-size: 8.1pt;
-    line-height: 1.32;
+    font-size: 8pt;
+    line-height: 1.3;
     color: #334155;
-    margin-top: 5pt;
+    margin-top: 4.5pt;
     text-align: left;
   }}
   .caption b {{ color: #0F172A; }}
@@ -238,24 +225,24 @@ def build_paper_html() -> str:
     width: 100%;
     border-collapse: collapse;
     font-family: "Helvetica Neue", Arial, sans-serif;
-    font-size: 7.3pt;
-    margin: 4pt 0 6pt 0;
+    font-size: 6.95pt;
+    margin: 3.5pt 0 5.5pt 0;
     break-inside: avoid;
   }}
   .tbl-wrap {{
-    margin: 7pt 0 9pt 0;
+    margin: 6.5pt 0 8.5pt 0;
     break-inside: avoid;
   }}
   .tbl-cap {{
     font-family: "Helvetica Neue", Arial, sans-serif;
-    font-size: 8.1pt;
+    font-size: 8pt;
     color: #1E293B;
-    margin-bottom: 4pt;
+    margin-bottom: 3.5pt;
     text-align: left;
   }}
   th {{
     text-align: right;
-    padding: 3.2pt 3.5pt;
+    padding: 2.8pt 2.6pt;
     border-top: 1.2pt solid #0F172A;
     border-bottom: 0.75pt solid #475569;
     font-weight: 700;
@@ -265,7 +252,7 @@ def build_paper_html() -> str:
   th:first-child, td:first-child {{ text-align: left; }}
   td {{
     text-align: right;
-    padding: 2.5pt 3.5pt;
+    padding: 2.2pt 2.6pt;
     border-bottom: 0.35pt solid #E2E8F0;
     color: #1E293B;
     white-space: nowrap;
@@ -276,8 +263,8 @@ def build_paper_html() -> str:
     font-weight: 600;
     background: #F8FAFC;
     color: #1E293B;
-    padding-top: 3.5pt;
-    padding-bottom: 2.5pt;
+    padding-top: 3.2pt;
+    padding-bottom: 2.2pt;
   }}
   tr.hl td {{
     background: #F0FDF4;
@@ -292,325 +279,305 @@ def build_paper_html() -> str:
   }}
   .tbl-note {{
     font-family: "Helvetica Neue", Arial, sans-serif;
-    font-size: 7pt;
+    font-size: 6.9pt;
     color: #475569;
     margin-top: 3pt;
     text-align: left;
   }}
   .refs {{
-    font-size: 8pt;
-    line-height: 1.3;
-    padding-left: 16pt;
+    font-size: 7.25pt;
+    line-height: 1.20;
+    padding-left: 14pt;
+    margin-top: 2pt;
   }}
   .refs li {{
-    margin-bottom: 3pt;
+    margin-bottom: 1.5pt;
   }}
 </style>
 </head>
 <body>
 
 <div class="title-block">
-  <h1>Coloco: Zero-Swap MicroVM Density and Phase-Aware KV Scheduling<br>for Co-Located Coding Agents</h1>
+  <h1>Coloco: Zero-Swap Sandbox Density and Phase-Aware KV Scheduling<br>for Co-Located Coding Agents</h1>
   <p class="author">Avinash Patnala</p>
-  <p class="affil">Independent Researcher &nbsp;&middot;&nbsp; Coloco <code>v0.0.1</code></p>
+  <p class="affil">Independent Researcher &nbsp;&middot;&nbsp; Coloco <code>v0.0.1</code> Technical Report</p>
 </div>
 
 <div class="columns">
 
   <div class="abstract">
     <div class="abstract-title">Abstract</div>
-    Developers are starting to run dozens or hundreds of stateful coding agents locally alongside an open-weights LLM on a single machine, such as a unified-memory workstation or a single-GPU Linux server. When sandbox containers or microVMs share one tight RAM pool and one local NVMe drive with an LLM&rsquo;s KV cache, stock Linux and stock <code>vLLM 0.35.0</code> fail in three distinct ways. First, Linux swap keeps idle microVMs alive as host processes, pinning non-swappable page tables and KVM slab metadata in RAM; inside a strict 5.0&nbsp;GiB cgroup&nbsp;v2 cap, even 32&nbsp;GiB of NVMe swap runs out of memory at <i>N</i>&nbsp;=&nbsp;905 calibrated VMs because kernel metadata alone reaches 2.81&nbsp;GiB (56.1% of the cap). Second, <code>vLLM</code>&rsquo;s LRU offload policy ignores agent execution state, while sizing its CPU staging buffer below 1.25&times; a single prompt&rsquo;s KV footprint slows NVMe reload to 0.79&times;&ndash;0.87&times; of cold prefill. Third, <code>vLLM</code>&rsquo;s static priority queue never re-ages waiting requests, so shortest-prefill-first scheduling starves long-context Turn-0 agents under mixed workloads (12/13 complex agents timed out at <i>N</i>&nbsp;=&nbsp;96).
+    Running dozens or hundreds of stateful coding agents alongside a local open-weights LLM on a single tight-RAM Linux host exposes three concrete bottlenecks in stock Linux and stock <code>vLLM 0.35.0</code>. First, Linux swap keeps idle microVMs alive as host processes, pinning non-swappable page tables and KVM slab metadata in RAM; inside a strict 5.0&nbsp;GiB cgroup&nbsp;v2 cap, even 32&nbsp;GiB of NVMe swap hits OOM at <i>N</i>&nbsp;=&nbsp;905 calibrated VMs because kernel metadata alone reaches 2.81&nbsp;GiB (56.1% of the cap). Second, <code>vLLM</code>&rsquo;s LRU offload policy ignores agent lifecycle state, while sizing its CPU staging buffer below 1.25&times; a single prompt&rsquo;s KV footprint slows NVMe reload to 0.79&times;&ndash;0.87&times; of cold prefill. Third, <code>vLLM</code>&rsquo;s static priority queue never re-ages waiting requests, allowing continuous streams of short turns to starve long-context Turn-0 agents under mixed workloads.
     <br><br>
-    We present Coloco (<code>v0.0.1</code>), an open-source scheduler that coordinates zero-swap microVM reclamation, tiered KV eviction, request priority, and NVMe I/O without turn-count hints or concurrency caps. Under memory pressure, Coloco writes only dirty 4&nbsp;KiB guest pages to a sparse NVMe delta file and exits the idle VM process completely, faulting back touched pages via a C11 <code>userfaultfd</code> pager using <code>O_DIRECT</code>. Live agent phases (<code>CLOSED</code>, <code>IDLE</code>, <code>THINKING</code>, <code>ACTING</code>) are shared with <code>vLLM</code> over a 64-byte lock-free shared-memory table, where <code>CLOSED</code> is emitted strictly on sandbox teardown. A self-adapting eviction policy (<code>auto_belady</code>) tracks live queue depth and tool times, while Virtual Finish Time (VFT) deadlines prevent Turn-0 starvation inside <code>vLLM</code>&rsquo;s static priority queue. On GCP nested-KVM and NVIDIA L4 instances, Coloco packs 1,024/1,024 calibrated C microVMs (512&nbsp;GiB nominal) and 512/512 Python&nbsp;3.14 microVMs in 5.0&nbsp;GiB RAM with zero OOMs and zero swap; cuts <code>Qwen2.5-Coder-14B-AWQ</code> makespan by 19.3% and median TTFT by 4.10&times;; and on a randomized heterogeneous coding fleet holding the sandbox runtime identical, improves makespan by 13.2%, decode throughput by 21.4%, KV hit rate by 13.6 percentage points (70.1% vs. 56.5%), and NVMe reads by 28.3% at <i>N</i>&nbsp;=&nbsp;48, while completing 96/96 agents with zero timeouts at <i>N</i>&nbsp;=&nbsp;96. At <i>N</i>&nbsp;=&nbsp;96, our measurements also pinpoint a remaining structural wall: because stock <code>vLLM</code> pins its CPU KV buffer statically at startup, KV hit rate drops to 28.7% once live KV exceeds 3.0&nbsp;GiB, motivating dynamic slab-based RAM sharing between KV cache and sandboxes.
+    We present Coloco (<code>v0.0.1</code>), an open-source Linux prototype that coordinates zero-swap sandbox reclamation, tiered KV eviction, request scheduling, and shared NVMe I/O without turn-count hints or artificial concurrency caps. Under memory pressure, Coloco merges only dirty 4&nbsp;KiB guest pages into a sparse NVMe delta file and exits the idle VM process completely, faulting back touched pages via a C11 <code>userfaultfd</code> pager using <code>O_DIRECT</code>. Live agent phases (<code>CLOSED</code>, <code>IDLE</code>, <code>THINKING</code>, <code>ACTING</code>) are exposed to <code>vLLM</code> over a lock-free shared-memory table (<code>PhaseMapSHM</code>), with <code>CLOSED</code> emitted strictly on sandbox teardown. A quantized ETA eviction policy (<code>auto_belady</code>) uses observed queue-wait and tool-duration EWMAs, while Virtual Finish Time (VFT) deadlines bound arrival cut-in inside <code>vLLM</code>&rsquo;s static priority queue. Because GCP L4 instances lack nested <code>/dev/kvm</code>, we evaluate Firecracker KVM density and live NVIDIA L4 GPU co-location on separate GCP hosts. Coloco packs 1,024/1,024 calibrated C microVMs (512&nbsp;GiB nominal) and 512/512 Python&nbsp;3.14 microVMs in 5.0&nbsp;GiB RAM with zero OOMs, zero swap, and 256&ndash;266&nbsp;MiB end (321&ndash;331&nbsp;MiB peak) kernel RAM. On live <code>vLLM 0.35.0</code> (<code>Qwen2.5-Coder-14B-AWQ</code>), <code>auto_belady+Pri</code> reduces makespan by 5.9% and median TTFT by 17.1% vs. same-priority <code>ARC+Pri</code> (&minus;19.3% makespan and 4.10&times; median TTFT vs. <code>LRU+FCFS</code>). On a randomized mixed coding fleet at <i>N</i>&nbsp;=&nbsp;48, the combined Coloco scheduler improves makespan by 13.2%, decode throughput by 21.4%, KV hit rate by 13.6 percentage points (70.1% vs. 56.5%), and NVMe reads by 28.3% over <code>LRU+FCFS</code>, trading slower cold Complex Turn-0 (67.1 vs. 33.1&nbsp;s) for faster warm turns (9.19 vs. 11.5&nbsp;s) and &minus;11.7% Complex completion. At <i>N</i>&nbsp;=&nbsp;96, VFT completes 96/96 agents with zero timeouts while revealing a structural limit: because stock <code>vLLM</code> pins its 3.0&nbsp;GiB CPU KV buffer statically at startup, KV hits drop to 28.7% once live KV reaches ~15&nbsp;GiB, motivating future elastic slab-based RAM sharing between KV cache and sandboxes.
   </div>
 
   <h2>1. Introduction</h2>
-  <p>Coding agents spend very little of their wall-clock lifetime actually computing on the CPU or GPU. A typical agent loops through three phases: waiting on an LLM to prefill and extend a multi-kilotoken repository context (<i>thinking</i>), running local tools such as <code>git</code>, linters, compilers, or <code>pytest</code> inside an isolated sandbox (<i>acting</i>), and sitting idle between turns awaiting CI checks or user feedback (<i>idle</i>). In cloud deployments, LLM serving clusters and sandbox fleets run on separate pools of machines. On a single developer workstation or local AI appliance, such as an NVIDIA DGX Spark, an AMD Strix Halo system, an Apple Silicon laptop, or a single-GPU Linux box, both workloads have to share one physical memory pool and one local NVMe SSD.</p>
-  <p>Running both halves on one machine looks straightforward until concurrency rises past a few dozen agents. Because the OS kernel knows nothing about LLM prefix caches and the inference engine knows nothing about sandbox lifecycles, their default policies work against each other. As we scale up on real Linux&nbsp;7.0/KVM and <code>vLLM 0.35.0</code> hosts, three bottlenecks appear in sequence: first, Linux swap fails to keep memory bounded once kernel metadata from hundreds of idle microVMs eats the RAM budget; second, <code>vLLM</code>&rsquo;s LRU eviction and undersized CPU staging buffers turn NVMe KV offloading into a read storm; and third, prioritizing short turns to free sandbox memory early starves long-horizon agents stuck in <code>vLLM</code>&rsquo;s static priority queue.</p>
-  <p>This paper describes Coloco (<code>v0.0.1</code>), a prototype scheduler built to study and solve these interactions on one machine. Rather than modifying the Linux kernel or patching <code>vLLM</code>&rsquo;s core attention engine, Coloco works through documented Linux interfaces (<code>cgroup v2</code>, <code>userfaultfd</code>, <code>O_DIRECT</code>, <code>mmap</code>) and <code>vLLM 0.35.0</code>&rsquo;s pluggable offloading policy and native priority queue. We deliberately exclude future-knowledge hints (such as remaining turn counts or idle duration predictions) and artificial concurrency caps so that every policy decision relies strictly on signals observable in production: per-process <code>VmRSS</code>, Linux Pressure Stall Information (PSI), prompt length, <code>vLLM</code> Prometheus metrics, and explicit sandbox destruction.</p>
-  <p>We evaluate Coloco on Google Cloud Platform (GCP) nested-KVM and NVIDIA L4 GPU instances across microVM density sweeps, live <code>Qwen2.5-Coder</code> 7B and 14B-AWQ KV-cache benchmarks, uniform real-repository coding-agent scaling, and a randomized heterogeneous coding fleet that holds the sandbox runtime identical between our scheduler and a stock LRU+FCFS baseline. Beyond quantifying where Coloco helps, we also report where it hits a wall: at <i>N</i>&nbsp;=&nbsp;96 simultaneous mixed agents, <code>vLLM</code>&rsquo;s startup-pinned 3.0&nbsp;GiB CPU KV buffer cannot expand by borrowing idle RAM from the sandbox cgroup, causing KV hit rate to drop from 70.1% to 28.7%. We conclude with a concrete slab-based design to address that limitation in future work.</p>
+  <p>Coding agents spend most of their lifetime blocked rather than actively computing. A typical session cycles through three states: waiting on an LLM to prefill and decode a growing repository context (<i>thinking</i>), executing local tools such as <code>git</code>, linters, or <code>pytest</code> inside an isolated sandbox (<i>acting</i>), and pausing between turns for CI checks or user feedback (<i>idle</i>). Cloud deployments separate inference clusters from sandbox fleets across distinct pools of machines. On a single Linux server&mdash;and prospectively on high-memory unified-memory workstations such as NVIDIA DGX Spark or AMD Strix Halo&mdash;both halves share one physical RAM budget and one local NVMe SSD.</p>
+  <p>Running both workloads on one Linux box works cleanly at a few agents, then breaks abruptly as concurrency grows. Because the OS kernel has no visibility into LLM prefix caches and the inference engine has no visibility into sandbox lifecycles, their default policies collide. On real Linux&nbsp;7.0/KVM and <code>vLLM 0.35.0</code> hosts, three concrete failure modes appear: Linux swap exhausts RAM via non-swappable kernel metadata from idle microVMs; <code>vLLM</code>&rsquo;s LRU offload eviction and undersized CPU staging buffers turn NVMe KV offloading into a read storm; and shortest-prefill-first scheduling inside <code>vLLM</code>&rsquo;s static priority queue starves long-context Turn-0 sessions.</p>
+  <p>This technical report describes and evaluates Coloco (<code>v0.0.1</code>), an open-source Linux prototype built to study these interactions without kernel patches or core <code>vLLM</code> forks. Coloco operates strictly through Linux <code>cgroup v2</code>, <code>userfaultfd</code>, <code>O_DIRECT</code>, and <code>mmap</code>, paired with <code>vLLM 0.35.0</code>&rsquo;s pluggable CPU cache policy and native priority queue. Our design explicitly avoids turn-count hints and concurrency caps, relying on production-observable signals: per-process <code>VmRSS</code>, Linux Pressure Stall Information (PSI), prompt length, <code>vLLM</code> Prometheus metrics, and explicit sandbox teardown.</p>
+  <p>Two scope boundaries apply to <code>v0.0.1</code>. First, Coloco is Linux-only (<code>/dev/kvm</code>, <code>cgroup v2</code>, <code>userfaultfd</code>, 4&nbsp;KiB pages) and targets <code>vLLM 0.35.0</code>; unified-memory workstations are motivating future targets, not tested hardware. Second, because GCP L4 GPU instances do not expose nested <code>/dev/kvm</code>, we evaluate Firecracker KVM density on <code>n2-standard-32</code> and live GPU co-location (using OS-process delta sandboxes) on <code>g2-standard-8</code>/<code>12</code>. Alongside where Coloco helps, we document every trade-off, regression, harness caveat, and the static-KV wall we hit at <i>N</i>&nbsp;=&nbsp;96 mixed agents.</p>
 
   <h2>2. What Breaks on One Machine</h2>
-  <p>Before describing Coloco&rsquo;s design, we measure the three concrete failure modes that occur when stock Linux and stock <code>vLLM 0.35.0</code> host dense coding-agent fleets.</p>
+  <p>Before presenting Coloco&rsquo;s design, we measure three failure modes that emerge when stock Linux and stock <code>vLLM 0.35.0</code> host dense coding-agent fleets.</p>
 
   <h3>2.1 Kernel Metadata Exhausts RAM Under Linux Swap</h3>
-  <p>Firecracker microVMs&nbsp;[1] provide strong isolation and fast startup when forked from a shared golden snapshot&nbsp;[2]. Initially, read-only guest kernel and runtime pages are shared across VMs via Copy-on-Write. As agents build AST indexes, load Python packages, or run test suites, private dirty pages quickly fill a tight RAM cap (such as 5.0&nbsp;GiB inside a <code>cgroup v2</code> slice).</p>
-  <p>The natural OS fallback is NVMe swap. Linux swap can page out anonymous guest memory, yet every idle microVM remains a live host process holding open file descriptors, KVM MMU shadow structures, host page tables (<code>pagetables</code>), and VFS/slab caches (<code>slab</code>). None of that kernel metadata is swappable, and cgroup&nbsp;v2 bills all of it against <code>memory.current</code>. In our calibrated Firecracker density test (&sect;5.1), non-swappable kernel memory grows linearly at roughly 3.18&nbsp;MiB per live VM. Even with 32&nbsp;GiB of fast NVMe swap available, kernel metadata alone reaches 2.81&nbsp;GiB (56.1% of the 5.0&nbsp;GiB cap) by <i>N</i>&nbsp;=&nbsp;905, leaving too little memory for active working sets and triggering kernel OOM kills.</p>
+  <p>Firecracker microVMs&nbsp;[1] achieve fast startup when forked from a shared golden snapshot&nbsp;[2], initially sharing read-only guest kernel and runtime pages via Copy-on-Write. As agents index repositories or run test suites, private dirty pages quickly fill a tight RAM cap (such as 5.0&nbsp;GiB inside a <code>cgroup v2</code> slice).</p>
+  <p>Linux NVMe swap can page out anonymous guest memory, yet every idle microVM remains a live host process holding open file descriptors, KVM MMU shadow structures, host page tables (<code>pagetables</code>), and VFS/slab caches (<code>slab</code>). None of that kernel metadata is swappable, and cgroup&nbsp;v2 charges all of it to <code>memory.current</code>. In our calibrated Firecracker density sweep (&sect;5.1), non-swappable kernel memory grows linearly at roughly 3.18&nbsp;MiB per live VM. Even with 32&nbsp;GiB of fast NVMe swap, kernel metadata reaches 2.81&nbsp;GiB (56.1% of the 5.0&nbsp;GiB cap) by <i>N</i>&nbsp;=&nbsp;905, leaving too little room for active working sets and triggering OOM kills.</p>
 
   <h3>2.2 Phase-Blind KV Eviction and the Staging-Buffer Cliff</h3>
-  <p>Multi-turn coding agents repeatedly send long, monotonically growing repository prefixes. <code>vLLM 0.35.0</code>&rsquo;s <code>OffloadingConnector</code> (<code>TieringOffloadingSpec</code>) extends GPU PagedAttention&nbsp;[3] with a pinned CPU RAM staging tier backed by filesystem NVMe blocks. Two pathologies emerge under multi-agent load.</p>
-  <p>First, default LRU eviction cannot distinguish a KV block belonging to an agent whose sandbox was just destroyed from a block belonging to an agent finishing a one-second <code>pytest</code> run. Worse, as we show in Section&nbsp;5.2, the right eviction preference between <code>THINKING</code> (queued for the GPU) and <code>ACTING</code> (running a local tool) flips depending on queue depth: when the GPU queue is short (7B model), queued <code>THINKING</code> agents will need their KV blocks sooner than <code>ACTING</code> agents; when the queue is deep (14B model with priority scheduling), heavy queued <code>THINKING</code> requests sit behind many short turns, so evicting them preserves KV for short <code>ACTING</code> agents about to jump ahead. Any static rule works on one model and hurts the other.</p>
-  <p>Second, <code>vLLM</code>&rsquo;s tiered reload path exhibits a sharp <i>staging-buffer cliff</i>. For <code>Qwen2.5-Coder-14B-Instruct-AWQ</code> (40 layers, 8 KV heads, 128 head dim, roughly 192&nbsp;KiB/token in FP16), a single 24,576-token prompt occupies 4.50&nbsp;GiB of KV state. When <code>cpu_bytes_to_use</code> is set to 2.0&nbsp;GiB (smaller than one prompt), loading later chunks of a prompt from NVMe evicts earlier chunks of the <i>same</i> prompt before prefill can begin. On an NVIDIA L4, reload latency degrades to 13.46&nbsp;s (0.79&times; vs. 10.58&nbsp;s cold prefill) at 16k tokens and 19.96&nbsp;s (0.87&times; vs. 17.38&nbsp;s cold) at 24k tokens. Increasing the CPU buffer to 6.0&nbsp;GiB (&ge;&nbsp;1.25&times; single-prompt KV) removes the thrashing and restores 2.60&times;&ndash;2.85&times; reload speedups (4.09&nbsp;s and 6.01&nbsp;s).</p>
+  <p>Multi-turn coding agents send long, monotonically growing prompts. <code>vLLM 0.35.0</code>&rsquo;s <code>OffloadingConnector</code> (<code>TieringOffloadingSpec</code>) extends GPU PagedAttention&nbsp;[5] with a pinned CPU RAM staging tier backed by filesystem NVMe blocks. Two pathologies emerge under multi-agent load.</p>
+  <p>First, default LRU eviction treats a KV block from a destroyed sandbox identically to a block from an agent finishing a short <code>pytest</code> run. Moreover, static phase preferences are brittle across model and scheduling regimes (&sect;5.2): on <code>Qwen2.5-Coder-7B</code> under FCFS, evicting <code>THINKING</code> ahead of <code>ACTING</code> (<code>high_q</code>) achieved the shortest makespan (114.7&nbsp;s), whereas on <code>Qwen2.5-Coder-14B-AWQ</code> under priority scheduling, the same <code>high_q</code> rule regressed badly (487.8&nbsp;s, +3.5% more NVMe reads than LRU) while <code>low_q</code> ran 64.7&nbsp;s faster (423.1&nbsp;s).</p>
+  <p>Second, <code>vLLM</code>&rsquo;s tiered reload path exhibits a sharp <i>staging-buffer cliff</i>. For <code>Qwen2.5-Coder-14B-Instruct-AWQ</code> (48 layers, 8 KV heads, 128 head dim, FP16 KV = 196,608&nbsp;B/tok = 192&nbsp;KiB/tok), a single 24,576-token prompt occupies 4.50&nbsp;GiB of KV state. When <code>cpu_bytes_to_use</code> is set to 2.0&nbsp;GiB (smaller than one prompt), loading later chunks of a prompt from NVMe evicts earlier chunks of the <i>same</i> prompt before prefill starts. On an NVIDIA L4, reload latency degrades to 13.46&nbsp;s (0.79&times; vs. 10.58&nbsp;s cold prefill) at 16k tokens and 19.96&nbsp;s (0.87&times; vs. 17.38&nbsp;s cold) at 24k tokens. Raising the CPU buffer to 6.0&nbsp;GiB (&ge;&nbsp;1.25&times; single-prompt KV) eliminates thrashing and restores 2.60&times;&ndash;2.85&times; reload speedups (4.09&nbsp;s and 6.01&nbsp;s).</p>
 
   <h3>2.3 Static Priority Queues Starve Long Turn-0 Agents</h3>
-  <p>Developer workloads are rarely uniform. A single host often mixes brief 2&ndash;3 turn edits (1.5k&ndash;3.5k tokens) with long 8&ndash;12 turn debugging sessions (10k&ndash;22k tokens). Scheduling shorter prompts first (SRPF) drains small tasks rapidly, which also releases their sandbox RAM and KV blocks early.</p>
-  <p>However, <code>vLLM</code>&rsquo;s native <code>--scheduling-policy priority</code> queue assigns each request a static integer at submission time and never re-ages waiting requests inside the scheduler. Client-side aging can only adjust a request&rsquo;s priority <i>between</i> turns, not while Turn&nbsp;0 is stuck waiting in the server queue. In our <i>N</i>&nbsp;=&nbsp;96 heterogeneous stress test (&sect;5.4), 79 short and medium agents continuously submitted low-priority-number turns ahead of 13 long-context agents, starving 12 of the 13 complex agents past our 300&nbsp;s HTTP socket timeout.</p>
+  <p>Developer fleets mix short 2&ndash;3 turn edits (1.5k&ndash;3.5k tokens) with long 8&ndash;12 turn debugging runs (10k&ndash;22k tokens). Scheduling shorter prompts first (SRPF) drains small tasks rapidly and frees their sandbox RAM early.</p>
+  <p>However, <code>vLLM</code>&rsquo;s <code>--scheduling-policy priority</code> queue assigns each request a static integer at submission and never re-ages waiting requests inside the queue. Client-side aging only helps <i>between</i> turns, not while a heavy Turn-0 request sits waiting in the server queue. In an initial <i>N</i>&nbsp;=&nbsp;96 heterogeneous stress run using static SRPF, continuous arrivals of short and medium turns pushed 12 of 13 long-context Complex Turn-0 requests past our 300&nbsp;s HTTP socket timeout, motivating a fair-queueing priority formulation.</p>
 
   <div class="span-all">
     <div class="fig-box">
       {fig1}
-      <div class="caption"><b>Figure 1:</b> Architecture of Coloco (<code>v0.0.1</code>) on a single host. The sandbox coordinator and <code>vLLM 0.35.0</code> share live lifecycle state through <code>PhaseMapSHM</code> and coordinate NVMe access through <code>NVMeIOGate</code>, while <code>PrioritySchedulerHelper</code> assigns starvation-free Virtual Finish Time deadlines and per-agent HMAC <code>cache_salt</code> tokens.</div>
+      <div class="caption"><b>Figure 1:</b> Architecture of Coloco (<code>v0.0.1</code>) on Linux. The sandbox coordinator and <code>vLLM 0.35.0</code> exchange live agent phases via <code>PhaseMapSHM</code> and coordinate NVMe access via <code>NVMeIOGate</code>, while <code>PrioritySchedulerHelper</code> assigns Virtual Finish Time deadlines and per-agent HMAC <code>cache_salt</code> tokens. Firecracker microVMs (&sect;5.1) and OS-process delta sandboxes (&sect;5.3&ndash;&sect;5.4) were evaluated on separate GCP hosts.</div>
     </div>
   </div>
 
   <h2>3. Design of Coloco (<code>v0.0.1</code>)</h2>
-  <p>Figure&nbsp;1 shows how Coloco coordinates the sandbox pool, the inference engine, and the shared NVMe drive. Each mechanism targets one of the bottlenecks measured in Section&nbsp;2.</p>
+  <p>Figure&nbsp;1 outlines how Coloco coordinates the sandbox pool, <code>vLLM 0.35.0</code>, and the shared local NVMe drive.</p>
 
-  <h3>3.1 Zero-Swap MicroVM Freezing and On-Demand Paging</h3>
-  <p>To eliminate non-swappable kernel metadata growth, Coloco replaces OS swap with explicit freeze-and-exit reclamation inside a strict <code>memory.swap.max = 0</code> cgroup&nbsp;v2 slice. Every agent sandbox moves through four states (<code>COLD</code>, <code>HOT</code>, <code>TRIMMED</code>, <code>FROZEN</code>) protected by a per-agent <code>BUSY</code> lock so an active tool execution is never interrupted. All microVMs fork from one pre-booted read-only golden snapshot (<code>mem.golden</code> paired with an XFS <code>reflink</code> CoW rootfs), with fresh entropy injected via Firecracker&rsquo;s <code>PUT /entropy</code> endpoint so siblings never share CSPRNG state.</p>
-  <p>When live sandbox memory crosses the watermark, a background reaper picks victims strictly by phase (<code>IDLE</code> before <code>THINKING</code>, LRU within phase). Instead of paging out memory through the kernel swapper, the coordinator asks Firecracker for an incremental dirty-page diff, merges only changed 4&nbsp;KiB pages into the agent&rsquo;s sparse <code>mem.delta</code> file and 1-bit/page <code>dirty.bm</code> bitmap, flushes bitmap (<code>msync</code>) and data (<code>fdatasync</code>), and kills the idle Firecracker process outright. Once exited, a frozen agent consumes zero guest RAM and zero kernel page tables.</p>
-  <p>Four small C11 helpers handle the memory and paging hot paths while keeping the Python coordinator under 32&nbsp;MiB RSS:</p>
+  <h3>3.1 Zero-Swap Freezing, On-Demand Paging, and Hard Admission</h3>
+  <p>To prevent kernel metadata growth, Coloco replaces OS swap with explicit freeze-and-exit reclamation inside a <code>memory.swap.max = 0</code> cgroup&nbsp;v2 slice. Each sandbox transitions across <code>COLD</code>, <code>HOT</code>, <code>TRIMMED</code>, and <code>FROZEN</code> (plus <code>ERROR</code> if a freeze merge fails after process exit), guarded by a per-agent <code>BUSY</code> lock so active tool calls are never interrupted. Firecracker microVMs fork from one shared read-only golden snapshot (<code>mem.golden</code> + XFS <code>reflink</code> CoW rootfs) with fresh entropy via <code>PUT /entropy</code>.</p>
+  <p>When sandbox memory crosses the watermark, a background reaper picks victims by phase (<code>IDLE</code> before <code>THINKING</code>, LRU within phase). For Firecracker, the coordinator requests an incremental KVM dirty-page diff into a 1-slot tmpfs ring, kills the Firecracker and pager processes immediately (dropping VM RAM and page tables to 0), merges dirty 4&nbsp;KiB pages into the agent&rsquo;s sparse <code>mem.delta</code> and 1-bit/page <code>dirty.bm</code>, flushes with <code>msync</code>/<code>fdatasync</code>, and atomically replaces <code>vmstate</code>.</p>
+  <p>Four C11 helpers implement the memory hot paths while keeping coordinator RSS under 32&nbsp;MiB:</p>
   <ul>
-    <li><code>uffd_daemon</code> intercepts guest memory faults via Linux <code>userfaultfd</code>&nbsp;[13], checks <code>dirty.bm</code>, and serves each touched page using <code>O_DIRECT</code> from either <code>mem.delta</code> or shared <code>mem.golden</code>. Bypassing the Linux page cache ensures restored VMs do not bloat the host file cache inside the cgroup. To amortize QD=1 random NVMe reads, the pager supports 32&nbsp;KiB same-layer fault clustering, <code>UFFDIO_ZEROPAGE</code> injection for zero pages, and demand-first background prefetching of pages recorded in a per-agent hot bitmap (<code>hot.bm</code>), paused whenever the LLM is reading KV blocks.</li>
-    <li><code>merge_diff</code> walks Firecracker&rsquo;s sparse diff using <code>SEEK_DATA</code> and <code>SEEK_HOLE</code>, copying only dirty extents into <code>mem.delta</code>. Passing <code>--direct</code> uses a 2&nbsp;MiB aligned <code>O_DIRECT</code> buffer so diff merges can run inside the sandbox cgroup without inflating page cache.</li>
-    <li><code>pagemap_trim</code> inspects <code>/proc/&lt;pid&gt;/pagemap</code> and calls <code>process_madvise(MADV_PAGEOUT)</code> on clean file-backed shadow pages along with <code>POSIX_FADV_DONTNEED</code> (<code>--drop-shadow</code>).</li>
-    <li><code>memtouch_vsock</code> runs inside calibration microVMs over <code>AF_VSOCK</code> to verify per-page <code>splitmix64</code> checksums across freeze/thaw cycles and <code>getrandom()</code> uniqueness across forks.</li>
+    <li><code>uffd_daemon</code> handles Linux <code>userfaultfd</code>&nbsp;[16] faults using <code>O_DIRECT</code> reads from <code>mem.delta</code> or shared <code>mem.golden</code>, keeping restored VMs out of the host page cache. Optional smart mode enables 32&nbsp;KiB same-layer fault clustering, <code>UFFDIO_ZEROPAGE</code> zero-page injection, and background prefetching of a per-agent hot bitmap (<code>hot.bm</code>) that yields during LLM KV reads.</li>
+    <li><code>merge_diff</code> walks sparse diffs via <code>SEEK_DATA</code>/<code>SEEK_HOLE</code>. In smart mode it skips clean pages whose 128-bit fingerprint matches a cached <code>.h128</code> golden hash table (validated against golden inode, size, and mtime) and writes using buffered <code>pwrite</code> + <code>fdatasync</code> + <code>POSIX_FADV_DONTNEED</code> (coalescing scattered 4&nbsp;KiB diffs faster than per-page <code>O_DIRECT</code>; <code>--direct</code> remains opt-in).</li>
+    <li><code>pagemap_trim</code> scans <code>/proc/&lt;pid&gt;/pagemap</code> and calls <code>process_madvise(MADV_PAGEOUT)</code> plus <code>POSIX_FADV_DONTNEED</code> on file-backed shadow pages.</li>
+    <li><code>memtouch_vsock</code> runs inside calibration microVMs over <code>AF_VSOCK</code> to verify per-page <code>splitmix64</code> checksums and <code>getrandom()</code> uniqueness across forks.</li>
   </ul>
-  <p>To prevent transient tool bursts (such as parallel <code>pytest</code> forks) from pushing the cgroup into OOM under high concurrency, Coloco enforces a hard admission invariant. A sandbox is admitted or woken only when</p>
+  <p>To prevent concurrent tool bursts (such as parallel <code>pytest</code> subprocesses) from spilling over <code>memory.max</code>, <code>SplitPhaseMemoryBudget</code> enforces a hard admission check before waking or spawning a sandbox:</p>
   <div class="eq-block">
     <div class="eq-row">
       <div class="eq-body"><i>M</i><sub>cur</sub> + <i>M</i><sub>inflight</sub> + <i>M</i><sub>burst</sub> + <i>r&#770;</i><sub><i>i</i></sub> &nbsp;&le;&nbsp; &alpha;(PSI) &middot; <i>M</i><sub>max</sub></div>
       <div class="eq-num">(1)</div>
     </div>
   </div>
-  <p>where <i>r&#770;</i><sub><i>i</i></sub> is the agent&rsquo;s observed <code>VmRSS</code> (or running EWMA before its first run), <i>M</i><sub>burst</sub> reserves transient memory during subprocess tool execution, and &alpha;(PSI)&nbsp;&isin;&nbsp;[0.78,&nbsp;0.90] tightens automatically when Linux cgroup&nbsp;v2 <code>memory.pressure</code>&nbsp;[12] reports memory stalls. Waiting callers block on a condition variable until an eviction or sandbox destroy frees space, rather than ever exceeding <i>M</i><sub>max</sub>.</p>
+  <p>where <i>r&#770;</i><sub><i>i</i></sub> is the agent&rsquo;s observed <code>VmRSS</code> (or EWMA before its first run), <i>M</i><sub>burst</sub> reserves transient subprocess headroom during tool execution, and &alpha;(PSI)&nbsp;&isin;&nbsp;[0.78,&nbsp;0.90] backs off when cgroup&nbsp;v2 <code>memory.pressure</code>&nbsp;[15] detects stalls. Waiters block on a condition variable until reclamation or teardown frees capacity rather than bypassing <i>M</i><sub>max</sub>.</p>
 
-  <h3>3.2 Lock-Free Phase Plane and <code>auto_belady</code> Eviction</h3>
-  <p>Sharing sandbox state via periodic JSON files causes polling lag and stale phase reads. Coloco instead maps a lock-free shared-memory table (<code>PhaseMapSHM</code>) into both the sandbox coordinator and the <code>vLLM</code> process: a 64-byte header carrying global queue-wait EWMA <i>W</i><sub><i>q</i></sub>, tool-duration EWMA <i>T</i><sub>tool</sub>, and scheduler flags, followed by 64-byte per-agent slots guarded by even/odd seqlocks.</p>
-  <p>A subtle real-world question is how a scheduler knows an agent has finished its task so its KV cache can be evicted immediately. Speculative silence timers or <code>finish_reason</code> heuristics misclassify agents paused for slow CI runs or human review. Coloco therefore emits <code>PHASE_CLOSED</code> (evicted ahead of <code>IDLE</code>) <i>only</i> on explicit sandbox destruction (<code>destroy_agent()</code>), guaranteeing zero false evictions of live sessions.</p>
-  <p>Inside <code>vLLM 0.35.0</code>, <code>VLLMPhaseAwareCachePolicy</code> subclasses <code>LRUCachePolicy</code> and approximates B&eacute;l&aacute;dy&rsquo;s MIN&nbsp;[7] by estimating each block owner&rsquo;s expected time to next reuse (ETA) from <code>PhaseMapSHM</code>:</p>
+  <h3>3.2 Lock-Free Phase Table and <code>auto_belady</code> Eviction</h3>
+  <p>Rather than polling JSON files, Coloco maps a 256&nbsp;KiB lock-free shared-memory table (<code>PhaseMapSHM</code>) into both coordinator and <code>vLLM</code>: a 64-byte header holding queue-wait EWMA <i>W</i><sub><i>q</i></sub>, tool-duration EWMA <i>T</i><sub>tool</sub>, and scheduler flags, followed by 4,095 64-byte seqlock-protected agent slots (recycling <code>CLOSED</code> slots on overflow and SHA-256 hashing agent IDs longer than 32 bytes to avoid prefix collisions). <code>PHASE_CLOSED</code> is emitted strictly on explicit sandbox teardown (<code>destroy_agent()</code>), avoiding heuristic false evictions of live sessions.</p>
+  <p>Inside <code>vLLM 0.35.0</code>, <code>VLLMPhaseAwareCachePolicy</code> subclasses <code>LRUCachePolicy</code>. For each evictable block, it first prunes <code>CLOSED</code> owners from the block&rsquo;s owner set: blocks with zero active owners classify as <code>CLOSED</code> (bucket &minus;1), blocks with &ge;&nbsp;2 active owners classify as <code>SHARED</code> (bucket 100), <code>IDLE</code> maps to bucket 0, and <code>UNKNOWN</code> to bucket 1. For a single active owner <i>i</i> in <code>THINKING</code> or <code>ACTING</code>, <code>auto_belady</code> computes a B&eacute;l&aacute;dy-inspired&nbsp;[10] time-to-next-reuse estimate (in seconds):</p>
   <div class="eq-block">
     <div class="eq-row">
       <div class="eq-body">
-        ETA(<code>CLOSED</code>) = +&infin;, &nbsp; ETA(<code>IDLE</code>) = 10<sup>6</sup><br>
-        ETA(<code>THINKING</code>, <i>i</i>) = <i>W</i><sub><i>q</i></sub> &middot; clamp(&tau;<sub><i>i</i></sub> / 1024, 0.25, 3.0) &nbsp;(if priority on)<br>
-        ETA(<code>ACTING</code>, <i>i</i>) = max(0, <i>t&#770;</i><sub><i>i</i></sub> &minus; &Delta;<i>t</i><sub><i>i</i></sub>) + ETA(<code>THINKING</code>, <i>i</i>)
+        ETA(<code>THINKING</code>, <i>i</i>) = max(0.05, <i>W</i><sub><i>q</i></sub> &middot; <i>f</i><sub>th</sub>(&tau;<sub><i>i</i></sub>) &minus; &Delta;<i>t</i><sub><i>i</i></sub>)<br>
+        ETA(<code>ACTING</code>, <i>i</i>) = max(0.05, <i>t&#770;</i><sub><i>i</i></sub> &minus; &Delta;<i>t</i><sub><i>i</i></sub>) + <i>W</i><sub><i>q</i></sub> &middot; <i>f</i><sub>act</sub>(&tau;<sub><i>i</i></sub>)
       </div>
       <div class="eq-num">(2)</div>
     </div>
   </div>
-  <p>where &tau;<sub><i>i</i></sub> is the prompt token delta, <i>t&#770;</i><sub><i>i</i></sub> is the agent&rsquo;s observed tool-duration EWMA, and &Delta;<i>t</i><sub><i>i</i></sub> is elapsed time in the current tool call. When <i>W</i><sub><i>q</i></sub> is small (7B), <code>ACTING</code> agents naturally have larger ETA than <code>THINKING</code> agents and evict first; when <i>W</i><sub><i>q</i></sub> is large (14B with priority), heavy <code>THINKING</code> agents receive a larger ETA than short <code>ACTING</code> agents, automatically inverting eviction order without manual tuning. Blocks referenced by two or more agents are protected as shared, and blocks under active transfer leases are never evicted.</p>
+  <p>where &Delta;<i>t</i><sub><i>i</i></sub> is elapsed time since entering the current phase, <i>t&#770;</i><sub><i>i</i></sub> is agent <i>i</i>&rsquo;s observed tool-duration EWMA, and when priority scheduling is enabled, <i>f</i><sub>th</sub>(&tau;<sub><i>i</i></sub>) = clamp(&tau;<sub><i>i</i></sub>/4096, 0.25, 2.0) and <i>f</i><sub>act</sub>(&tau;<sub><i>i</i></sub>) = clamp(&tau;<sub><i>i</i></sub>/6144, 0.15, 1.5) (both equal 1.0 under FCFS). The policy quantizes ETA into four buckets (&ge;&nbsp;12&nbsp;s &rarr; 2, [4, 12)&nbsp;s &rarr; 3, [1.2, 4)&nbsp;s &rarr; 4, &lt;&nbsp;1.2&nbsp;s &rarr; 5, lower bucket evicted first) and sorts candidates by (<code>retained_rank</code>, <code>bucket</code>, &minus;round(ETA, 1), <code>lru_pos</code>), preserving <code>vLLM</code>&rsquo;s preference to evict unretained chunks first and breaking ties by LRU.</p>
 
   <h3>3.3 Virtual Finish Time Priority and <code>cache_salt</code> Isolation</h3>
-  <p>To retain the latency and memory-drain benefits of shortest-prefill-first scheduling while preventing Turn-0 starvation in <code>vLLM</code>&rsquo;s static priority queue, <code>PrioritySchedulerHelper</code> adapts fair-queueing Virtual Finish Time&nbsp;[9, 10]. Anchoring every request to monotonic milliseconds since startup, <i>e</i>(<i>t</i>)&nbsp;=&nbsp;1000(<i>t</i>&nbsp;&minus;&nbsp;<i>t</i><sub>0</sub>), the integer priority passed to <code>vLLM</code> (smaller values run first) is:</p>
+  <p>To keep short turns fast without starving Turn-0 requests inside <code>vLLM</code>&rsquo;s static priority queue, <code>PrioritySchedulerHelper</code> assigns Virtual Finish Time deadlines&nbsp;[12, 13]. Using monotonic milliseconds since startup <i>e</i>(<i>t</i>)&nbsp;=&nbsp;1000(<i>t</i>&nbsp;&minus;&nbsp;<i>t</i><sub>0</sub>), the integer priority sent to <code>vLLM</code> (smaller runs earlier) is:</p>
   <div class="eq-block">
     <div class="eq-row">
       <div class="eq-body"><i>P</i>(<i>i</i>, <i>t</i>) = round(&nbsp;<i>e</i>(<i>t</i>) + min(<i>S</i><sub>max</sub>, (&tau;<sub><i>i</i></sub>/1000)&middot;<i>w</i><sub>srpf</sub>) &minus; <i>B</i><sub>warm</sub>&middot;&#x1D7D9;[turn<sub><i>i</i></sub>&gt;0] &minus; <i>A</i>(<i>i</i>)&nbsp;)</div>
       <div class="eq-num">(3)</div>
     </div>
   </div>
-  <p>By default, <i>w</i><sub>srpf</sub>&nbsp;=&nbsp;2000&nbsp;ms/1k&nbsp;tok, <i>S</i><sub>max</sub>&nbsp;=&nbsp;20,000&nbsp;ms, <i>B</i><sub>warm</sub>&nbsp;=&nbsp;5000&nbsp;ms, and prior-deferral credit <i>A</i>(<i>i</i>)&nbsp;&le;&nbsp;25,000&nbsp;ms. On Turn&nbsp;0, &tau;<sub><i>i</i></sub> equals the full cold prompt length; on subsequent turns (turn<sub><i>i</i></sub>&nbsp;&gt;&nbsp;0), &tau;<sub><i>i</i></sub> counts only the newly appended tool output and <i>B</i><sub>warm</sub> gives warm conversations a modest affinity boost so their KV blocks are reused before eviction.</p>
+  <p>with defaults <i>w</i><sub>srpf</sub>&nbsp;=&nbsp;2000&nbsp;ms/1k&nbsp;tok, <i>S</i><sub>max</sub>&nbsp;=&nbsp;20,000&nbsp;ms, <i>B</i><sub>warm</sub>&nbsp;=&nbsp;5000&nbsp;ms, and prior-deferral credit <i>A</i>(<i>i</i>)&nbsp;&le;&nbsp;25,000&nbsp;ms. Because <i>e</i>(<i>t</i>) increases at 1000&nbsp;units/s while a queued request&rsquo;s priority stays fixed (&le;&nbsp;<i>e</i>(<i>t</i><sub><i>r</i></sub>)&nbsp;+&nbsp;<i>S</i><sub>max</sub>), any new arrival <i>r&prime;</i> satisfies <i>P</i>(<i>r&prime;</i>, <i>t&prime;</i>)&nbsp;&ge;&nbsp;<i>e</i>(<i>t&prime;</i>)&nbsp;&minus;&nbsp;<i>B</i><sub>warm</sub>&nbsp;&minus;&nbsp;<i>A</i><sub>max</sub>; thus no request arriving more than (<i>S</i><sub>max</sub> + <i>B</i><sub>warm</sub> + <i>A</i><sub>max</sub>)/1000 = 50&nbsp;s later can receive a smaller priority integer. This caps the arrival cut-in window without requiring in-queue re-aging inside <code>vLLM</code> (note that total wait time still depends on the work already queued ahead).</p>
+  <p>For tenant isolation, <code>CacheSaltRegistry</code> computes HMAC-SHA256(<i>K</i><sub>master</sub>, <code>agent_id</code>)[:16] and overwrites any caller-supplied <code>cache_salt</code> before dispatching to <code>vLLM</code>.</p>
 
-  <div class="prop">
-    <b>Proposition 1 (Bounded Deferral Without In-Queue Aging).</b>
-    Let request <i>r</i> enter <code>vLLM</code>&rsquo;s static priority queue at time <i>t</i><sub><i>r</i></sub> with priority <i>P</i>(<i>r</i>,&nbsp;<i>t</i><sub><i>r</i></sub>)&nbsp;&le;&nbsp;<i>e</i>(<i>t</i><sub><i>r</i></sub>)&nbsp;+&nbsp;<i>S</i><sub>max</sub>. Under Eq.&nbsp;(3), no request <i>r&prime;</i> arriving at <i>t&prime;</i>&nbsp;&gt;&nbsp;<i>t</i><sub><i>r</i></sub>&nbsp;+&nbsp;(<i>S</i><sub>max</sub>&nbsp;+&nbsp;<i>B</i><sub>warm</sub>&nbsp;+&nbsp;<i>A</i><sub>max</sub>)/1000 can receive a smaller priority integer than <i>r</i>.
-  </div>
-  <p class="proof"><i>Proof.</i> Any arrival <i>r&prime;</i> at time <i>t&prime;</i> satisfies <i>P</i>(<i>r&prime;</i>,&nbsp;<i>t&prime;</i>)&nbsp;&ge;&nbsp;<i>e</i>(<i>t&prime;</i>)&nbsp;&minus;&nbsp;<i>B</i><sub>warm</sub>&nbsp;&minus;&nbsp;<i>A</i><sub>max</sub>. Therefore <i>P</i>(<i>r&prime;</i>,&nbsp;<i>t&prime;</i>)&nbsp;&gt;&nbsp;<i>P</i>(<i>r</i>,&nbsp;<i>t</i><sub><i>r</i></sub>) whenever <i>e</i>(<i>t&prime;</i>)&nbsp;&minus;&nbsp;<i>e</i>(<i>t</i><sub><i>r</i></sub>)&nbsp;&gt;&nbsp;<i>S</i><sub>max</sub>&nbsp;+&nbsp;<i>B</i><sub>warm</sub>&nbsp;+&nbsp;<i>A</i><sub>max</sub>. Since <i>e</i>(<i>t</i>) advances at 1000&nbsp;units/s while <i>P</i>(<i>r</i>,&nbsp;<i>t</i><sub><i>r</i></sub>) remains fixed in the queue, only a finite window of subsequent arrivals can cut ahead of <i>r</i>, ensuring bounded deferral and zero starvation. &#x25A1;</p>
-  <p>Because co-located agents may operate on distinct tenants or private codebases, <code>CacheSaltRegistry</code> derives a 128-bit per-agent salt HMAC-SHA256(<i>K</i><sub>master</sub>,&nbsp;<code>agent_id</code>)[:16] and overwrites any caller-provided <code>cache_salt</code> before dispatching to <code>vLLM</code>, blocking cross-agent prefix timing probes.</p>
-
-  <h3>3.4 Shared NVMe Coordination and Configuration Checks</h3>
-  <p>Background sandbox checkpoints and foreground <code>vLLM</code> KV reloads share the same NVMe SSD. <code>NVMeIOGate</code> exposes a 64-byte shared-memory atomic counter (<code>active_kv_reads</code>) incremented when an inference request begins prefill and decremented as soon as the first token streams back. Both <code>merge_diff</code> and <code>uffd_daemon</code> prefetching check this counter and yield while <code>vLLM</code> is loading KV blocks. To prevent unbounded SSD growth from evicted KV files, <code>NVMeKVGarbageCollector</code> sweeps oldest block files whenever disk usage crosses 70% (down to 55%), sparing files younger than 60&nbsp;s. Finally, the <code>coloc-sandbox</code> CLI validates <code>vLLM</code> configs against the 1.25&times; staging-buffer cliff (<code>gen-vllm-config</code>) and checks host prerequisites (<code>doctor</code>), including warning against XFS <code>-o discard</code> mounts that cause 4&nbsp;KiB TRIM stalls on sparse delta files.</p>
+  <h3>3.4 Shared NVMe Coordination and Configuration Guard</h3>
+  <p><code>NVMeIOGate</code> exposes a 64-byte shared-memory atomic counter (<code>active_kv_reads</code>) held from request submission until first token; <code>merge_diff</code>, <code>uffd_daemon</code> prefetching, and the OS-process delta daemon yield briefly while live KV reads are in flight. <code>NVMeKVGarbageCollector</code> sweeps oldest block files by <code>st_mtime</code> whenever NVMe usage exceeds 70% (down to 55%, sparing files younger than 60&nbsp;s; on <code>-o noatime</code> mounts Linux freezes <code>st_atime</code>, so operators needing read-age preservation should mount <code>-o relatime</code>). In our experiments NVMe disk usage peaked at 23.9%, so the GC recorded 0 deletions. Finally, <code>coloc-sandbox gen-vllm-config</code> statically rejects CPU KV buffers below 1.25&times; single-prompt KV size, and <code>coloc-sandbox doctor</code> checks KVM, cgroup&nbsp;v2, sysctls, stale <code>/dev/shm</code> files, and XFS <code>-o discard</code> mounts.</p>
 
   <h2>4. Implementation and Experimental Setup</h2>
-  <p>Coloco (<code>v0.0.1</code>) consists of a Python&nbsp;3.11+ standard-library package (<code>coloc_sandbox/</code>, ~2,800&nbsp;LOC, zero third-party runtime dependencies) and four C11 helpers (<code>csrc/</code>, ~1,600&nbsp;LOC) compiled with <code>-O2 -Wall -Wextra -Werror</code>. Twenty-one unit tests cover admission limits, VFT bounded deferral, <code>auto_belady</code> regime inversion, <code>PhaseMapSHM</code> concurrency, staging-cliff rejection, and HMAC salt enforcement.</p>
-  <p>Because GCP&rsquo;s L4 GPU instances do not expose nested <code>/dev/kvm</code>, we ran our experiments across two dedicated GCP machines (deleting each VM right after downloading its CSV/JSON logs):</p>
+  <p>Coloco (<code>v0.0.1</code>) comprises a zero-dependency Python&nbsp;3.11+ package (<code>coloc_sandbox/</code>, ~3,740&nbsp;LOC) and four C11 helpers (<code>csrc/</code>, ~2,070&nbsp;LOC, compiled with <code>-O2 -Wall -Wextra -Werror</code>), verified by 27 unit and regression tests.</p>
+  <p>Because GCP L4 GPU instances do not expose nested <code>/dev/kvm</code>, experiments ran on two dedicated GCP hosts (each deleted immediately after retrieving logs):</p>
   <ol>
-    <li><b>Nested-KVM Host (<code>n2-standard-32</code>):</b> 32 Ice Lake vCPUs, Linux <code>7.0.0-1021-gcp</code>, 4&times;375&nbsp;GB Local NVMe RAID-0 formatted XFS (<code>reflink=1 -o noatime</code>), Firecracker, and strict 5.0&nbsp;GiB / 10.0&nbsp;GiB zero-swap cgroup&nbsp;v2 limits.</li>
-    <li><b>Single-GPU Host (<code>g2-standard-8</code> / <code>12</code>):</b> 1&times; NVIDIA L4 (24&nbsp;GB VRAM, 72&nbsp;W TDP), 8&ndash;12 vCPUs, 32&ndash;48&nbsp;GB RAM, 375&nbsp;GB Local NVMe SSD, running live <code>vLLM 0.35.0</code> serving <code>Qwen/Qwen2.5-Coder-7B-Instruct</code> and <code>Qwen/Qwen2.5-Coder-14B-Instruct-AWQ</code>&nbsp;[11]. For co-located coding-agent tests on the L4 host, agents run as OS-process sandboxes cloning four real open-source Python repositories (<code>click</code>, <code>flask</code>, <code>httpx</code>, <code>requests</code>), building AST/symbol indexes, applying patches, and running <code>git status</code> and <code>pytest</code> inside a strict 3.0&nbsp;GiB zero-swap cgroup&nbsp;v2 alongside a 3.0&nbsp;GiB CPU KV pool (6.0&nbsp;GiB combined).</li>
+    <li><b>Nested-KVM Host (<code>n2-standard-32</code>):</b> 32 Ice Lake vCPUs, Linux <code>7.0.0-1021-gcp</code>, 4&times;375&nbsp;GB Local NVMe RAID-0 XFS (<code>reflink=1 -o noatime</code>), Firecracker, and strict 5.0&nbsp;GiB zero-swap cgroup&nbsp;v2 limits.</li>
+    <li><b>Single-GPU Host (<code>g2-standard-8</code> / <code>12</code>):</b> 1&times; NVIDIA L4 (24&nbsp;GB VRAM, 72&nbsp;W TDP), 8&ndash;12 vCPUs, 32&ndash;48&nbsp;GB RAM, 375&nbsp;GB Local NVMe, running live <code>vLLM 0.35.0</code> with <code>--enforce-eager</code> serving <code>Qwen/Qwen2.5-Coder-7B-Instruct</code> and <code>Qwen/Qwen2.5-Coder-14B-Instruct-AWQ</code>&nbsp;[14]. For co-located coding-agent tests, agents run as OS-process sandboxes cloning four real Python repositories (<code>click</code>, <code>flask</code>, <code>httpx</code>, <code>requests</code>), building AST/symbol indexes, applying patches, and running <code>git status</code> and <code>pytest</code> inside a 3.0&nbsp;GiB zero-swap cgroup&nbsp;v2 alongside a 3.0&nbsp;GiB CPU KV pool. We note three approximations of this L4 process daemon: it pads synthetic heap chunks to reach target RSS (capped near 165&ndash;180&nbsp;MiB during the recorded runs, fixed afterward in <code>v0.0.1</code>), restores AST placeholders as <code>ast.parse("pass")</code> while verifying full SHA-256 blob digests, and keeps the shared read-only <code>golden_base_path</code> warm in host page cache on <code>LOAD_DELTA</code>.</li>
   </ol>
-  <p>Every co-located GPU benchmark reported below runs without artificial concurrency caps, without turn-count oracles, with strict per-agent <code>cache_salt</code> isolation, with 1.0&nbsp;s mid-run cgroup kernel-memory peak sampling (rather than post-teardown readings), and with ground-truth KV cache hit rates scraped directly from <code>vLLM</code>&rsquo;s Prometheus <code>/metrics</code> endpoint.</p>
 
   <h2>5. Evaluation</h2>
-  <p>We structure our evaluation around four questions: (1)&nbsp;how many stateful microVMs fit inside a strict 5.0&nbsp;GiB zero-swap budget compared to Linux swap; (2)&nbsp;how well <code>auto_belady</code> adapts across 7B and 14B-AWQ models; (3)&nbsp;how far real multi-turn coding agents scale alongside live <code>vLLM</code>; and (4)&nbsp;what pure scheduler gains Coloco delivers on a randomized heterogeneous fleet when the sandbox runtime is held identical.</p>
+  <p>We evaluate four questions: (1)&nbsp;how many stateful Firecracker microVMs fit in 5.0&nbsp;GiB RAM vs. Linux swap; (2)&nbsp;how <code>auto_belady</code> performs on live <code>vLLM 0.35.0</code> across 7B and 14B-AWQ; (3)&nbsp;how co-located coding agents scale on one L4 GPU; and (4)&nbsp;what scheduler impact Coloco achieves on a randomized mixed fleet.</p>
 
-  <h3>5.1 Q1: Firecracker Density and Co-Located Traces</h3>
-  <p>Before running large density sweeps, we checked memory integrity and entropy hygiene across 25 consecutive freeze/thaw cycles using <code>memtouch_vsock</code>. All backends (<code>file</code>, base <code>uffd</code>, and clustered <code>uffd</code> coalescing 668,490 pages) passed 100% of <code>splitmix64</code> page checksums (<code>OK 131072 81575 42</code>) with 86.2&nbsp;ms median wake latency (clustered <code>uffd</code>) and distinct <code>getrandom()</code> outputs across forked siblings.</p>
+  <h3>5.1 Q1: Firecracker Density in Strict 5.0&nbsp;GiB RAM</h3>
+  <p>Across 25 consecutive freeze/thaw integrity cycles (<code>memtouch_vsock</code>), all three Firecracker backends passed 100% of <code>splitmix64</code> page checksums (<code>OK 131072 81575 42</code>) and produced distinct <code>getrandom()</code> outputs across forks. Median wake latency was 56.2&nbsp;ms (<code>file</code>), 112.2&nbsp;ms (base <code>uffd</code>), and 86.2&nbsp;ms (clustered <code>uffd</code>), while in-guest <code>TOUCH</code> time was 390.1&nbsp;ms, 1,109.2&nbsp;ms, and 1,715.9&nbsp;ms respectively&mdash;showing that background hot-set prefetching in clustered <code>uffd</code> lowers wake latency at the cost of higher fault-time contention under heavy writes.</p>
 
   <div class="tbl-wrap">
-    <div class="tbl-cap"><b>Table 1:</b> Firecracker density inside a strict 5.0&nbsp;GiB RAM cap (<code>n2-standard-32</code>, nested KVM).</div>
+    <div class="tbl-cap"><b>Table 1:</b> Firecracker density inside a strict 5.0&nbsp;GiB RAM cap (<code>n2-standard-32</code>, nested KVM). Kernel RAM shows end-of-sweep values (mid-ramp peaks on C VMs: 321&nbsp;MiB base / 331&nbsp;MiB clustered).</div>
     <table>
       <thead>
-        <tr><th>Configuration</th><th>VMs OK</th><th>OOM</th><th>Peak RAM</th><th>Kern</th><th>SSD</th><th>Wake p50</th></tr>
+        <tr><th>Configuration</th><th>VMs</th><th>OOM</th><th>Peak</th><th>Kern</th><th>SSD</th><th>Wake50</th><th>Time</th></tr>
       </thead>
       <tbody>
-        <tr class="subhdr"><td colspan="7">Calibrated C MicroVMs (Target N = 1,024 = 512 GiB nominal)</td></tr>
-        <tr><td>No-swap unique</td><td>11</td><td>13</td><td>5,120M</td><td>&mdash;</td><td>&mdash;</td><td>2,800 ms</td></tr>
-        <tr><td>No-swap golden</td><td>128</td><td>6</td><td>5,120M</td><td>391M</td><td>&mdash;</td><td>39.8 ms</td></tr>
-        <tr><td>8 GiB swap golden</td><td>320</td><td>5</td><td>5,120M</td><td>1,009M</td><td>&mdash;</td><td>44.6 ms</td></tr>
-        <tr class="warn"><td>32 GiB swap golden</td><td>904</td><td>7</td><td>5,120M</td><td><b>2,873M</b></td><td>&mdash;</td><td>50.9 ms</td></tr>
-        <tr><td>Coloco base <code>uffd</code></td><td><b>1,024</b></td><td><b>0</b></td><td><b>4,536M</b></td><td><b>256M</b></td><td>40.58G</td><td>369.9 ms</td></tr>
-        <tr class="hl"><td>Coloco clustered</td><td>1,024</td><td>0</td><td>4,674M</td><td>266M</td><td>37.53G</td><td>676.5 ms</td></tr>
-        <tr class="subhdr"><td colspan="7">Real Alpine Python 3.14 MicroVMs (Target N = 512)</td></tr>
-        <tr><td>No-swap unique</td><td>32</td><td>6</td><td>5,120M</td><td>46M</td><td>&mdash;</td><td>1,390 ms</td></tr>
-        <tr><td>No-swap golden</td><td>119</td><td>1</td><td>5,120M</td><td>206M</td><td>&mdash;</td><td>61.1 ms</td></tr>
-        <tr><td>8 GiB swap golden</td><td>312</td><td>7</td><td>5,120M</td><td>527M</td><td>&mdash;</td><td>66.0 ms</td></tr>
-        <tr><td>Coloco base <code>uffd</code></td><td><b>512</b></td><td><b>0</b></td><td><b>3,758M</b></td><td>155M</td><td>24.65G</td><td>223.2 ms</td></tr>
-        <tr class="hl"><td>Coloco clustered</td><td>512</td><td>0</td><td>4,271M</td><td>131M</td><td>18.40G</td><td>185.7 ms</td></tr>
+        <tr class="subhdr"><td colspan="8">Calibrated C MicroVMs (Target N = 1,024 = 512 GiB nominal)</td></tr>
+        <tr><td>No-swap unique</td><td>11</td><td>13</td><td>5,120M</td><td>&mdash;</td><td>&mdash;</td><td>2,800ms</td><td>5.8s</td></tr>
+        <tr><td>No-swap golden</td><td>128</td><td>6</td><td>5,120M</td><td>391M</td><td>&mdash;</td><td>39.8ms</td><td>4.9s</td></tr>
+        <tr><td>8 GiB swap golden</td><td>320</td><td>5</td><td>5,120M</td><td>1,009M</td><td>&mdash;</td><td>44.6ms</td><td>33.5s</td></tr>
+        <tr class="warn"><td>32 GiB swap golden</td><td>904</td><td>7</td><td>5,120M</td><td><b>2,873M</b></td><td>&mdash;</td><td>50.9ms</td><td>159.8s</td></tr>
+        <tr><td>Coloco base <code>uffd</code></td><td><b>1,024</b></td><td><b>0</b></td><td><b>4,536M</b></td><td><b>256M</b></td><td>40.58G</td><td>369.9ms</td><td>729.3s</td></tr>
+        <tr class="hl"><td>Coloco clustered</td><td>1,024</td><td>0</td><td>4,674M</td><td>266M</td><td>37.53G</td><td>676.5ms</td><td>1,149.1s</td></tr>
+        <tr class="subhdr"><td colspan="8">Real Alpine Python 3.14 MicroVMs (Target N = 512; 32 GiB swap not run)</td></tr>
+        <tr><td>No-swap unique</td><td>32</td><td>6</td><td>5,120M</td><td>46M</td><td>&mdash;</td><td>1,390ms</td><td>6.9s</td></tr>
+        <tr><td>No-swap golden</td><td>119</td><td>1</td><td>5,120M</td><td>206M</td><td>&mdash;</td><td>61.1ms</td><td>14.2s</td></tr>
+        <tr><td>8 GiB swap golden</td><td>312</td><td>7</td><td>5,120M</td><td>527M</td><td>&mdash;</td><td>66.0ms</td><td>40.4s</td></tr>
+        <tr><td>Coloco base <code>uffd</code></td><td><b>512</b></td><td><b>0</b></td><td><b>3,758M</b></td><td>155M</td><td>24.65G</td><td>223.2ms</td><td>345.5s</td></tr>
+        <tr class="hl"><td>Coloco clustered</td><td>512</td><td>0</td><td>4,271M</td><td>131M</td><td>18.40G</td><td>185.7ms</td><td>142.6s</td></tr>
       </tbody>
     </table>
   </div>
 
-  <p>Table&nbsp;1 and Figure&nbsp;2 present the 5.0&nbsp;GiB density results. Without swap, golden snapshots reach 128 calibrated C VMs and 119 Python&nbsp;3.14 VMs before OOM. Adding 8&nbsp;GiB or 32&nbsp;GiB of NVMe swap delays failure to <i>N</i>&nbsp;=&nbsp;320 and <i>N</i>&nbsp;=&nbsp;904 respectively, where kernel page tables and KVM slab consume 1.01&nbsp;GiB and 2.81&nbsp;GiB (56.1% of RAM). By exiting idle VMs, Coloco packs all 1,024/1,024 calibrated C VMs (100/100 checksum spot-checks passed) and all 512/512 real Python&nbsp;3.14 VMs (64/64 verified) with zero OOMs, zero swap, and flat kernel memory (256&ndash;266&nbsp;MiB, 11.2&times; lower than 32&nbsp;GiB swap). On Python&nbsp;3.14, fault clustering and hot-set prefetching cut median wake latency to 185.7&nbsp;ms, reduce SSD delta usage to 18.40&nbsp;GiB (&minus;25.4% vs. base <code>uffd</code>), and complete the 512-VM run 2.42&times; faster (142.6&nbsp;s vs. 345.5&nbsp;s).</p>
-  <p>In co-located 10&nbsp;GiB traces (<code>T3-100</code>: 100 sparse Firecracker VMs = 66.25&nbsp;GiB nominal alongside a calibrated NVMe KV workload), zero-swap <code>uffd</code> (5&nbsp;GiB KV / 5&nbsp;GiB SB) outperforms Linux swap (3&nbsp;GiB KV / 7&nbsp;GiB SB, 8.2&nbsp;GiB swap) on makespan (178.4 vs. 184.8&nbsp;s, &minus;3.5%), TTFT p95 (815.6 vs. 2,403&nbsp;ms, 2.95&times; faster), turn p95 (8.09 vs. 13.29&nbsp;s, &minus;39.1%), and sandbox NVMe reads (10.8 vs. 210.3&nbsp;GiB, &minus;94.9%). On a bursty 24-VM trace (<code>T5</code>), enabling <code>NVMeIOGate</code> lowers TTFT p95 by a further 55.7% (1,947 &rarr; 862&nbsp;ms across 219 yields).</p>
+  <p>Table&nbsp;1 and Figure&nbsp;2 show the 5.0&nbsp;GiB density results. Without swap, golden snapshots OOM at 128 C VMs and 119 Python&nbsp;3.14 VMs. Adding 8&nbsp;GiB or 32&nbsp;GiB of NVMe swap delays failure to <i>N</i>&nbsp;=&nbsp;320 and <i>N</i>&nbsp;=&nbsp;904 respectively, where kernel metadata consumes 1.01&nbsp;GiB and 2.81&nbsp;GiB (56.1% of RAM). Exiting idle VMs lets Coloco pack all 1,024/1,024 C VMs (100/100 checksum spot-checks passed) and 512/512 Python&nbsp;3.14 VMs (64/64 verified) with zero OOMs, zero swap, and 8.7&times;&ndash;11.2&times; lower kernel RAM (256&ndash;266&nbsp;MiB end, 321&ndash;331&nbsp;MiB mid-ramp peak). Note that 32&nbsp;GiB swap was not tested on Python&nbsp;3.14; extrapolating 1.69&nbsp;MiB/VM kernel overhead (~865&nbsp;MiB at <i>N</i>&nbsp;=&nbsp;512) suggests 32&nbsp;GiB swap would likely fit 512 Python VMs before hitting the same kernel wall at larger <i>N</i>.</p>
+  <p>Table&nbsp;1 also exposes a sharp workload dependence for <code>uffd</code> clustering. On real Python&nbsp;3.14 microVMs (whose interpreter and stdlib heaps have strong spatial locality), 32&nbsp;KiB clustering and hot-set prefetching cut wake p50 (223.2 &rarr; 185.7&nbsp;ms), SSD delta (24.65 &rarr; 18.40&nbsp;GiB, &minus;25.4%), and total sweep time by 2.42&times; (345.5 &rarr; 142.6&nbsp;s). On calibrated C VMs touching pages uniformly at random, the same prefetching (721,938 pages) and higher adaptive watermark (0.755) hurt wake p50 (369.9 &rarr; 676.5&nbsp;ms), wake p95 (1,130 &rarr; 8,191&nbsp;ms), and total elapsed time (729 &rarr; 1,149&nbsp;s) despite saving 7.5% SSD delta (40.58 &rarr; 37.53&nbsp;GiB).</p>
+  <p><i>Methodological note on excluded simulated-KV traces:</i> We also ran co-located Firecracker traces paired with a simulated KV server (<code>e2e_t3_100.csv</code>, <code>e2e_t5.csv</code>). A post-hoc audit found that our swap baseline called <code>cp --reflink=auto</code> per VM, creating 100 distinct inodes that broke Linux page-cache sharing and manufactured an artificial 210.3&nbsp;GiB read storm, while smart mode on <code>T5</code> incurred 1 error and +14.1% longer makespan. We fixed the swap-baseline inode sharing bug in <code>v0.0.1</code> (<code>share_golden_file=True</code>) and exclude those confounded traces from our claims.</p>
 
   <div class="span-all">
     <div class="fig-box">
       {fig2}
-      <div class="caption"><b>Figure 2:</b> Firecracker density inside a strict 5.0&nbsp;GiB cgroup&nbsp;v2 cap. (a)&nbsp;Linux swap OOMs at <i>N</i>&nbsp;=&nbsp;321 (8&nbsp;GiB) and <i>N</i>&nbsp;=&nbsp;905 (32&nbsp;GiB), whereas Coloco packs all 1,024/1,024 VMs cleanly. (b)&nbsp;Non-swappable kernel metadata climbs linearly to 2.81&nbsp;GiB under swap but stays flat at 0.25&nbsp;GiB (11.2&times; lower) when idle VMs exit on freeze.</div>
+      <div class="caption"><b>Figure 2:</b> Firecracker density inside a strict 5.0&nbsp;GiB cgroup&nbsp;v2 cap. (a)&nbsp;Linux swap OOMs at <i>N</i>&nbsp;=&nbsp;321 (8&nbsp;GiB) and <i>N</i>&nbsp;=&nbsp;905 (32&nbsp;GiB), whereas Coloco packs all 1,024/1,024 VMs cleanly. (b)&nbsp;Non-swappable kernel metadata climbs linearly to 2.81&nbsp;GiB under swap but stays flat at 0.25&nbsp;GiB end (0.31&nbsp;GiB mid-ramp peak) when idle VMs exit on freeze.</div>
     </div>
   </div>
 
-  <h3>5.2 Q2: Live <code>vLLM 0.35.0</code> Policy Adaptation and Cliff Guard</h3>
-  <p>We first verified <code>cache_salt</code> isolation live on both models: distinct salts always incurred full cold prefill (1,674 &rarr; 105 &rarr; 1,595&nbsp;ms on 7B; 3,991 &rarr; 180 &rarr; 3,876&nbsp;ms on 14B-AWQ). Figure&nbsp;3(b) plots the Stage&nbsp;0b staging-buffer cliff on 14B-AWQ (0.79&times;&ndash;0.87&times; thrashing at 2.0&nbsp;GiB vs. 2.60&times;&ndash;2.85&times; speedup at 6.0&nbsp;GiB), which <code>coloc-sandbox gen-vllm-config</code> now rejects statically at configuration time.</p>
+  <h3>5.2 Q2: Live <code>vLLM 0.35.0</code> Policy Sweep and Cliff Guard</h3>
+  <p>We first verified <code>cache_salt</code> isolation live on both models: distinct salts always incurred full cold prefill (1,674 &rarr; 105 &rarr; 1,595&nbsp;ms on 7B; 3,991 &rarr; 180 &rarr; 3,876&nbsp;ms on 14B-AWQ). Figure&nbsp;3(b) shows the Stage&nbsp;0b staging-buffer cliff on 14B-AWQ (0.79&times;&ndash;0.87&times; thrashing at 2.0&nbsp;GiB vs. 2.60&times;&ndash;2.85&times; speedup at 6.0&nbsp;GiB), statically rejected by <code>coloc-sandbox gen-vllm-config</code>.</p>
 
   <div class="tbl-wrap">
-    <div class="tbl-cap"><b>Table 2:</b> Live <code>vLLM 0.35.0</code> 96-turn real-code sweep (<code>T4</code>) on NVIDIA L4 (7B &amp; 14B-AWQ).</div>
+    <div class="tbl-cap"><b>Table 2:</b> Live <code>vLLM 0.35.0</code> 96-turn real-code sweep (<code>T4</code>) on NVIDIA L4. Scheduling mode (<code>FCFS</code> vs. <code>+Pri</code>) is shown explicitly on every row.</div>
     <table>
       <thead>
-        <tr><th>Policy</th><th>Makespan</th><th>TTFT p50</th><th>Short p95</th><th>Heavy p95</th><th>NVMe Rd</th></tr>
+        <tr><th>Policy + Sched</th><th>Mksp</th><th>p50</th><th>p95</th><th>Shrt95</th><th>Hvy95</th><th>HvyMx</th><th>Rd</th></tr>
       </thead>
       <tbody>
-        <tr class="subhdr"><td colspan="6">Qwen2.5-Coder-14B-Instruct-AWQ (8.0 GiB CPU KV)</td></tr>
-        <tr><td>Stock LRU+FCFS</td><td>512.3 s</td><td>28,496 ms</td><td>72,129 ms</td><td>229,543 ms</td><td>201.3G</td></tr>
-        <tr><td>vLLM ARC+Pri</td><td>439.0 s</td><td>8,388 ms</td><td>55,593 ms</td><td>155,771 ms</td><td>158.9G</td></tr>
-        <tr><td>Static High-Q+Pri</td><td>487.8 s</td><td>7,681 ms</td><td>34,731 ms</td><td>172,026 ms</td><td>208.4G</td></tr>
-        <tr><td>Static Low-Q+Pri</td><td>423.1 s</td><td>10,602 ms</td><td>52,420 ms</td><td><b>124,649 ms</b></td><td>153.6G</td></tr>
-        <tr class="hl"><td>Coloco <code>auto_belady</code></td><td>413.2 s</td><td>6,954 ms</td><td>34,618 ms</td><td>130,824 ms</td><td>145.5G</td></tr>
-        <tr class="subhdr"><td colspan="6">Qwen2.5-Coder-7B-Instruct (3.0 GiB CPU KV)</td></tr>
-        <tr><td>Stock LRU+FCFS</td><td>129.0 s</td><td>3,007 ms</td><td>9,552 ms</td><td>30,489 ms</td><td>27.4G</td></tr>
-        <tr><td>vLLM ARC+FCFS</td><td>117.0 s</td><td>2,912 ms</td><td>7,159 ms</td><td>9,681 ms</td><td><b>14.1G</b></td></tr>
-        <tr><td>Static High-Q+FCFS</td><td><b>114.7 s</b></td><td>2,402 ms</td><td>9,339 ms</td><td>10,998 ms</td><td>15.3G</td></tr>
-        <tr><td>Static Low-Q+FCFS</td><td>117.0 s</td><td>2,791 ms</td><td>8,447 ms</td><td>10,127 ms</td><td>20.5G</td></tr>
-        <tr class="hl"><td>Coloco <code>auto_belady</code></td><td>119.6 s</td><td>1,906 ms</td><td>3,015 ms</td><td>9,661 ms</td><td>21.3G</td></tr>
+        <tr class="subhdr"><td colspan="8">Qwen2.5-Coder-14B-Instruct-AWQ (8.0 GiB CPU KV; no LRU+Pri run)</td></tr>
+        <tr><td>Stock LRU+FCFS</td><td>512.3s</td><td>28.5s</td><td>112.3s</td><td>72.1s</td><td>229.5s</td><td>245.9s</td><td>201.3G</td></tr>
+        <tr><td>vLLM ARC+Pri</td><td>439.0s</td><td>8.39s</td><td>114.5s</td><td>55.6s</td><td>155.8s</td><td>250.8s</td><td>158.9G</td></tr>
+        <tr><td>High-Q+Pri</td><td>487.8s</td><td>7.68s</td><td>123.8s</td><td>34.7s</td><td>172.0s</td><td>223.2s</td><td>208.4G</td></tr>
+        <tr><td>Low-Q+Pri</td><td>423.1s</td><td>10.60s</td><td><b>98.6s</b></td><td>52.4s</td><td><b>124.6s</b></td><td><b>177.0s</b></td><td>153.6G</td></tr>
+        <tr class="hl"><td>auto_belady+Pri</td><td>413.2s</td><td>6.95s</td><td>115.2s</td><td>34.6s</td><td>130.8s</td><td>183.6s</td><td>145.5G</td></tr>
+        <tr class="subhdr"><td colspan="8">Qwen2.5-Coder-7B-Instruct (3.0 GiB CPU KV; baselines FCFS, Coloco +Pri)</td></tr>
+        <tr><td>Stock LRU+FCFS</td><td>129.0s</td><td>3.01s</td><td>11.6s</td><td>9.55s</td><td>30.5s</td><td>39.5s</td><td>27.4G</td></tr>
+        <tr><td>vLLM ARC+FCFS</td><td>117.0s</td><td>2.91s</td><td><b>7.28s</b></td><td>7.16s</td><td>9.68s</td><td><b>10.6s</b></td><td><b>14.1G</b></td></tr>
+        <tr><td>High-Q+FCFS</td><td><b>114.7s</b></td><td>2.40s</td><td>9.76s</td><td>9.34s</td><td>11.0s</td><td>13.5s</td><td>15.3G</td></tr>
+        <tr><td>Low-Q+FCFS</td><td>117.0s</td><td>2.79s</td><td>8.45s</td><td>8.45s</td><td>10.1s</td><td>16.1s</td><td>20.5G</td></tr>
+        <tr class="hl"><td>auto_belady+Pri</td><td>119.6s</td><td>1.91s</td><td>7.48s</td><td>3.02s</td><td>9.66s</td><td>24.8s</td><td>21.3G</td></tr>
       </tbody>
     </table>
   </div>
 
-  <p>Table&nbsp;2 and Figure&nbsp;3(a) compare stock LRU, ARC&nbsp;[8], fixed <code>high_q</code> and <code>low_q</code> phase orders, and Coloco&rsquo;s self-adapting <code>auto_belady</code> on a 96-turn real-code workload (<code>T4</code>). Static phase ordering is fragile: <code>high_q</code> achieves the shortest makespan on 7B (114.7&nbsp;s, &minus;44.2% NVMe reads) but regresses on 14B-AWQ (487.8&nbsp;s, +3.5% NVMe reads over LRU). By contrast, <code>auto_belady</code> adapts automatically to queue depth: on 14B-AWQ it outperforms every baseline simultaneously (413.2&nbsp;s makespan, &minus;19.3%; 6,954&nbsp;ms TTFT p50, 4.10&times; faster; 34.6&nbsp;s short-turn p95, 2.08&times; faster; and 145.5&nbsp;GiB NVMe reads, &minus;27.8%) with zero unknown-phase evictions across 4,054 evictions. On 7B, it delivers the lowest median TTFT (1,906&nbsp;ms, &minus;36.6%), 3.17&times; faster short-turn p95, and &minus;68.3% lower heavy-turn p95.</p>
+  <p>Table&nbsp;2 and Figure&nbsp;3(a) report the 96-turn <code>T4</code> sweep. Because scheduling modes differed across several baselines, we report exact matched-scheduler comparisons alongside <code>LRU+FCFS</code>:</p>
+  <ul>
+    <li><b>14B-AWQ:</b> No <code>LRU+Pri</code> baseline was recorded, so the &minus;19.3% makespan / 4.10&times; TTFT p50 gap against <code>LRU+FCFS</code> reflects both priority scheduling and eviction. Against same-priority <code>ARC+Pri</code>, <code>auto_belady+Pri</code> reduces makespan by 5.9% (439.0 &rarr; 413.2&nbsp;s), TTFT p50 by 17.1% (8.39 &rarr; 6.95&nbsp;s), short-turn p95 by 37.7%, heavy-turn p95 by 16.0%, and NVMe reads by 8.5% (158.9 &rarr; 145.5&nbsp;GiB), with comparable overall p95 (115.2 vs. 114.5&nbsp;s). Against same-priority <code>Low-Q+Pri</code>, <code>auto_belady+Pri</code> achieves 2.3% faster makespan and 34.4% lower TTFT p50, while <code>Low-Q+Pri</code> achieves lower overall p95 (98.6 vs. 115.2&nbsp;s) and heavy p95 (124.6 vs. 130.8&nbsp;s). Across 4,054 evictions on 14B, <code>auto_belady</code> logged 0 unknown evictions (89.9% <code>THINKING</code>, 6.6% <code>ACTING</code>, 2.9% <code>IDLE</code>, 0.5% <code>SHARED</code>).</li>
+    <li><b>7B:</b> All four baselines ran <code>FCFS</code> while <code>auto_belady</code> ran <code>+Pri</code>, so 7B is not an apples-to-apples eviction comparison. <code>High-Q+FCFS</code> achieved the best makespan (114.7&nbsp;s) and <code>ARC+FCFS</code> the lowest NVMe reads (14.1&nbsp;GiB) and heavy max (10.6&nbsp;s); <code>auto_belady+Pri</code> lowered TTFT p50 (1.91&nbsp;s) and short-turn p95 (3.02&nbsp;s) at the cost of higher heavy-turn max (24.8&nbsp;s, 2.34&times; <code>ARC+FCFS</code>) and 72.7% <code>THINKING</code> vs. 22.3% <code>ACTING</code> evictions.</li>
+  </ul>
+  <p><i>Recorded <code>T4</code> caveats:</i> During the recorded <code>T4</code> runs, <code>benchmarks/vllm_bench.py</code> passed the trace&rsquo;s upcoming tool sleep (<code>expected_tool_s=tslp</code>) into <code>set_agent_phase()</code> (a future-duration leak removed in <code>v0.0.1</code> so future runs use only observed EWMA) and ran with <code>cache_salt=None</code> (shared-prefix mode).</p>
 
   <div class="span-all">
     <div class="fig-box">
       {fig3}
-      <div class="caption"><b>Figure 3:</b> Live <code>vLLM 0.35.0</code> GPU results on <code>Qwen2.5-Coder-14B-AWQ</code>. (a)&nbsp;<code>auto_belady</code> + aged priority outperforms LRU, ARC, and both static phase policies simultaneously on makespan (&minus;19.3%), TTFT p50 (4.10&times;), and NVMe reads (&minus;27.8%). (b)&nbsp;Reproduced Stage&nbsp;0b staging-buffer cliff (2.0&nbsp;GiB vs. 6.0&nbsp;GiB CPU KV buffer).</div>
+      <div class="caption"><b>Figure 3:</b> Live <code>vLLM 0.35.0</code> GPU results on <code>Qwen2.5-Coder-14B-AWQ</code>. (a)&nbsp;Comparison of makespan, TTFT p50, and NVMe reads normalized to <code>LRU+FCFS</code> (note: <code>ARC</code>, <code>High-Q</code>, <code>Low-Q</code>, and <code>auto_belady</code> all ran with <code>+Pri</code>; <code>LRU</code> ran <code>FCFS</code>). (b)&nbsp;Reproduced Stage&nbsp;0b staging-buffer cliff (2.0&nbsp;GiB vs. 6.0&nbsp;GiB CPU KV buffer).</div>
     </div>
   </div>
 
   <h3>5.3 Q3: Co-Located Coding-Agent Scaling on One GPU</h3>
-  <p>Figure&nbsp;4(a) measures 2-turn co-located coding agents inside a strict 3.0&nbsp;GiB sandbox RAM cap alongside live <code>vLLM</code> (3.0&nbsp;GiB CPU KV). Unscheduled agents hit 3 OOM kills at <i>N</i>&nbsp;=&nbsp;24 (3.28&nbsp;GiB nominal). With zero-swap freezing, the same 3.0&nbsp;GiB cap sustains 0 OOM kills through <i>N</i>&nbsp;=&nbsp;128 (17.5&nbsp;GiB nominal, 8&times; higher safe capacity), keeping the L4 GPU at 98.5%&ndash;99.0% average utilization (71.3&nbsp;W of 72&nbsp;W TDP) and peaking at 45.0&nbsp;tok/s at <i>N</i>&nbsp;=&nbsp;64. At <i>N</i>&nbsp;=&nbsp;192, our initial soft-admission timeout allowed waiting threads to spill into <code>memory.max</code> during <code>pytest</code> forks, causing 4 OOM kills and motivating the hard admission invariant in Eq.&nbsp;(1).</p>
-  <p>Figure&nbsp;4(b) ablates Coloco&rsquo;s full 4-turn stack (hard admission, incremental delta checkpoints, <code>PhaseMapSHM</code>, and <code>NVMeIOGate</code>) against the full-dump soft-admission baseline under uncapped concurrency. At <i>N</i>&nbsp;=&nbsp;64 (256 turns), Coloco reduces makespan by 28.4% (153.7 &rarr; 110.1&nbsp;s) and lifts decode throughput by 36.0% (51.4 &rarr; 69.9&nbsp;tok/s, 68.4% total KV hit rate). At <i>N</i>&nbsp;=&nbsp;128 (512 turns, 17.5&nbsp;GiB nominal), Coloco cuts makespan by 28.8% (316.1 &rarr; 225.1&nbsp;s), increases throughput by 40.4% (49.3 &rarr; 69.2&nbsp;tok/s, 99.0% GPU utilization), halves NVMe writes (70.4 &rarr; 30.5&nbsp;GiB, &minus;56.6%), holds mid-run peak kernel RAM to 12.7&nbsp;MiB, and completes 128/128 agents with zero OOM kills (0.74% unknown evictions). At <i>N</i>&nbsp;=&nbsp;128, the workload reaches the single-L4 GPU queueing limit (TTFT p95 = 117.1&nbsp;s), confirming that RAM OOMs are no longer the bottleneck.</p>
+  <p>Figure&nbsp;4(a) ramps 2-turn coding agents inside a 3.0&nbsp;GiB sandbox cap alongside live <code>vLLM</code> (3.0&nbsp;GiB CPU KV, per-agent <code>cache_salt</code>). Unscheduled execution succeeds through <i>N</i>&nbsp;=&nbsp;16 and hits 3 OOM kills at <i>N</i>&nbsp;=&nbsp;24 (3.28&nbsp;GiB nominal). Zero-swap freezing sustains 0 OOM kills through <i>N</i>&nbsp;=&nbsp;128 (17.5&nbsp;GiB nominal, 8&times; higher safe capacity), holding L4 GPU utilization at 98.5%&ndash;99.0% (71.3&nbsp;W of 72&nbsp;W TDP). At <i>N</i>&nbsp;=&nbsp;192, our initial soft-admission timeout allowed waiting threads to overflow <code>memory.max</code> during <code>pytest</code> forks (4 OOM kills), motivating the hard admission invariant in Eq.&nbsp;(1).</p>
+  <p>Figure&nbsp;4(b) compares Coloco&rsquo;s uncapped 4-turn stack (hard admission, incremental delta checkpoints averaging 11.9&nbsp;MiB vs. 106.1&nbsp;MiB full dumps, <code>PhaseMapSHM</code>, and <code>NVMeIOGate</code>) against the full-dump soft-admission baseline. At <i>N</i>&nbsp;=&nbsp;64 (256 turns), Coloco cuts makespan by 28.4% (153.7 &rarr; 110.1&nbsp;s) and raises decode throughput by 36.0% (51.4 &rarr; 69.9&nbsp;tok/s, 68.4% total KV hit rate). At <i>N</i>&nbsp;=&nbsp;128 (512 turns), Coloco cuts makespan by 28.8% (316.1 &rarr; 225.1&nbsp;s), raises throughput by 40.4% (49.3 &rarr; 69.2&nbsp;tok/s, 99.0% GPU util), reduces NVMe writes by 56.6% (70.4 &rarr; 30.5&nbsp;GiB), holds peak kernel RAM to 12.7&nbsp;MiB, and completes 128/128 agents with zero OOMs. The latency trade-off is clear: because delta wakes are much faster than 106&nbsp;MiB full-dump wakes (and <code>golden_base_path</code> stays warm in host page cache), more agents reach <code>vLLM</code> simultaneously, increasing TTFT p50 3.20&times; (1.38 &rarr; 4.40&nbsp;s) and TTFT p95 9.80&times; (11.9 &rarr; 117.1&nbsp;s) as the single L4 GPU queue saturates.</p>
 
   <div class="span-all">
     <div class="fig-box">
       {fig4}
-      <div class="caption"><b>Figure 4:</b> Co-located real OSS coding agents (<code>click</code>, <code>flask</code>, <code>httpx</code>, <code>requests</code> + <code>pytest</code> + live <code>vLLM</code>) inside a strict 3.0&nbsp;GiB sandbox cap. (a)&nbsp;2-turn ramp: unscheduled agents OOM-crash at <i>N</i>&nbsp;=&nbsp;24, while zero-swap freezing scales 8&times; further (<i>N</i>&nbsp;=&nbsp;128, 0 OOM, 98.5% GPU) before soft admission leaks 4 OOM kills at <i>N</i>&nbsp;=&nbsp;192. (b)&nbsp;4-turn uncapped ablation: Coloco&rsquo;s hard admission, delta checkpoints, <code>PhaseMapSHM</code>, and <code>NVMeIOGate</code> raise throughput by +40.4% and cut makespan by 28.8% at <i>N</i>&nbsp;=&nbsp;128 with zero OOMs.</div>
+      <div class="caption"><b>Figure 4:</b> Co-located real OSS coding agents (<code>click</code>, <code>flask</code>, <code>httpx</code>, <code>requests</code> + <code>pytest</code> + live <code>vLLM</code>) inside a strict 3.0&nbsp;GiB sandbox cap. (a)&nbsp;2-turn ramp: unscheduled agents OOM at <i>N</i>&nbsp;=&nbsp;24 (safe max <i>N</i>&nbsp;=&nbsp;16), while zero-swap freezing sustains <i>N</i>&nbsp;=&nbsp;128 (0 OOM, 8&times; higher safe max) before soft admission leaks 4 OOMs at <i>N</i>&nbsp;=&nbsp;192. (b)&nbsp;4-turn uncapped ablation: Coloco&rsquo;s hard admission, delta checkpoints, <code>PhaseMapSHM</code>, and <code>NVMeIOGate</code> lift throughput by +40.4% and cut makespan by 28.8% at <i>N</i>&nbsp;=&nbsp;128, while raising TTFT p95 (11.9 &rarr; 117.1&nbsp;s) as faster wakes saturate the single L4 GPU queue.</div>
     </div>
   </div>
 
-  <h3>5.4 Q4: Pure Scheduler Impact on Mixed Fleets</h3>
-  <p>Uniform benchmarks understate scheduling difficulty because every agent shares similar turn counts and context lengths. To isolate pure scheduler impact under realistic mixed load, we construct a randomized fleet (<code>seed=42</code>) combining ~45% Simple (2&ndash;3 turns, 1.5k&rarr;3.5k tok), ~35% Medium (4&ndash;6 turns, 4k&rarr;10k tok), ~15% Complex (8&ndash;12 turns, expanding 10k&rarr;22k tok, 200&ndash;270&nbsp;MiB RSS), and ~5% Sleeper (3&ndash;5 turns, 15&ndash;26&nbsp;s idle pauses), with strict per-agent <code>cache_salt</code>. Crucially, our control baseline (<code>LRU+FCFS</code>) uses the <i>exact same</i> zero-swap delta-checkpoint runtime and <code>destroy_agent()</code> teardown as Coloco, so any difference between the two rows is purely due to scheduling (<code>auto_belady</code> + <code>PhaseMapSHM</code> + VFT priority + <code>NVMeIOGate</code>).</p>
+  <h3>5.4 Q4: Heterogeneous Mixed-Fleet Evaluation</h3>
+  <p>To evaluate scheduling under realistic mixed concurrency, we construct a randomized fleet (<code>seed=42</code>, per-agent <code>cache_salt</code>) mixing ~45% Simple (2&ndash;3 turns, 1.5k&rarr;3.5k tok), ~35% Medium (4&ndash;6 turns, 4k&rarr;10k tok), ~15% Complex (8&ndash;12 turns, 10k&rarr;22k tok), and ~5% Sleeper (3&ndash;5 turns, 15&ndash;26&nbsp;s idle pauses). Both <code>LRU+FCFS</code> (control) and <code>Coloco (VFT)</code> run the same zero-swap delta checkpointing and <code>destroy_agent()</code> teardown.</p>
 
   <div class="span-all">
-    <div class="tbl-wrap">
-      <div class="tbl-cap"><b>Table 3:</b> Randomized heterogeneous coding fleet (<code>seed=42</code>, per-agent salt, 3.0&nbsp;GiB SB + 3.0&nbsp;GiB CPU KV, uncapped). <code>LRU+FCFS</code> (control) and Coloco run identical zero-swap delta sandbox runtimes.</div>
+    <div class="tbl-wrap" style="margin-top:0;">
+      <div class="tbl-cap"><b>Table 3:</b> Randomized heterogeneous coding fleet (<code>seed=42</code>, per-agent <code>cache_salt</code>, 3.0&nbsp;GiB SB + 3.0&nbsp;GiB CPU KV, uncapped). All rows correspond directly to <code>results/messy_real_world_stress.csv</code>.</div>
       <table>
         <thead>
-          <tr>
-            <th>Scheduler</th><th><i>N</i> (Turns)</th><th>Verified / OOM / Err</th><th>Makespan</th><th>tok/s</th>
-            <th>TTFT p50 / p95</th><th>Simple / Cplx Done</th><th>Cplx Warm p50</th>
-            <th>Total KV Hit % (Reused)</th><th>NVMe Rd</th><th>IO Yields</th><th>Peak RAM / Kern</th>
-          </tr>
+          <tr><th>Scheduler</th><th><i>N</i> (Turns)</th><th>OK / OOM / Err</th><th>Makespan</th><th>tok/s</th><th>TTFT p50 / p95</th><th>Smpl / Cplx Done</th><th>Cplx Cold / Warm p50</th><th>KV Hit % (Toks)</th><th>NVMe Rd</th><th>Yields</th><th>Peak / Kern</th></tr>
         </thead>
         <tbody>
-          <tr class="warn">
-            <td>Unscheduled</td><td>48 (100/216)</td><td><b>28/48 / 20 / 20</b></td><td>160.6 s*</td><td>53.8</td>
-            <td>18.3 / 68.3 s</td><td>97.2 s / <i>0 ok</i></td><td><i>crash</i></td>
-            <td>44.6% (0.20M)</td><td>5.4G</td><td>0</td><td><b>3,072</b> / 11.6M</td>
-          </tr>
-          <tr>
-            <td>LRU+FCFS (ctrl)</td><td>48 (216/216)</td><td>48/48 / 0 / 0</td><td>568.6 s</td><td>36.5</td>
-            <td>21.6 / 73.7 s</td><td>118.6 / 487.7 s</td><td>11.5 s (2.88&times;)</td>
-            <td>56.5% (1.12M)</td><td>180.6G</td><td>0</td><td>2,316 / 9.8M</td>
-          </tr>
-          <tr class="hl">
-            <td>Coloco (VFT)</td><td>48 (216/216)</td><td>48/48 / 0 / 0</td><td>493.4 s (&minus;13.2%)</td><td>44.3 (+21.4%)</td>
-            <td>14.6 / 57.0 s</td><td>79.3 / 430.6 s</td><td>9.19 s (7.30&times;)</td>
-            <td>70.1% (1.38M)</td><td>129.5G</td><td>497</td><td>2,302 / 9.4M</td>
-          </tr>
-          <tr>
-            <td>LRU+FCFS (ctrl)</td><td>96 (425/425)</td><td>96/96 / 0 / 0</td><td><b>1,293.7 s</b></td><td>29.8</td>
-            <td>97.8 / 158.0 s</td><td>267.0 / 1,151.7 s</td><td>81.4 s (1.05&times;)</td>
-            <td>25.8% (0.98M)</td><td>523.9G</td><td>0</td><td>2,609 / 13.4M</td>
-          </tr>
-          <tr class="warn">
-            <td>Coloco (static SRPF)</td><td>96 (334/425)</td><td><b>84/96 / 0 / 12</b></td><td><i>540.4 s&dagger;</i></td><td><i>53.3&dagger;</i></td>
-            <td><i>6.14 / 104.4 s</i></td><td><i>49.1 / 488.8 s</i></td><td><i>3.72 s</i></td>
-            <td><i>66.0% (1.57M)</i></td><td><i>175.3G</i></td><td>469</td><td>2,374 / 9.8M</td>
-          </tr>
-          <tr class="hl">
-            <td>Coloco (VFT)</td><td>96 (425/425)</td><td>96/96 / 0 / 0</td><td>1,312.3 s (+1.4%)</td><td>30.5 (+2.3%)</td>
-            <td>86.0 / 148.7 s</td><td>198.0 / 1,153.0 s</td><td>75.2 s (1.53&times;)</td>
-            <td>28.7% (1.09M)</td><td>500.9G</td><td>2,188</td><td>2,574 / 12.6M</td>
-          </tr>
+          <tr class="warn"><td>Unscheduled</td><td>48 (100/216)</td><td><b>28/48 / 20 / 20</b></td><td>160.6 s*</td><td>53.8</td><td>18.3 / 68.3 s</td><td>97.2 s / <i>0 ok</i></td><td>34.0 s / <i>crash</i></td><td>44.6% (0.20M)</td><td>5.4 GiB</td><td>0</td><td><b>3,072</b> / 11.6M</td></tr>
+          <tr><td>LRU+FCFS (ctrl)</td><td>48 (216/216)</td><td>48/48 / 0 / 0</td><td>568.6 s</td><td>36.5</td><td>21.6 / 73.7 s</td><td>118.6 / 487.7 s</td><td><b>33.1</b> / 11.5 s</td><td>56.5% (1.12M)</td><td>180.6 GiB</td><td>0</td><td>2,316 / 9.8M</td></tr>
+          <tr class="hl"><td>Coloco (VFT)</td><td>48 (216/216)</td><td>48/48 / 0 / 0</td><td>493.4 s</td><td>44.3</td><td>14.6 / 57.0 s</td><td>79.3 / 430.6 s</td><td>67.1 / <b>9.19 s</b></td><td>70.1% (1.38M)</td><td>129.5 GiB</td><td>497</td><td>2,302 / 9.4M</td></tr>
+          <tr><td>LRU+FCFS (ctrl)</td><td>96 (425/425)</td><td>96/96 / 0 / 0</td><td><b>1,293.7 s</b></td><td>29.8</td><td>97.8 / 158.0 s</td><td>267.0 / <b>1,151.7 s</b></td><td><b>85.6</b> / 81.4 s</td><td>25.8% (0.98M)</td><td>523.9 GiB</td><td>0</td><td>2,609 / 13.4M</td></tr>
+          <tr class="hl"><td>Coloco (VFT)</td><td>96 (425/425)</td><td>96/96 / 0 / 0</td><td>1,312.3 s</td><td>30.5</td><td>86.0 / 148.7 s</td><td>198.0 / 1,153.0 s</td><td>115.2 / <b>75.2 s</b></td><td>28.7% (1.09M)</td><td>500.9 GiB</td><td>2,188</td><td>2,574 / 12.6M</td></tr>
         </tbody>
       </table>
-      <div class="tbl-note">* Unscheduled crashed mid-run (20 OOM kills, 0/7 Complex survived). &dagger; Static SRPF ablation starved 12/13 Complex Turn-0 requests past the 300&nbsp;s HTTP timeout.</div>
+      <div class="tbl-note">* Unscheduled crashed mid-run (20 OOM kills, 0/7 Complex survived). Coloco (VFT) bundles VFT priority, <code>auto_belady</code>, <code>PhaseMapSHM</code>, <code>NVMeIOGate</code>, and warm-session admit order.</div>
     </div>
   </div>
 
-  <p>Table&nbsp;3 and Figure&nbsp;5 summarize the results. At <i>N</i>&nbsp;=&nbsp;48 (6.1&nbsp;GiB nominal sandbox RAM), unscheduled execution collapses with 20 OOM kills and 0/7 surviving Complex agents. Both delta-runtime configurations complete 48/48 agents with zero OOMs. Holding the runtime identical, Coloco (VFT) improves every tier simultaneously: makespan drops 13.2% (568.6 &rarr; 493.4&nbsp;s), decode throughput increases 21.4% (36.5 &rarr; 44.3&nbsp;tok/s), median TTFT drops 32.3% (21.6 &rarr; 14.6&nbsp;s), Simple completion drops 33.1% (118.6 &rarr; 79.3&nbsp;s), and Complex completion also drops 11.7% (487.7 &rarr; 430.6&nbsp;s). Ground-truth <code>vLLM /metrics</code> confirm that total KV hit rate rises by 13.6 percentage points (56.5% &rarr; 70.1%, 1.38M vs. 1.12M reused tokens), cutting NVMe reads by 28.3% (180.6 &rarr; 129.5&nbsp;GiB).</p>
-  <p>At <i>N</i>&nbsp;=&nbsp;96 (12.08&nbsp;GiB nominal sandbox RAM, 425 turns), the ablation between static SRPF and VFT directly validates Proposition&nbsp;1. Static SRPF starved 12/13 Complex agents past the 300&nbsp;s timeout (84/96 verified). Replacing static SRPF with VFT completed all 96/96 agents (425/425 turns, zero timeouts, zero OOMs) while still improving Simple completion by 25.8% (267.0 &rarr; 198.0&nbsp;s), TTFT p50/p95 by 12.1% and 5.9%, all three tier p95 latencies, GPU KV hit rate by 3.8&times; (0.5% &rarr; 1.9%), and NVMe reads by 23.0&nbsp;GiB. Across the messy sweep, <code>VLLMPhaseAwareCachePolicy</code> logged 59,876 evictions over 2,170 lock-free SHM reloads, evicting 1,170 <code>CLOSED</code> and 4,300 <code>IDLE</code> blocks while protecting 99.75% of <code>ACTING</code> blocks (148 evicted) and keeping unknown evictions to 0.63% (379).</p>
+  <p>Table&nbsp;3 and Figure&nbsp;5 summarize the results. At <i>N</i>&nbsp;=&nbsp;48 (6.1&nbsp;GiB nominal sandbox RAM), unscheduled execution collapses with 20 OOM kills and 0/7 surviving Complex agents. Against <code>LRU+FCFS</code>, Coloco (VFT) cuts makespan by 13.2% (568.6 &rarr; 493.4&nbsp;s), raises decode throughput by 21.4% (36.5 &rarr; 44.3&nbsp;tok/s), lowers median TTFT by 32.3% (21.6 &rarr; 14.6&nbsp;s), and improves both Simple completion (&minus;33.1%, 118.6 &rarr; 79.3&nbsp;s) and Complex completion (&minus;11.7%, 487.7 &rarr; 430.6&nbsp;s). Ground-truth <code>vLLM /metrics</code> show total KV hit rate rising 13.6 percentage points (56.5% &rarr; 70.1%, 1.38M vs. 1.12M reused tokens) and NVMe reads dropping 28.3% (180.6 &rarr; 129.5&nbsp;GiB). As expected under VFT, cold Complex Turn-0 prefill is deferred (33.1 &rarr; 67.1&nbsp;s, 2.03&times; slower), while subsequent warm Complex turns run 1.25&times; faster (11.5 &rarr; 9.19&nbsp;s), yielding net faster end-to-end Complex completion.</p>
+  <p>At <i>N</i>&nbsp;=&nbsp;96 (12.08&nbsp;GiB nominal sandbox RAM, 425 turns), VFT completes all 96/96 agents with zero timeouts and zero OOMs (whereas our preliminary static-SRPF run&mdash;whose CSV was overwritten prior to archival and is therefore omitted from Table&nbsp;3&mdash;timed out 12/13 Complex Turn-0 requests). Compared to <code>LRU+FCFS</code> at <i>N</i>&nbsp;=&nbsp;96, Coloco improves Simple completion by 25.8% (267.0 &rarr; 198.0&nbsp;s), TTFT p50/p95 by 12.1%/5.9%, GPU KV hit rate (0.5% &rarr; 1.9%), and NVMe reads (&minus;23.0&nbsp;GiB), while Complex completion (1,153.0 vs. 1,151.7&nbsp;s) and makespan (1,312.3 vs. 1,293.7&nbsp;s, +1.4%) flatten. Across the sweep (<code>stats_messy_v24.json</code>), <code>VLLMPhaseAwareCachePolicy</code> performed 59,876 evictions across 2,170 SHM reloads: 53,879 <code>THINKING</code> (90.0%), 4,300 <code>IDLE</code> (7.2%), 1,170 <code>CLOSED</code> (2.0%), 379 <code>UNKNOWN</code> (0.63%), and 148 <code>ACTING</code> (0.25%).</p>
+  <p><i>Recorded Q4 caveats:</i> Three experimental controls remain open for follow-up runs: (1)&nbsp;we have not yet collected single-factor <code>LRU+VFT</code> and <code>auto_belady+FCFS</code> ablations, so Table&nbsp;3 measures the combined Coloco scheduler bundle rather than isolating eviction from VFT; (2)&nbsp;during the recorded run, <code>delta_lru_fcfs</code> still wrote unused JSON <code>fsync</code> phase files and used FIFO rather than warm-session-first sandbox admission (both now fixed/configurable in <code>v0.0.1</code>); and (3)&nbsp;the L4 process daemon capped synthetic Complex RSS near 165&ndash;180&nbsp;MiB (fixed in <code>v0.0.1</code>).</p>
 
   <div class="span-all">
     <div class="fig-box">
       {fig5}
-      <div class="caption"><b>Figure 5:</b> Pure scheduler comparison on the randomized heterogeneous coding fleet (<code>seed=42</code>, identical delta runtime). (a)&nbsp;At <i>N</i>&nbsp;=&nbsp;48, Coloco (VFT) improves every tier and metric simultaneously. (b)&nbsp;At <i>N</i>&nbsp;=&nbsp;96, VFT eliminates Turn-0 starvation (96/96 verified) while exposing the physical capacity limit of <code>vLLM</code>&rsquo;s static 3.0&nbsp;GiB CPU KV buffer.</div>
+      <div class="caption"><b>Figure 5:</b> Heterogeneous coding fleet (<code>seed=42</code>). (a)&nbsp;At <i>N</i>&nbsp;=&nbsp;48, the combined Coloco (VFT) scheduler improves all six aggregate metrics over <code>LRU+FCFS</code> while trading slower cold Complex Turn-0 (67.1 vs. 33.1&nbsp;s) for faster warm turns (9.19 vs. 11.5&nbsp;s). (b)&nbsp;At <i>N</i>&nbsp;=&nbsp;96, VFT completes 96/96 agents with zero timeouts while exposing the 3.0&nbsp;GiB static CPU KV wall.</div>
     </div>
   </div>
 
-  <h2>6. Where Coloco Stops Working: Static KV Pinning and Next Steps</h2>
-  <p>The contrast between <i>N</i>&nbsp;=&nbsp;48 and <i>N</i>&nbsp;=&nbsp;96 in Figure&nbsp;5(b) reveals an important boundary. At <i>N</i>&nbsp;=&nbsp;48, the active KV working set fits across GPU VRAM plus the 3.0&nbsp;GiB CPU KV buffer, allowing phase-aware eviction to lift KV hits to 70.1% and cut makespan by 13.2%. At <i>N</i>&nbsp;=&nbsp;96, thirteen 22k-token Complex agents plus 83 other sessions generate roughly 15&nbsp;GiB of concurrent live KV state inside the same static 3.0&nbsp;GiB CPU buffer. Even with phase-aware eviction, KV hit rate drops to 28.7% (vs. 25.8% for LRU) and makespan flattens (1,312 vs. 1,294&nbsp;s).</p>
-  <p>The underlying constraint sits inside stock <code>vLLM 0.35.0</code>: <code>TieringOffloadingSpec</code> allocates a single monolithic <code>pin_memory=True</code> CPU buffer at server startup and cannot grow or shrink at runtime. During deep-queue stretches at <i>N</i>&nbsp;=&nbsp;96, most sandboxes sit frozen in &lt;&nbsp;13&nbsp;MiB of kernel RAM, leaving unused headroom inside the separate 3.0&nbsp;GiB sandbox cgroup that <code>vLLM</code> cannot borrow. Conversely, during transient build bursts, idle CPU KV RAM cannot be returned to sandboxes.</p>
-  <p>Our telemetry module (<code>coloc_sandbox/rebalancer.py</code>) already monitors live <code>vLLM /metrics</code> alongside cgroup&nbsp;v2 PSI. Removing this static partition in the next iteration requires replacing <code>vLLM</code>&rsquo;s monolithic CPU KV tensor with an <i>elastic slab allocator</i> of 128&ndash;256&nbsp;MiB independently registered host slabs: when offload hit rate drops while sandbox PSI is zero, the coordinator freezes idle sandboxes, lowers <code>memory.max</code> by one slab, and signals <code>vLLM</code> to register a new CPU KV slab; when sandbox admission demand spikes, <code>vLLM</code> drains and unpins one slab via <code>auto_belady</code> (<code>CLOSED</code> &rarr; <code>IDLE</code> first) and returns that memory to <code>memory.max</code>.</p>
-  <p>Two experimental limitations also merit note. First, because GCP L4 VMs do not expose nested <code>/dev/kvm</code>, Firecracker density (&sect;5.1) and live GPU co-location (&sect;5.3&ndash;5.4) ran on separate instances, with OS-process delta sandboxes standing in for Firecracker VMs on the L4 host; bare-metal Linux machines with both <code>/dev/kvm</code> and a GPU run both layers together. Second, a single L4 GPU (24&nbsp;GB VRAM) saturates on decode compute around <i>N</i>&nbsp;=&nbsp;48&ndash;128 active coding agents; higher-bandwidth unified-memory machines shift the GPU queue knee upward while preserving the same RAM and NVMe sharing trade-offs.</p>
+  <h2>6. Limitations, Static KV Pinning, and Next Steps</h2>
+  <p>The sharp drop in KV hit rate between <i>N</i>&nbsp;=&nbsp;48 (70.1%) and <i>N</i>&nbsp;=&nbsp;96 (28.7%) in Figure&nbsp;5(b) highlights our core architectural boundary. At <i>N</i>&nbsp;=&nbsp;96, thirteen 22k-token Complex agents plus 83 other sessions produce roughly 15&nbsp;GiB of live KV state inside a fixed 3.0&nbsp;GiB CPU KV buffer. Because stock <code>vLLM 0.35.0</code>&rsquo;s <code>TieringOffloadingSpec</code> allocates one monolithic <code>pin_memory=True</code> CPU buffer at startup, it cannot borrow idle RAM sitting unused inside the separate 3.0&nbsp;GiB sandbox cgroup while sandboxes are frozen in &lt;&nbsp;13&nbsp;MiB of kernel RAM.</p>
+  <p>Our repository includes an experimental, unwired prototype (<code>coloc_sandbox/rebalancer.py</code>) that scrapes <code>vLLM /metrics</code> alongside cgroup&nbsp;v2 PSI and supports a two-phase <code>pre_shrink_hook</code>. Turning this into real elastic RAM sharing requires replacing <code>vLLM</code>&rsquo;s monolithic CPU KV allocation with independently registered 128&ndash;256&nbsp;MiB host slabs that can be drained via <code>auto_belady</code> (<code>CLOSED</code> &rarr; <code>IDLE</code> first) and handed back to cgroup&nbsp;v2 <code>memory.max</code>&mdash;and vice versa&mdash;at runtime.</p>
+  <p>Three additional limitations define our roadmap beyond <code>v0.0.1</code>:</p>
+  <ol>
+    <li><b>Engine &amp; OS Coupling:</b> <code>VLLMPhaseAwareCachePolicy</code> subclasses <code>vLLM 0.35.0</code>&rsquo;s internal <code>LRUCachePolicy</code> (<code>_iter_evictable</code>, <code>_unindex</code>), and the sandbox layer requires Linux <code>cgroup v2</code>/<code>userfaultfd</code>/4&nbsp;KiB pages. Decoupling engine and sandbox adapters behind clean interfaces (supporting <code>vLLM</code>, SGLang, llama.cpp, Firecracker, and containers) is our next engineering milestone.</li>
+    <li><b>Single-Host Combined Hardware:</b> Evaluating Firecracker microVMs and live GPU serving simultaneously on one bare-metal Linux machine (and subsequently on a unified-memory Linux workstation such as DGX Spark) will remove the separate-host and OS-process-daemon approximations.</li>
+    <li><b>Clean Single-Factor Ablations:</b> Running <code>LRU+VFT</code> and <code>auto_belady+FCFS</code> with the fixed <code>v0.0.1</code> harnesses (no JSON-<code>fsync</code> asymmetry, no <code>T4</code> tool-sleep hint, full Complex RSS) will cleanly isolate each scheduler mechanism&rsquo;s individual contribution.</li>
+  </ol>
 
   <h2>7. Related Work</h2>
-  <p>Firecracker&nbsp;[1] and REAP&nbsp;[2] established lightweight microVM snapshotting and working-set prefetching for stateless serverless functions, where invocations are brief and host memory is not shared with a local LLM. Coloco builds on golden snapshots and <code>userfaultfd</code> paging, adding dirty-page delta freezing and full process exit so non-swappable kernel metadata cannot exhaust a strict zero-swap RAM cap across hundreds of stateful agents.</p>
-  <p>On the LLM serving side, vLLM&nbsp;[3], SGLang&nbsp;[4], CachedAttention&nbsp;[5], and CacheGen&nbsp;[6] improve GPU KV allocation, prefix trees, compression, and multi-tier offloading, while ARC&nbsp;[8] balances recency and frequency without application hints. Coloco sits orthogonally at the OS&ndash;engine boundary: it feeds authoritative sandbox lifecycle state (<code>PhaseMapSHM</code>, <code>SANDBOX DESTROY</code>) into <code>vLLM</code>&rsquo;s eviction policy, prevents Turn-0 priority starvation using fair-queueing virtual finish times&nbsp;[9], and mediates shared NVMe contention via <code>NVMeIOGate</code>.</p>
+  <p>Firecracker&nbsp;[1], Catalyzer&nbsp;[3], REAP&nbsp;[2], and FaaSnap&nbsp;[4] optimize microVM snapshot restoration and working-set prefetching for stateless serverless functions, while CRIU&nbsp;[17] checkpoints user-space Linux process trees. Coloco builds on golden snapshots and <code>userfaultfd</code> paging, adding dirty-page delta freezing and full process exit specifically to keep non-swappable KVM kernel metadata bounded inside a zero-swap cgroup co-located with an LLM.</p>
+  <p>On the LLM serving side, vLLM&nbsp;[5], SGLang&nbsp;[6] (and its hierarchical HiCache), LMCache&nbsp;[9], CachedAttention&nbsp;[7], and CacheGen&nbsp;[8] optimize GPU KV allocation, prefix trees, compression, and multi-tier offloading, while ARC&nbsp;[11] balances recency and frequency without application hints. Coloco operates at the OS&ndash;engine boundary: it propagates authoritative sandbox lifecycle transitions (<code>PhaseMapSHM</code>, <code>destroy_agent()</code>) into tiered KV eviction, adapts fair-queueing virtual finish times&nbsp;[12, 13] to prevent Turn-0 starvation inside a static priority queue, and mediates shared NVMe contention via <code>NVMeIOGate</code>.</p>
 
   <h2>8. Conclusion</h2>
-  <p>Running large fleets of stateful coding agents alongside a local LLM on one machine exposes failure modes that neither OS swap nor phase-blind LLM caches handle alone. Coloco (<code>v0.0.1</code>) shows that exiting idle microVMs on dirty-page freeze removes the swap kernel-metadata OOM wall (1,024 calibrated C VMs and 512 real Python&nbsp;3.14 VMs in 5.0&nbsp;GiB RAM with zero OOMs and zero swap), self-adapting <code>auto_belady</code> eviction reduces makespan (&minus;19.3%) and median TTFT (4.10&times;) on 14B-AWQ, Virtual Finish Time deadlines eliminate Turn-0 priority starvation on mixed fleets (96/96 verified, zero timeouts), and joint phase-aware scheduling yields +21.4% throughput, +13.6&nbsp;pts KV hit rate, and &minus;28.3% NVMe reads over an identical-runtime LRU+FCFS baseline at <i>N</i>&nbsp;=&nbsp;48. At higher concurrency (<i>N</i>&nbsp;=&nbsp;96), stock <code>vLLM</code>&rsquo;s static startup-pinned CPU KV buffer becomes the limiting factor, pointing directly to elastic slab-based RAM sharing between KV cache and sandboxes as our next step.</p>
+  <p>Co-locating stateful coding-agent sandboxes with a local LLM on one tight-RAM Linux host exposes kernel-metadata OOM walls under swap, CPU staging-buffer cliffs and phase-blind eviction in <code>vLLM</code>, and Turn-0 starvation under static priority queues. Coloco (<code>v0.0.1</code>) demonstrates that explicit zero-swap dirty-delta freeze/exit packs 1,024 calibrated C and 512 Python&nbsp;3.14 Firecracker microVMs inside 5.0&nbsp;GiB RAM with flat kernel overhead, while combining lock-free phase signaling, <code>auto_belady</code> eviction, VFT deadlines, and an NVMe I/O gate yields meaningful gains on mixed coding fleets when active KV fits within the CPU+GPU pool. Our measurements also clarify the next structural step: replacing <code>vLLM</code>&rsquo;s startup-pinned CPU KV allocation with elastic slabs so idle RAM can shift dynamically between KV cache and sandboxes under heavy load.</p>
 
   <h2>References</h2>
   <ol class="refs">
-    <li>A. Agache et al., &ldquo;Firecracker: Lightweight Virtualization for Serverless Applications,&rdquo; <i>USENIX NSDI</i>, 2020, pp. 419&ndash;434.</li>
-    <li>D. Ustiugov et al., &ldquo;Benchmarking, Analysis, and Optimization of Serverless Function Snapshots,&rdquo; <i>ACM ASPLOS</i>, 2021, pp. 559&ndash;572.</li>
-    <li>W. Kwon et al., &ldquo;Efficient Memory Management for Large Language Model Serving with PagedAttention,&rdquo; <i>ACM SOSP</i>, 2023, pp. 611&ndash;626.</li>
-    <li>L. Zheng et al., &ldquo;SGLang: Efficient Execution of Structured Language Model Programs,&rdquo; <i>NeurIPS</i>, 2024.</li>
-    <li>B. Gao et al., &ldquo;Cost-Efficient Large Language Model Serving for Multi-Turn Conversations with CachedAttention,&rdquo; <i>USENIX ATC</i>, 2024.</li>
-    <li>Y. Liu et al., &ldquo;CacheGen: KV Cache Compression and Streaming for Fast Large Language Model Serving,&rdquo; <i>ACM SIGCOMM</i>, 2024.</li>
-    <li>L. A. B&eacute;l&aacute;dy, &ldquo;A Study of Replacement Algorithms for a Virtual-Storage Computer,&rdquo; <i>IBM Systems Journal</i>, 5(2):78&ndash;101, 1966.</li>
-    <li>N. Megiddo and D. S. Modha, &ldquo;ARC: A Self-Tuning, Low Overhead Replacement Cache,&rdquo; <i>USENIX FAST</i>, 2003, pp. 115&ndash;130.</li>
-    <li>A. Demers, S. Keshav, and S. Shenker, &ldquo;Analysis and Simulation of a Fair Queueing Algorithm,&rdquo; <i>ACM SIGCOMM</i>, 1989, pp. 1&ndash;12.</li>
-    <li>A. K. Parekh and R. G. Gallager, &ldquo;A Generalized Processor Sharing Approach to Flow Control,&rdquo; <i>IEEE/ACM Trans. Networking</i>, 1(3), 1993.</li>
-    <li>B. Hui et al., &ldquo;Qwen2.5-Coder Technical Report,&rdquo; <i>arXiv:2409.12186</i>, 2024.</li>
-    <li>T. Heo and J. Weiner, &ldquo;Control Group v2 and Pressure Stall Information (PSI),&rdquo; <i>Linux Kernel Documentation</i>, 2024.</li>
-    <li>A. Arcangeli et al., &ldquo;Userfaultfd: User-Space Page Fault Handling,&rdquo; <i>Linux Kernel Documentation</i>, 2024.</li>
+    <li>A. Agache et al. Firecracker: Lightweight Virtualization for Serverless Applications. <i>USENIX NSDI &rsquo;20</i>, pp. 419&ndash;434, 2020.</li>
+    <li>D. Ustiugov et al. Benchmarking, Analysis, and Optimization of Serverless Function Snapshots. <i>ACM ASPLOS &rsquo;21</i>, pp. 559&ndash;572, 2021.</li>
+    <li>D. Du et al. Catalyzer: Sub-Millisecond Startup for Serverless Computing with Initialization-Less Booting. <i>ACM ASPLOS &rsquo;20</i>, pp. 467&ndash;481, 2020.</li>
+    <li>L. Ao, G. Porter, and G. M. Voelker. FaaSnap: FaaS Made Fast Using Snapshot-Based VMs. <i>ACM EuroSys &rsquo;22</i>, pp. 730&ndash;746, 2022.</li>
+    <li>W. Kwon et al. Efficient Memory Management for Large Language Model Serving with PagedAttention. <i>ACM SOSP &rsquo;23</i>, pp. 611&ndash;626, 2023.</li>
+    <li>L. Zheng et al. SGLang: Efficient Execution of Structured Language Model Programs. <i>NeurIPS &rsquo;24</i>, 2024.</li>
+    <li>B. Gao et al. Cost-Efficient Large Language Model Serving for Multi-Turn Conversations with CachedAttention. <i>USENIX ATC &rsquo;24</i>, pp. 111&ndash;126, 2024.</li>
+    <li>Y. Liu et al. CacheGen: KV Cache Compression and Streaming for Fast Large Language Model Serving. <i>ACM SIGCOMM &rsquo;24</i>, pp. 38&ndash;56, 2024.</li>
+    <li>Y. Cheng et al. LMCache: An Efficient KV Cache Layer for Enterprise-Scale LLM Inference. 2025.</li>
+    <li>L. A. B&eacute;l&aacute;dy. A Study of Replacement Algorithms for a Virtual-Storage Computer. <i>IBM Systems Journal</i>, 5(2):78&ndash;101, 1966.</li>
+    <li>N. Megiddo and D. S. Modha. ARC: A Self-Tuning, Low Overhead Replacement Cache. <i>USENIX FAST &rsquo;03</i>, pp. 115&ndash;130, 2003.</li>
+    <li>A. Demers, S. Keshav, and S. Shenker. Analysis and Simulation of a Fair Queueing Algorithm. <i>ACM SIGCOMM &rsquo;89</i>, pp. 1&ndash;12, 1989.</li>
+    <li>A. K. Parekh and R. G. Gallager. A Generalized Processor Sharing Approach to Flow Control in Integrated Services Networks. <i>IEEE/ACM Trans. Netw.</i>, 1(3):344&ndash;357, 1993.</li>
+    <li>B. Hui et al. Qwen2.5-Coder Technical Report. <i>arXiv:2409.12186</i>, 2024.</li>
+    <li>T. Heo and J. Weiner. Control Group v2 and Pressure Stall Information (PSI). <i>Linux Kernel Documentation</i>, 2024.</li>
+    <li>A. Arcangeli et al. Userfaultfd: User-Space Page Fault Handling. <i>Linux Kernel Documentation</i>, 2024.</li>
+    <li>CRIU Contributors. CRIU: Checkpoint/Restore In Userspace for Linux. 2024.</li>
   </ol>
 
 </div>
 </body>
-</html>"""
+</html>
+"""
 
 
 def main() -> int:
     chrome = _find_chrome()
     print(f"Using headless browser: {chrome}")
     convert_svg_figures_to_pdf(chrome)
-    html = build_paper_html()
+
+    html_str = build_paper_html()
     out_pdf = PAPER_DIR / "main.pdf"
     with tempfile.TemporaryDirectory() as td:
         hp = Path(td) / "paper.html"
-        hp.write_text(html, encoding="utf-8")
+        hp.write_text(html_str, encoding="utf-8")
         _chrome_print(chrome, hp, out_pdf)
     print(f"Built {out_pdf} ({out_pdf.stat().st_size / 1024:.1f} KiB)")
     return 0

@@ -96,5 +96,5 @@
   <text x="534.0" y="92.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">Linux 8 GiB Swap (OOM @ 321)</text>
   <line x1="510.0" y1="105.0" x2="528.0" y2="105.0" stroke="#0D9488" stroke-width="2.3"/>
   <text x="534.0" y="108.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">Coloco Zero-Swap (1,024 ok)</text>
-  <text x="673.0" y="346.0" font-size="9.5" font-weight="600" fill="#1B365D" text-anchor="middle">Exiting idle microVMs reclaims 100% of page tables &amp; KVM slab (11.2x lower kernel RAM)</text>
+  <text x="673.0" y="346.0" font-size="9" font-weight="600" fill="#1B365D" text-anchor="middle">Idle VM exit holds kernel RAM flat at 0.25 GiB end / 0.31 GiB peak (vs. 2.81 GiB)</text>
 </svg>

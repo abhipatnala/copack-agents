@@ -28,7 +28,13 @@ assert _HEADER_SIZE == 40
 
 
 class NVMeIOGate:
-    """Thread-safe 64-byte shared memory gate prioritizing urgent LLM KV reads."""
+    """Advisory 64-byte shared-memory gate prioritizing urgent LLM KV reads.
+
+    Note: The C helpers (`uffd_daemon`, `merge_diff`) inspect `active_kv_reads`
+    via C11 atomics, while Python callers synchronize updates in-process with a
+    `threading.Lock`. Call `reset()` on coordinator startup to clear any stale
+    counter left behind by a crashed prior process.
+    """
 
     def __init__(self, path: str | Path, create: bool = True, mode: int = 0o600) -> None:
         self.path = Path(path)
@@ -90,11 +96,24 @@ class NVMeIOGate:
         assert self._mm is not None
         return int(struct.unpack_from("<i", self._mm, 8)[0])
 
-    def yield_if_kv_busy(self, max_wait_ms: float = 25.0, poll_s: float = 0.001) -> bool:
-        """Yield background sandbox NVMe I/O while urgent LLM KV reads are active."""
+    def yield_if_kv_busy(
+        self,
+        max_wait_ms: float = 25.0,
+        poll_s: float = 0.001,
+        stale_timeout_s: float = 120.0,
+    ) -> bool:
+        """Yield background sandbox NVMe I/O while urgent LLM KV reads are active.
+
+        If `active_kv_reads > 0` but `last_kv_ns` is older than `stale_timeout_s`,
+        treat the counter as stale (e.g., from a crashed holder) and avoid wedging.
+        """
         assert self._mm is not None
         if self.active_reads() <= 0:
             return False
+        if stale_timeout_s > 0:
+            last_ns = struct.unpack_from("<Q", self._mm, 32)[0]
+            if last_ns > 0 and (time.monotonic_ns() - last_ns) > int(stale_timeout_s * 1e9):
+                return False
         deadline = time.monotonic() + (max_wait_ms / 1000.0)
         with self._lock:
             y = struct.unpack_from("<Q", self._mm, 24)[0] + 1

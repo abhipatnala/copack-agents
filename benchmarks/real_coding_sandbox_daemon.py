@@ -109,7 +109,8 @@ class RealCodingAgentState:
         # so v2.3 delta freezing writes ONLY dirty turn deltas instead of 140 MiB!
         all_ast_bytes = b"\n".join(list(self.context_blobs.values())[:40]) or b"ast_cache"
         pad_idx = 0
-        while self.rss_mib() < target_rss_mb and pad_idx < 140:
+        max_pad_chunks = max(140, int(target_rss_mb) + 64)
+        while self.rss_mib() < target_rss_mb and pad_idx < max_pad_chunks:
             hdr = f"REPO={self.repo_name}:IDX={pad_idx}:".encode("ascii")
             chunk = (hdr + hashlib.sha256(hdr).digest() + all_ast_bytes)[: 1024 * 1024]
             if len(chunk) < 1024 * 1024:

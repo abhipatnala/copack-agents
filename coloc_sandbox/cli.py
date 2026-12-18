@@ -62,7 +62,8 @@ def run_doctor(nvme_mount: str = "/mnt/nvme") -> dict[str, Any]:
         if "discard" in opts:
             checks["warnings"].append(
                 f"{nvme_mount} is mounted with -o discard! Online TRIM causes severe 4 KiB "
-                "extent-free stalls on sparse mem.delta files. Remount with -o noatime and use periodic fstrim."
+                "extent-free stalls on sparse mem.delta files. Remount with -o relatime "
+                "(or -o noatime when using mtime-based KV GC) and run periodic fstrim."
             )
 
     # 4. File-descriptor & sysctl limits for 512-1024+ VMs
@@ -162,6 +163,11 @@ def main(argv: list[str] | None = None) -> int:
         try:
             out = vcfg.to_kv_transfer_config(args.phase_map)
             print(json.dumps(out, indent=2))
+            print(
+                f"# Configure policy via env vars: COLOC_PHASE_MAP_PATH={args.phase_map} "
+                f"COLOC_POLICY_MODE={args.policy_mode}",
+                file=sys.stderr,
+            )
             return 0
         except ValueError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)

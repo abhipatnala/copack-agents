@@ -217,11 +217,16 @@ class CoLocatedSandboxCoordinator:
         io_gate_path: str = "",
         high_wm_frac: float = 0.65,
         admit_cap_frac: float = 0.82,
+        use_smart_admit_order: bool | None = None,
     ) -> None:
         self.mode = mode
         self.is_v23 = mode in ("coloc_v23", "coloc_v24", "delta_lru_fcfs")
         self.is_v24 = mode in ("coloc_v24", "delta_lru_fcfs")
-        self.use_smart_admit_order = mode in ("coloc_v23", "coloc_v24")
+        self.use_smart_admit_order = (
+            mode in ("coloc_v23", "coloc_v24")
+            if use_smart_admit_order is None
+            else bool(use_smart_admit_order)
+        )
         self.work_dir = ensure_private_dir(work_dir, 0o700)
         self.snaps_dir = ensure_private_dir(self.work_dir / "snaps", 0o700)
         self.socks_dir = ensure_private_dir(self.work_dir / "socks", 0o700)
@@ -704,7 +709,7 @@ def run_step_n(
     phase_shm: PhaseMapSHM | None = None
     kv_gc: NVMeKVGarbageCollector | None = None
     if is_v23:
-        io_gate = NVMeIOGate(io_gate_path, create=True, mode=0o666)
+        io_gate = NVMeIOGate(io_gate_path, create=True, mode=0o660)
         io_gate.reset()
         phase_shm = PhaseMapSHM(phase_shm_path, create=True, mode=0o644)
         phase_shm.reset()

@@ -6,7 +6,7 @@ This runbook reproduces every experiment, table, and figure in [`paper/main.pdf`
 
 ## 1. Local Verification (No Cloud Required)
 
-Verify the core library, CLI validators, all 21 unit tests, and figure regeneration in < 5 seconds:
+Verify the core library, CLI validators, all 27 unit & regression tests, and figure regeneration in < 5 seconds:
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -17,30 +17,30 @@ python3 paper/generate_figures.py
 Verify the `vLLM` staging-buffer cliff CLI guard:
 
 ```bash
-# Must FAIL with exit code 2 (2.0 GiB < 5.62 GiB minimum for 14B @ 24k context)
+# Must FAIL with exit code 2 (2.0 GiB < 5.62 GiB minimum for 14B-AWQ @ 24k context)
 python3 -m coloc_sandbox.cli gen-vllm-config \
-  --model Qwen/Qwen2.5-Coder-14B-Instruct \
+  --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ \
   --max-prompt-tokens 24576 --cpu-gb 2.0
 
 # Must SUCCEED and emit valid TieringOffloadingSpec JSON
 python3 -m coloc_sandbox.cli gen-vllm-config \
-  --model Qwen/Qwen2.5-Coder-14B-Instruct \
+  --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ \
   --max-prompt-tokens 24576 --cpu-gb 6.0
 ```
 
 ---
 
-## 2. Host Prerequisites (Single-Box Linux / Unified-Memory Workstation)
+## 2. Host Prerequisites (Single-Host Linux)
 
-Run `coloc-sandbox doctor --nvme-mount /mnt/nvme` before benchmarking. Required host configuration:
+Coloco `v0.0.1` requires Linux (`cgroup v2`, `userfaultfd`, `/dev/kvm` for Firecracker, 4 KiB host pages). Run `coloc-sandbox doctor --nvme-mount /mnt/nvme` before benchmarking:
 
 1. **Kernel & cgroup v2:** Linux `>= 6.1` with unified cgroup v2 mounted at `/sys/fs/cgroup` and `memory` controller delegated.
-2. **XFS on NVMe (`reflink=1`, NO `-o discard`):**
+2. **XFS on NVMe (`reflink=1`, avoid `-o discard`):**
    ```bash
    mkfs.xfs -f -m reflink=1 /dev/md0
-   mount -o noatime /dev/md0 /mnt/nvme
+   mount -o relatime /dev/md0 /mnt/nvme
    ```
-   > **Warning:** Mounting XFS with `-o discard` triggers synchronous 4 KiB extent-free stalls on sparse `mem.delta` files. Use `-o noatime` and periodic `fstrim`.
+   > **Note:** Avoid `-o discard` (online TRIM triggers synchronous 4 KiB extent-free stalls on sparse `mem.delta` files; use periodic `fstrim` instead). Use `-o relatime` if you configure `NVMeKVGarbageCollector(timestamp_mode="max_mtime_atime")`; on `-o noatime` mounts, Linux freezes `st_atime` so the GC defaults to `st_mtime` (creation-age order).
 3. **File descriptor & mmap limits for 512–1,024 microVMs:**
    ```bash
    sudo sysctl -w fs.mount-max=500000 fs.file-max=2097152 vm.max_map_count=524288
@@ -53,9 +53,9 @@ Run `coloc-sandbox doctor --nvme-mount /mnt/nvme` before benchmarking. Required 
 
 ---
 
-## 3. Experiment Suite A — KVM Firecracker Zero-Swap Density & Co-Location
+## 3. Experiment Suite A — KVM Firecracker Zero-Swap Density
 
-Reproduces **Tables 1–2** and **Figure 2** (`512` real Python 3.14 VMs, `1,024` calibrated C VMs, Stage 0 integrity/RNG, and `T3-100`/`T5` co-located traces inside strict `5.0 GiB` / `10.0 GiB` zero-swap caps).
+Reproduces **Table 1** and **Figure 2** (`1,024` calibrated C VMs, `512` real Alpine Python 3.14 VMs, and Stage 0 25-cycle `splitmix64` integrity / `getrandom()` RNG checks inside a strict `5.0 GiB` zero-swap cgroup v2 cap).
 
 ### 3.1 Provision Nested-KVM VM on GCP
 ```bash
@@ -97,13 +97,9 @@ sudo PYTHONPATH=. python3 -m benchmarks.density_stress \
   --workload py314 --max-n 512 --ram-cap-gb 5.0 \
   --rootfs /mnt/nvme/coloc/assets/rootfs_py.ext4 \
   --out-csv results/density_py.csv
-
-# Co-located 10 GiB budget traces (T3-100 & T5)
-sudo PYTHONPATH=. python3 -m benchmarks.fc_e2e_runner \
-  --trace T3_sparse_desktop_n100 --out-csv results/e2e_t3_100.csv
-sudo PYTHONPATH=. python3 -m benchmarks.fc_e2e_runner \
-  --trace T5_hetero_burst_n24 --out-csv results/e2e_t5.csv
 ```
+
+*(Optional: `benchmarks/fc_e2e_runner.py` can also run Firecracker + simulated KV traces using the fixed shared-inode swap baseline `share_golden_file=True`; note that the legacy `results/e2e_t3_100.csv` and `results/e2e_t5.csv` runs predated that fix and are excluded from paper claims.)*
 
 > **Always delete the VM immediately after downloading `results/`:**
 > `gcloud compute instances delete coloc-v2-kvm-vm --project="$GCP_PROJECT" --zone="$ZONE" --quiet`
@@ -112,7 +108,7 @@ sudo PYTHONPATH=. python3 -m benchmarks.fc_e2e_runner \
 
 ## 4. Experiment Suite B — Live `vLLM 0.35.0` GPU Benchmarks (`7B`, `14B-AWQ`, & Coding-Agent Stress)
 
-Reproduces **Tables 3–6** and **Figures 3–5** on a single NVIDIA L4 (`24 GB` VRAM) + Local NVMe SSD.
+Reproduces **Tables 2–3** and **Figures 3–5** on a single NVIDIA L4 (`24 GB` VRAM, `--enforce-eager`) + Local NVMe SSD.
 
 ### 4.1 Provision Single-L4 GPU VM on GCP
 ```bash
@@ -135,25 +131,25 @@ bash scripts/setup_gpu_vm.sh
 bash scripts/setup_real_agents_gpu.sh   # clones click, flask, httpx, requests to /mnt/nvme/repos
 ```
 
-### 4.3 Run `vLLM 0.35.0` Stage 0b Cliff + `T4` (`7B` & `14B-AWQ`)
+### 4.3 Run `vLLM 0.35.0` Stage 0b Cliff + `T4` (`7B` & `14B-AWQ`) — Table 2 & Figure 3
 ```bash
 bash scripts/run_vllm_suite.sh
 bash scripts/run_vllm_part2.sh
 ```
 Outputs: `results/vllm_stage0b.csv`, `results/vllm_stage0b_14b.csv`, `results/vllm_t4_7b.csv`, `results/vllm_t4_14b.csv`, `results/stats_{7b,14b}_{auto,hiq,loq}.json`.
 
-### 4.4 Run 4-Turn True Uncapped Concurrent Stress (`v2.4` vs `v2.2`)
+### 4.4 Run 4-Turn Uncapped Concurrent Stress — Figure 4
 ```bash
 bash scripts/run_v24_true_concurrent_gpu.sh
 ```
 Outputs: `results/real_agent_stress_v24_true_concurrent.csv`, `results/stats_v24_true_concurrent.json`.
 
-### 4.5 Run Randomized Messy Real-World Pure-Scheduler Stress (`unscheduled` vs `delta_lru_fcfs` vs `coloc_v24` VFT)
+### 4.5 Run Randomized Heterogeneous Coding Fleet — Table 3 & Figure 5
 ```bash
 # Run detached so long GPU sweeps survive SSH disconnects:
 setsid bash -c 'bash scripts/run_messy_real_world_gpu.sh > results/messy_run.log 2>&1 && echo EXIT=0 > results/messy_run.done || echo EXIT=1 > results/messy_run.done' < /dev/null > /dev/null 2>&1 &
 ```
-To re-run only `coloc_v24` while preserving baseline rows in `results/messy_real_world_stress.csv`:
+To re-run only Coloco while preserving baseline rows in `results/messy_real_world_stress.csv`:
 ```bash
 RUN_V24_ONLY=1 bash scripts/run_messy_real_world_gpu.sh
 ```
@@ -172,7 +168,7 @@ Once raw CSV/JSON logs are in `results/`:
 # Regenerate all 5 vector SVG figures from raw CSV/JSON files
 make figures
 
-# Build paper/main.pdf
+# Build paper/main.pdf (and vector paper/figures/*.pdf for pdflatex/Overleaf)
 make pdf
 ```
 

@@ -69,6 +69,9 @@ def run_e2e_mode(
         cfg.high_wm_frac = 0.96
         cfg.admit_cap_frac = 0.98
         cfg.drop_shadow_cache = False
+        # Share single read-only mem.golden inode across VMs (MAP_PRIVATE CoW) so
+        # Linux page cache does not duplicate golden base pages across reflink inodes.
+        cfg.share_golden_file = True
 
     coord = FCCoordinator(cfg)
 
@@ -127,7 +130,8 @@ def run_e2e_mode(
             kv_res = kv_srv.run_turn(aid, ptoks, ntoks, otoks)
 
             # 2. ACTING: Wake/keep Firecracker sandbox and run tool inside guest
-            kv_srv.set_agent_phase(aid, "ACTING", est_prefill_toks=ntoks, expected_tool_s=tslp)
+            # Use observed EWMA tool duration (never pass future trace tslp oracle)
+            kv_srv.set_agent_phase(aid, "ACTING", est_prefill_toks=ntoks, expected_tool_s=None)
             _, wake_ms = coord.acquire_hot(aid, timeout_s=60.0)
             try:
                 if not inited:

@@ -1,19 +1,16 @@
 """Out-of-tree vLLM 0.35.0 Phase-Aware KV-Cache Eviction Policy.
 
 Implements:
-  - high_queue (phase_v1): IDLE < UNKNOWN < THINKING < ACTING < SHARED
-  - low_queue  (phase_v2): IDLE < UNKNOWN < ACTING < THINKING < SHARED
+  - high_queue (phase_v1): CLOSED < IDLE < UNKNOWN < THINKING < ACTING < SHARED
+  - low_queue  (phase_v2): CLOSED < IDLE < UNKNOWN < ACTING < THINKING < SHARED
   - eta_s:                 Discrete buckets over caller-supplied time-to-next-GPU-use
-  - auto_belady (v2.1):    Live self-adapting Belady's MIN policy that estimates exact
-                           time-to-next-GPU-use per agent from live EWMA queue wait,
-                           tool duration, priority rank, and elapsed phase time —
-                           automatically reproducing low_queue on short-queue regimes
-                           (7B) and high_queue on heavy-queue regimes (14B) without
-                           manual tuning!
+  - auto_belady:           Live Belady-style next-GPU-use estimator combining observed
+                           EWMA queue wait, tool duration, prefill-token scaling, and
+                           elapsed phase time into four quantized eviction buckets.
 
-Also includes a standalone LRU/ARC/Phase cache simulator interface so the exact
-same policy class works both plugged into vLLM 0.35.0's TieringOffloadingSpec and
-in unit tests / calibrated Firecracker+KV end-to-end benchmarks.
+Includes a standalone cache policy core (`PhaseAwareCachePolicy`) for unit tests and
+the calibrated simulator, plus `VLLMPhaseAwareCachePolicy` which subclasses vLLM 0.35.0's
+`LRUCachePolicy` for `TieringOffloadingSpec`.
 """
 
 from __future__ import annotations
@@ -26,23 +23,24 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Hashable, Iterable
 
-from .phase_shm import PhaseMapSHM
+from .phase_shm import PhaseMapSHM, normalize_agent_id
 
-# Try importing vLLM 0.35.0's LRUCachePolicy dynamically across known module paths
-_VLLM_LRU_BASE: type = object
+# Dynamically bind strictly to vLLM 0.35.0's LRUCachePolicy (verifying expected internal hooks).
+_VLLM_LRU_BASE: type | None = None
 _HAS_VLLM_035_LRU: bool = False
-for _mod_path in (
-    "vllm.v1.kv_offload.cpu.policies.lru",
-    "vllm.v1.core.kv_cache_offloading.cache_policy",
-    "vllm.distributed.kv_transfer.kv_connector.v1.offloading.cache_policy",
-):
-    try:
-        _mod = __import__(_mod_path, fromlist=["LRUCachePolicy"])
-        _VLLM_LRU_BASE = getattr(_mod, "LRUCachePolicy")
-        _HAS_VLLM_035_LRU = (_mod_path == "vllm.v1.kv_offload.cpu.policies.lru")
-        break
-    except Exception:
-        continue
+try:
+    _mod = __import__("vllm.v1.kv_offload.cpu.policies.lru", fromlist=["LRUCachePolicy"])
+    _candidate = getattr(_mod, "LRUCachePolicy", None)
+    if (
+        isinstance(_candidate, type)
+        and hasattr(_candidate, "_iter_evictable")
+        and hasattr(_candidate, "_unindex")
+    ):
+        _VLLM_LRU_BASE = _candidate
+        _HAS_VLLM_035_LRU = True
+except Exception:
+    _VLLM_LRU_BASE = None
+    _HAS_VLLM_035_LRU = False
 
 
 PHASE_CLOSED = "CLOSED"
@@ -260,6 +258,14 @@ class PhaseAwareCachePolicy:
 
     # --- Eviction priority calculation ---
 
+    def _lookup_entry(self, aid: str) -> AgentPhaseEntry | None:
+        entry = self._agent_phases.get(aid)
+        if entry is None:
+            norm = normalize_agent_id(aid)
+            if norm != aid:
+                entry = self._agent_phases.get(norm)
+        return entry
+
     def _classify_key(self, key: Hashable, now: float) -> tuple[int, float, str]:
         """Return (bucket_priority_asc_evict_first, neg_eta_or_tiebreak, phase_label).
 
@@ -269,11 +275,23 @@ class PhaseAwareCachePolicy:
         owners = self._owners.get(key)
         if not owners:
             return (1, -1800.0, PHASE_UNKNOWN)
-        if len(owners) >= 2:
+
+        # Exclude destroyed (PHASE_CLOSED) owners so a block touched by one live
+        # agent and one destroyed agent does not stay permanently pinned as SHARED.
+        active_owners: list[str] = []
+        for owner_id in owners:
+            ent = self._lookup_entry(owner_id)
+            if ent is not None and ent.phase == PHASE_CLOSED:
+                continue
+            active_owners.append(owner_id)
+
+        if not active_owners:
+            return (-1, -7200.0, PHASE_CLOSED)
+        if len(active_owners) >= 2:
             return (100, 0.0, PHASE_SHARED)
 
-        aid = next(iter(owners))
-        entry = self._agent_phases.get(aid)
+        aid = active_owners[0]
+        entry = self._lookup_entry(aid)
         if entry is None:
             return (1, -1800.0, PHASE_UNKNOWN)
 
@@ -493,13 +511,14 @@ def _extract_agent_id_from_req(req_context: Any) -> str | None:
     return None
 
 
-if _HAS_VLLM_035_LRU:
-    class VLLMPhaseAwareCachePolicy(_VLLM_LRU_BASE):  # type: ignore[misc]
+if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
+    class VLLMPhaseAwareCachePolicy(_VLLM_LRU_BASE):  # type: ignore[misc,valid-type]
         """Real out-of-tree vLLM 0.35.0 LRUCachePolicy subclass for TieringOffloadingSpec.
 
         Configured via environment variables (no vLLM fork/patch required):
-          - COLOC_PHASE_MAP_PATH: path to atomic 0600 JSON agent phase map
-          - COLOC_POLICY_MODE:    high_queue | low_queue | eta_s | auto_belady
+          - COLOC_PHASE_SHM_PATH:   path to lock-free mmap PhaseMapSHM (preferred)
+          - COLOC_PHASE_MAP_PATH:   fallback path to atomic 0600 JSON agent phase map
+          - COLOC_POLICY_MODE:      high_queue | low_queue | eta_s | auto_belady
           - COLOC_POLICY_STATS_OUT: optional JSON stats file updated on eviction
         """
 
@@ -606,4 +625,14 @@ if _HAS_VLLM_035_LRU:
                     pass
             return candidates
 else:
-    VLLMPhaseAwareCachePolicy = PhaseAwareCachePolicy  # type: ignore[misc,assignment]
+    class VLLMPhaseAwareCachePolicy:  # type: ignore[no-redef]
+        """Unavailable stub raised when vLLM 0.35.0's LRUCachePolicy is not installed."""
+
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            del args, kwargs
+            raise ImportError(
+                "VLLMPhaseAwareCachePolicy requires vLLM 0.35.0 "
+                "(vllm.v1.kv_offload.cpu.policies.lru.LRUCachePolicy with "
+                "_iter_evictable/_unindex). For standalone or simulator usage, "
+                "use PhaseAwareCachePolicy."
+            )

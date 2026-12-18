@@ -14,7 +14,7 @@
   <rect x="0" y="0" width="880" height="355" fill="#FFFFFF"/>
   <text x="440.0" y="22.0" font-size="13" font-weight="700" fill="#1B365D" text-anchor="middle">Live vLLM 0.35.0 on NVIDIA L4 (Qwen2.5-Coder-14B-AWQ): Phase-Aware auto_belady &amp; Staging-Buffer Cliff</text>
   <rect x="52.0" y="56.0" width="425.0" height="224.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
-  <text x="264.5" y="46.0" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">(a) 14B-AWQ T4 (8 GiB CPU KV, 96 Turns) — Lower is Better</text>
+  <text x="264.5" y="46.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">(a) 14B-AWQ T4 (8 GiB CPU KV, 96 Turns) — LRU=FCFS, Others=+Pri</text>
   <line x1="52.0" y1="280.0" x2="477.0" y2="280.0" stroke="#E2E8F0" stroke-width="1.0"/>
   <text x="46.0" y="283.5" font-size="9" font-weight="500" fill="#475569" text-anchor="end">0%</text>
   <line x1="52.0" y1="231.3" x2="477.0" y2="231.3" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
@@ -27,11 +27,8 @@
   <text x="46.0" y="88.7" font-size="9" font-weight="500" fill="#475569" text-anchor="end">100%</text>
   <text x="14.0" y="168.0" font-size="10" font-weight="600" fill="#475569" text-anchor="middle" transform="rotate(-90 14.0 168.0)">% of Stock LRU</text>
   <rect x="74.1" y="85.2" width="18.0" height="194.8" rx="2.0" fill="#1B365D" stroke="none" stroke-width="0"/>
-  <text x="83.1" y="81.2" font-size="8" font-weight="700" fill="#1B365D" text-anchor="middle">100%</text>
   <rect x="95.1" y="85.2" width="18.0" height="194.8" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
-  <text x="104.1" y="81.2" font-size="8" font-weight="700" fill="#0D9488" text-anchor="middle">100%</text>
   <rect x="116.1" y="85.2" width="18.0" height="194.8" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
-  <text x="125.1" y="81.2" font-size="8" font-weight="700" fill="#D97706" text-anchor="middle">100%</text>
   <text x="104.1" y="294.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">Stock</text>
   <text x="104.1" y="306.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">LRU+FCFS</text>
   <rect x="154.3" y="113.1" width="18.0" height="166.9" rx="2.0" fill="#1B365D" stroke="none" stroke-width="0"/>
@@ -43,12 +40,12 @@
   <rect x="255.5" y="227.5" width="18.0" height="52.5" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
   <rect x="276.5" y="78.4" width="18.0" height="201.6" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
   <text x="264.5" y="294.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">Static</text>
-  <text x="264.5" y="306.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">High-Q</text>
+  <text x="264.5" y="306.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">High-Q+Pri</text>
   <rect x="314.7" y="119.1" width="18.0" height="160.9" rx="2.0" fill="#1B365D" stroke="none" stroke-width="0"/>
   <rect x="335.7" y="207.5" width="18.0" height="72.5" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
   <rect x="356.7" y="131.4" width="18.0" height="148.6" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
   <text x="344.7" y="294.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">Static</text>
-  <text x="344.7" y="306.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Low-Q</text>
+  <text x="344.7" y="306.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Low-Q+Pri</text>
   <rect x="388.9" y="60.0" width="72.0" height="216.0" rx="4.0" fill="#ECFEFF" stroke="#0D9488" stroke-width="1.2" stroke-dasharray="3,2"/>
   <rect x="394.9" y="122.9" width="18.0" height="157.1" rx="2.0" fill="#1B365D" stroke="none" stroke-width="0"/>
   <text x="403.9" y="118.9" font-size="8" font-weight="700" fill="#1B365D" text-anchor="middle">81%</text>
@@ -57,13 +54,13 @@
   <rect x="436.9" y="139.3" width="18.0" height="140.7" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
   <text x="445.9" y="135.3" font-size="8" font-weight="700" fill="#D97706" text-anchor="middle">72%</text>
   <text x="424.9" y="294.0" font-size="9" font-weight="700" fill="#0D9488" text-anchor="middle">Coloco</text>
-  <text x="424.9" y="306.0" font-size="8.5" font-weight="600" fill="#0D9488" text-anchor="middle">auto_belady</text>
+  <text x="424.9" y="306.0" font-size="8.5" font-weight="600" fill="#0D9488" text-anchor="middle">auto_belady+Pri</text>
   <rect x="58.0" y="333.0" width="10.0" height="10.0" rx="2.0" fill="#1B365D" stroke="none" stroke-width="0"/>
-  <text x="72.0" y="342.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="start">Makespan (413s vs 512s)</text>
+  <text x="72.0" y="342.0" font-size="8.3" font-weight="600" fill="#0F172A" text-anchor="start">Makespan (413 vs 439s)</text>
   <rect x="200.0" y="333.0" width="10.0" height="10.0" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
-  <text x="214.0" y="342.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="start">TTFT p50 (6.95s vs 28.5s)</text>
+  <text x="214.0" y="342.0" font-size="8.3" font-weight="600" fill="#0F172A" text-anchor="start">TTFT p50 (6.95 vs 8.39s)</text>
   <rect x="342.0" y="333.0" width="10.0" height="10.0" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
-  <text x="356.0" y="342.0" font-size="8.5" font-weight="600" fill="#0F172A" text-anchor="start">NVMe Read (145 vs 201 GiB)</text>
+  <text x="356.0" y="342.0" font-size="8.3" font-weight="600" fill="#0F172A" text-anchor="start">NVMe Rd (145 vs 159G)</text>
   <rect x="540.0" y="56.0" width="316.0" height="224.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
   <text x="698.0" y="46.0" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">(b) Stage 0b CPU Staging-Buffer Cliff (14B-AWQ)</text>
   <line x1="540.0" y1="280.0" x2="856.0" y2="280.0" stroke="#E2E8F0" stroke-width="1.0" stroke-dasharray="3,3"/>
