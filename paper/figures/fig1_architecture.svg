@@ -12,8 +12,8 @@
     </marker>
   </defs>
   <rect x="0" y="0" width="880" height="445" fill="#FFFFFF"/>
-  <text x="440.0" y="24.0" font-size="14" font-weight="700" fill="#1B365D" text-anchor="middle">Coloco (v0.0.1) — Single-Box Co-Located Agent &amp; LLM Architecture</text>
-  <text x="440.0" y="41.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">Zero-Swap MicroVM Pool  |  Lock-Free Phase Signaling  |  Virtual Finish Time Priority  |  Shared NVMe Gate</text>
+  <text x="440.0" y="24.0" font-size="14" font-weight="700" fill="#1B365D" text-anchor="middle">Coloco (v0.0.1) — Linux Single-Host Co-Located Agent &amp; vLLM Prototype</text>
+  <text x="440.0" y="41.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">Zero-Swap Sandbox Pool  |  Lock-Free Phase Signaling  |  Virtual Finish Time Priority  |  Shared NVMe Gate</text>
   <rect x="24.0" y="56.0" width="832.0" height="62.0" rx="8.0" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
   <text x="40.0" y="74.0" font-size="10.5" font-weight="700" fill="#1B365D" text-anchor="start">Heterogeneous Coding-Agent Fleet (N concurrent sessions: Simple 2-3t, Medium 4-6t, Complex 8-12t / 22k ctx, Sleeper 15-26s IDLE)</text>
   <rect x="40.0" y="82.0" width="430.0" height="28.0" rx="5.0" fill="#FFFFFF" stroke="#1B365D" stroke-width="1.1"/>
@@ -27,11 +27,11 @@
   <text x="193.0" y="200.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">Hard RAM Admission + SplitPhaseMemoryBudget</text>
   <text x="193.0" y="216.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Observed VmRSS + pytest burst lease + Linux PSI backoff (0 OOM)</text>
   <rect x="38.0" y="236.0" width="310.0" height="46.0" rx="5.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
-  <text x="193.0" y="252.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">Firecracker MicroVMs / Delta Coding Sandboxes</text>
-  <text x="193.0" y="268.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">1 Shared Golden Base + Dirty 4 KiB Deltas -&gt; Exit Idle VM (0 RAM)</text>
+  <text x="193.0" y="252.0" font-size="9.5" font-weight="700" fill="#0F172A" text-anchor="middle">Firecracker MicroVMs (KVM) / OS-Process Delta Sandboxes (L4)</text>
+  <text x="193.0" y="268.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Shared Golden Base + Dirty Deltas -&gt; Exit Idle Sandbox (0 Guest RAM)</text>
   <rect x="38.0" y="290.0" width="310.0" height="44.0" rx="5.0" fill="#EFF6FF" stroke="#2563EB" stroke-width="1.0"/>
   <text x="193.0" y="306.0" font-size="9.5" font-weight="700" fill="#2563EB" text-anchor="middle">C11 Helpers (-O2 -Werror): uffd_daemon (O_DIRECT 32 KiB)</text>
-  <text x="193.0" y="322.0" font-size="9" font-weight="400" fill="#1B365D" text-anchor="middle">merge_diff (--direct SEEK_DATA)  |  pagemap_trim  |  memtouch_vsock</text>
+  <text x="193.0" y="322.0" font-size="9" font-weight="400" fill="#1B365D" text-anchor="middle">merge_diff (SEEK_DATA + .h128) | pagemap_trim | memtouch_vsock</text>
   <rect x="380.0" y="158.0" width="120.0" height="82.0" rx="8.0" fill="#ECFDF5" stroke="#0D9488" stroke-width="1.4"/>
   <text x="440.0" y="177.0" font-size="10.5" font-weight="700" fill="#0D9488" text-anchor="middle">PhaseMapSHM</text>
   <text x="440.0" y="193.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">64B Lock-Free</text>
@@ -51,12 +51,12 @@
   <text x="687.0" y="216.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Served in VFT deadline order; Prometheus /metrics telemetry</text>
   <rect x="532.0" y="236.0" width="310.0" height="46.0" rx="5.0" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.0"/>
   <text x="687.0" y="252.0" font-size="10" font-weight="700" fill="#0F172A" text-anchor="middle">VLLMPhaseAwareCachePolicy (auto_belady Plugin)</text>
-  <text x="687.0" y="268.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Belady-MIN ETA eviction: CLOSED -&gt; IDLE -&gt; high/low-q auto-flip</text>
+  <text x="687.0" y="268.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Quantized ETA eviction: CLOSED -&gt; IDLE -&gt; 4-bucket THINK/ACT</text>
   <rect x="532.0" y="290.0" width="310.0" height="44.0" rx="5.0" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.0"/>
-  <text x="687.0" y="306.0" font-size="9.5" font-weight="700" fill="#0D9488" text-anchor="middle">CPU KV Staging Buffer (Cliff-Guarded) + NVMeKVGC</text>
-  <text x="687.0" y="322.0" font-size="9" font-weight="400" fill="#1B365D" text-anchor="middle">coloc-sandbox gen-vllm-config (&gt;= 1.25x max prompt KV) + LRU GC</text>
+  <text x="687.0" y="306.0" font-size="9.5" font-weight="700" fill="#0D9488" text-anchor="middle">Static CPU KV Staging Buffer (Cliff-Guarded) + NVMeKVGC</text>
+  <text x="687.0" y="322.0" font-size="9" font-weight="400" fill="#1B365D" text-anchor="middle">coloc-sandbox gen-vllm-config (&gt;= 1.25x prompt KV) + mtime GC</text>
   <rect x="24.0" y="372.0" width="832.0" height="54.0" rx="8.0" fill="#1E293B" stroke="#0F172A" stroke-width="1.4"/>
-  <text x="440.0" y="392.0" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">Shared Local NVMe SSD  (XFS reflink=1, -o noatime — NEVER -o discard)</text>
+  <text x="440.0" y="392.0" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">Shared Local NVMe SSD  (XFS reflink=1, -o relatime/noatime — avoid -o discard)</text>
   <text x="215.0" y="412.0" font-size="9.5" font-weight="400" fill="#CBD5E1" text-anchor="middle">mem.golden (shared RO) + sparse mem.delta + dirty.bm / hot.bm</text>
   <text x="665.0" y="412.0" font-size="9.5" font-weight="400" fill="#CBD5E1" text-anchor="middle">TieringOffloadingSpec fs KV blocks (16R/16W threads) + NVMe GC</text>
   <line x1="440.0" y1="399.0" x2="440.0" y2="420.0" stroke="#475569" stroke-width="1.0" stroke-dasharray="3,3"/>

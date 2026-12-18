@@ -1,7 +1,7 @@
-"""Firecracker v2 + v2.1 Elastic 3-State Lifecycle Coordinator.
+"""Firecracker Elastic 3-State Lifecycle Coordinator.
 
 Manages agent microVMs across steady states:
-  COLD -> HOT -> TRIMMED -> FROZEN
+  COLD -> HOT -> TRIMMED -> FROZEN (plus ERROR on failed freeze)
 with a BUSY lock guaranteeing an ACTING agent is never trimmed or frozen.
 
 Key mechanisms:
@@ -15,10 +15,10 @@ Key mechanisms:
   - Atomic in-flight admission reservation (_inflight_est_bytes) preventing
     zero-swap spawn races + continuous background reaper above high_wm_frac.
   - 1-slot tmpfs diff ring + sparse merge_diff + MS_SYNC bitmap + atomic vmstate.
-  - v2.1 Intelligent Optimizations (smart_mode=True):
+  - Optional smart_mode optimizations:
       * PSI-aware adaptive watermark & EWMA live-RSS reservation sizing
-      * Adaptive coalesced UFFD clustering + demand-first hot-set prefetching
-      * Direct-I/O in-cgroup merge_diff (zero temp page cache, full accounting)
+      * Coalesced UFFD clustering + demand-first hot-set prefetching
+      * In-cgroup buffered merge_diff (with fdatasync + POSIX_FADV_DONTNEED)
       * Break-even freeze guard + exponential anti-thrashing cooldown
       * Live coordinator + pager VmRSS telemetry
 """
@@ -44,6 +44,7 @@ from .active_set import AdmissionTimeoutError
 from .cgroup import CgroupV2Controller, read_proc_vmrss_bytes
 from .config import CoordinatorConfig, ensure_private_dir
 from .io_gate import NVMeIOGate
+from .phase_shm import PhaseMapSHM
 
 
 class VMState(str, Enum):
@@ -51,12 +52,14 @@ class VMState(str, Enum):
     HOT = "HOT"
     TRIMMED = "TRIMMED"
     FROZEN = "FROZEN"
+    ERROR = "ERROR"
 
 
 class AgentPhase(str, Enum):
     IDLE = "IDLE"
     THINKING = "THINKING"
     ACTING = "ACTING"
+    CLOSED = "CLOSED"
 
 
 class UnixHTTPConnection(http.client.HTTPConnection):
@@ -243,18 +246,20 @@ class CoordinatorStats:
 
 
 class FCCoordinator:
-    """Zero-swap Firecracker microVM density coordinator (v2 + v2.1 smart mode)."""
+    """Zero-swap Firecracker microVM density coordinator."""
 
     def __init__(
         self,
         cfg: CoordinatorConfig,
         io_gate: NVMeIOGate | None = None,
+        phase_shm: PhaseMapSHM | None = None,
         mock_runtime: bool = False,
     ) -> None:
         self.cfg = cfg
         self.cfg.apply_smart_defaults()
         self.cfg.validate()
         self.mock_runtime = mock_runtime
+        self.phase_shm = phase_shm
 
         self.paths = cfg.paths
         if not mock_runtime:
@@ -504,6 +509,18 @@ class FCCoordinator:
             self._agents[agent_id] = rec
         return rec
 
+    def _emit_phase_shm(self, agent_id: str, phase: AgentPhase, expected_tool_s: float = 3.0) -> None:
+        if self.phase_shm is not None:
+            try:
+                self.phase_shm.set_agent(
+                    agent_id=agent_id,
+                    phase=phase.value,
+                    ts=time.monotonic(),
+                    expected_tool_s=expected_tool_s,
+                )
+            except Exception:
+                pass
+
     def set_phase(self, agent_id: str, phase: AgentPhase, expected_idle_s: float = 10.0) -> None:
         with self._lock:
             rec = self._agents.get(agent_id)
@@ -513,6 +530,23 @@ class FCCoordinator:
             rec.expected_idle_s = max(0.2, expected_idle_s)
             if phase == AgentPhase.ACTING:
                 rec.last_active_ts = time.monotonic()
+        self._emit_phase_shm(agent_id, phase)
+
+    def destroy_agent(self, agent_id: str) -> None:
+        """Terminate an agent's sandbox and emit authoritative PHASE_CLOSED to phase_shm."""
+        with self._admit_cond:
+            rec = self._agents.get(agent_id)
+            if rec is not None:
+                self._terminate_rec_procs_unlocked(rec)
+                rec.state = VMState.COLD
+                rec.phase = AgentPhase.CLOSED
+                rec.busy = False
+                rec.last_state_change_ts = time.monotonic()
+                if self.mock_runtime:
+                    self._mock_vm_rss_bytes.pop(agent_id, None)
+                    self._sync_mock_cgroup()
+                self._admit_cond.notify_all()
+        self._emit_phase_shm(agent_id, AgentPhase.CLOSED)
 
     def acquire_hot(self, agent_id: str, timeout_s: float = 60.0) -> tuple[AgentRecord, float]:
         """Ensure agent VM is running and marked BUSY. Returns (record, wake_ms)."""
@@ -526,11 +560,14 @@ class FCCoordinator:
                 if rem <= 0:
                     raise TimeoutError(f"Agent {agent_id} stayed BUSY past {timeout_s}s")
                 self._admit_cond.wait(timeout=min(0.02, rem))
+            if rec.state == VMState.ERROR:
+                raise RuntimeError(f"Agent {agent_id} is in ERROR state after a failed freeze")
             rec.busy = True
             rec.phase = AgentPhase.ACTING
             rec.last_active_ts = time.monotonic()
             state = rec.state
             merge_ev = rec.merge_done
+        self._emit_phase_shm(agent_id, AgentPhase.ACTING)
 
         if state in (VMState.HOT, VMState.TRIMMED):
             with self._lock:
@@ -539,8 +576,9 @@ class FCCoordinator:
 
         # Wait if a pipelined merge for THIS agent is still finalizing
         if not merge_ev.wait(timeout=timeout_s):
-            with self._lock:
+            with self._admit_cond:
                 rec.busy = False
+                self._admit_cond.notify_all()
             raise TimeoutError(f"Agent {agent_id} merge did not complete within {timeout_s}s")
 
         # Admission control with atomic in-flight reservation (zero-swap safe!)
@@ -560,9 +598,10 @@ class FCCoordinator:
             self._update_rss_ewma(rec)
             return rec, wake_ms
         except Exception:
-            with self._lock:
+            with self._admit_cond:
                 rec.busy = False
                 self.stats.errors += 1
+                self._admit_cond.notify_all()
             raise
         finally:
             self._release_admission(reserved)
@@ -587,6 +626,7 @@ class FCCoordinator:
             mem_full = rec.mem_full_path
             rec.busy = False
             self._admit_cond.notify_all()
+        self._emit_phase_shm(agent_id, next_phase)
 
         # File backend breakthrough: 1-syscall non-blocking shadow-cache drop (-46 to -55% RAM)
         if not self.mock_runtime and backend == "file" and drop_shadow and mem_full.exists():
@@ -694,16 +734,6 @@ class FCCoordinator:
                 if self._waiting_admitters == 0:
                     self._max_waiting_reserve = 0
 
-        # Final synchronous attempt if reaper lagged
-        if self._reclaim_one_victim(emergency=True):
-            with self._admit_cond:
-                self._inflight_est_bytes += reserve
-                return reserve
-        raise TimeoutError(
-            f"Admission timeout: cgroup mem={self.cgroup.read_memory_current() / 1e6:.1f} MB "
-            f"+ inflight={self._inflight_est_bytes / 1e6:.1f} MB exceeds cap {cap_bytes / 1e6:.1f} MB"
-        )
-
     def _release_admission(self, reserved: int) -> None:
         with self._admit_cond:
             self._inflight_est_bytes = max(0, self._inflight_est_bytes - reserved)
@@ -711,10 +741,13 @@ class FCCoordinator:
 
     def _reaper_needs_reclaim(self, wm_bytes: int, cap_bytes: int) -> bool:
         cur = self.cgroup.read_memory_current()
-        inflight = self._inflight_est_bytes
+        with self._lock:
+            inflight = self._inflight_est_bytes
+            waiting = self._waiting_admitters
+            max_wait_res = self._max_waiting_reserve
         if (cur + inflight) > wm_bytes:
             return True
-        if self._waiting_admitters > 0 and (cur + inflight + self._max_waiting_reserve) > cap_bytes:
+        if waiting > 0 and (cur + inflight + max_wait_res) > cap_bytes:
             return True
         return False
 
@@ -727,7 +760,8 @@ class FCCoordinator:
             # Continuous draining while above high watermark OR while any admitter is blocked!
             reclaimed_any = False
             while not self._stop_event.is_set() and self._reaper_needs_reclaim(wm_bytes, cap_bytes):
-                urgent = self._waiting_admitters > 0
+                with self._lock:
+                    urgent = self._waiting_admitters > 0
                 if not self._reclaim_one_victim(emergency=urgent):
                     break
                 reclaimed_any = True
@@ -847,15 +881,20 @@ class FCCoordinator:
         os.chmod(rec.vmstate_path, 0o600)
 
         if self.cfg.backend == "file":
-            # Zero-copy XFS reflink clone of mem.golden -> mem.full
-            cp = subprocess.run(
-                ["cp", "--reflink=auto", str(g_mem), str(rec.mem_full_path)],
-                capture_output=True,
-                check=False,
-            )
-            if cp.returncode != 0:
-                raise RuntimeError(f"reflink copy failed: {cp.stderr.decode()}")
-            os.chmod(rec.mem_full_path, 0o600)
+            if self.cfg.share_golden_file:
+                # No-freeze swap baseline: share single read-only mem.golden inode
+                # via MAP_PRIVATE so Linux page cache shares clean base pages across VMs.
+                rec.mem_full_path = g_mem
+            else:
+                # Zero-copy XFS reflink clone of mem.golden -> mem.full
+                cp = subprocess.run(
+                    ["cp", "--reflink=auto", str(g_mem), str(rec.mem_full_path)],
+                    capture_output=True,
+                    check=False,
+                )
+                if cp.returncode != 0:
+                    raise RuntimeError(f"reflink copy failed: {cp.stderr.decode()}")
+                os.chmod(rec.mem_full_path, 0o600)
         else:
             # Layered UFFD: sparse empty mem.delta + zero dirty.bm
             g_size = g_mem.stat().st_size
@@ -975,6 +1014,8 @@ class FCCoordinator:
             self._fc_ok(rec.api_sock_path, "PATCH", "/vm", {"state": "Resumed"})
 
     def _freeze_vm(self, rec: AgentRecord) -> None:
+        if self.cfg.share_golden_file:
+            raise RuntimeError("Cannot freeze a VM when share_golden_file=True (read-only shared base)")
         if self.mock_runtime:
             self._mock_vm_rss_bytes.pop(rec.agent_id, None)
             self._sync_mock_cgroup()
@@ -1008,6 +1049,9 @@ class FCCoordinator:
             # 2. Immediately exit Firecracker & uffd_daemon so VM RAM drops to 0 MiB NOW!
             with self._lock:
                 self._terminate_rec_procs_unlocked(rec)
+                # Procs are now dead: mark ERROR until merge + atomic vmstate commit completes,
+                # so a failed merge never leaves a dead VM falsely marked HOT.
+                rec.state = VMState.ERROR
             self._collect_uffd_stats(rec)
 
             # 3. Merge sparse extents into mem.delta (UFFD) or mem.full (File)
@@ -1032,19 +1076,22 @@ class FCCoordinator:
             if self.cfg.merge_in_cgroup:
                 merge_cmd = self.cgroup.run_in_cgroup_cmd(merge_cmd)
 
-            res = subprocess.run(merge_cmd, capture_output=True, text=True, check=False, timeout=60.0)
-            if res.returncode != 0:
-                raise RuntimeError(f"merge_diff failed ({res.returncode}): {res.stderr}")
-
-            # 4. Atomically rename new vmstate only after msync + fdatasync succeeded
-            os.chmod(vmstate_new, 0o600)
-            os.replace(vmstate_new, rec.vmstate_path)
-
-            # 5. Free tmpfs shmem slot immediately
             try:
-                diff_slot.unlink()
-            except OSError:
-                pass
+                res = subprocess.run(merge_cmd, capture_output=True, text=True, check=False, timeout=60.0)
+                if res.returncode != 0:
+                    raise RuntimeError(f"merge_diff failed ({res.returncode}): {res.stderr}")
+
+                # 4. Atomically rename new vmstate only after msync + fdatasync succeeded
+                os.chmod(vmstate_new, 0o600)
+                os.replace(vmstate_new, rec.vmstate_path)
+            finally:
+                # 5. Always free tmpfs shmem slot and any uncommitted vmstate.new
+                for tmp_p in (diff_slot, vmstate_new):
+                    try:
+                        if tmp_p.exists():
+                            tmp_p.unlink()
+                    except OSError:
+                        pass
 
             try:
                 info = json.loads(res.stdout.strip())

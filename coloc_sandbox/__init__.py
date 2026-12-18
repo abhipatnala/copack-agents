@@ -1,3 +1,3 @@
-"""coloc-agent-sandbox: Zero-swap MicroVM density coordinator + phase-aware vLLM KV policy."""
+"""coloc-agent-sandbox (Coloco): Zero-swap sandbox density coordinator and phase-aware KV cache policy."""
 
-__version__ = "2.1.0"
+__version__ = "0.0.1"

@@ -274,7 +274,7 @@ def run_messy_batch(
     phase_shm: PhaseMapSHM | None = None
     kv_gc: NVMeKVGarbageCollector | None = None
     if is_v23_plus:
-        io_gate = NVMeIOGate(io_gate_path, create=True, mode=0o666)
+        io_gate = NVMeIOGate(io_gate_path, create=True, mode=0o660)
         io_gate.reset()
         phase_shm = PhaseMapSHM(phase_shm_path, create=True, mode=0o644)
         phase_shm.reset()
@@ -299,8 +299,11 @@ def run_messy_batch(
         pytest_bin=pytest_bin,
         io_gate_path=io_gate_path if is_v23_plus else "",
     )
+    # Only write JSON phase map on modes that actually consume it (coloc_v22);
+    # coloc_v23/v24 use PhaseMapSHM, and LRU controls must not pay unused JSON fsyncs!
+    write_json_phase_map = mode == "coloc_v22"
     pri_helper = PrioritySchedulerHelper(
-        phase_map_path=Path(phase_map_path),
+        phase_map_path=Path(phase_map_path) if write_json_phase_map else None,
         phase_map_mode=0o644,
         phase_shm=phase_shm,
         priority_enabled=use_priority,

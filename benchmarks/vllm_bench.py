@@ -157,7 +157,8 @@ def run_live_t4_eval(
             chunk_chars = max(512, ntoks * 4)
             history += f"\n# TURN {tidx} TOOL_OUTPUT\n" + (doc * 4)[:chunk_chars]
 
-            pri_helper.set_agent_phase(aid, PHASE_THINKING, est_prefill_toks=ntoks, expected_tool_s=tslp)
+            # Use only observed per-agent tool-duration EWMA (never leak future trace sleep!)
+            pri_helper.set_agent_phase(aid, PHASE_THINKING, est_prefill_toks=ntoks, expected_tool_s=None)
             pri = pri_helper.compute_priority(aid, ntoks) if use_priority else None
             ttft_ms, _, _ = stream_vllm_completion(
                 base_url, model, history, max_tokens=otoks, priority=pri, agent_id=aid
@@ -170,8 +171,8 @@ def run_live_t4_eval(
             else:
                 short_ttfts.append(ttft_ms)
 
-            # Simulate tool execution phase
-            pri_helper.set_agent_phase(aid, PHASE_ACTING, est_prefill_toks=ntoks, expected_tool_s=tslp)
+            # Simulate tool execution phase (using observed EWMA, not future sleep oracle)
+            pri_helper.set_agent_phase(aid, PHASE_ACTING, est_prefill_toks=ntoks, expected_tool_s=None)
             time.sleep(tslp)
             pri_helper.observe_tool_duration(aid, tslp)
 

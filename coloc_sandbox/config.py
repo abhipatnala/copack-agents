@@ -10,12 +10,17 @@ from pathlib import Path
 from typing import Any
 
 
-# Measured KV bytes per token for benchmarked open models (BF16 / GPTQ-Int4)
+# Measured FP16/BF16 KV bytes per token for common open models
+# (AWQ/GPTQ quantize weights to INT4 while KV cache remains FP16/BF16).
 MODEL_KV_BYTES_PER_TOKEN: dict[str, int] = {
-    "Qwen/Qwen2.5-7B-Instruct": 56 * 1024,          # 56 KiB/tok
-    "Qwen/Qwen2.5-Coder-7B-Instruct": 56 * 1024,    # 56 KiB/tok
-    "Qwen/Qwen2.5-Coder-14B-Instruct": 192 * 1024,  # 192 KiB/tok
-    "Qwen/Qwen3-30B-A3B-GPTQ-Int4": 96 * 1024,      # 96 KiB/tok
+    "Qwen/Qwen2.5-7B-Instruct": 56 * 1024,            # 28L x 4 KVH x 128 x 4B = 56 KiB/tok
+    "Qwen/Qwen2.5-7B-Instruct-AWQ": 56 * 1024,        # 56 KiB/tok
+    "Qwen/Qwen2.5-Coder-7B-Instruct": 56 * 1024,      # 56 KiB/tok
+    "Qwen/Qwen2.5-14B-Instruct": 192 * 1024,          # 48L x 8 KVH x 128 x 4B = 192 KiB/tok
+    "Qwen/Qwen2.5-14B-Instruct-AWQ": 192 * 1024,      # 192 KiB/tok
+    "Qwen/Qwen2.5-Coder-14B-Instruct": 192 * 1024,    # 192 KiB/tok
+    "Qwen/Qwen2.5-Coder-14B-Instruct-AWQ": 192 * 1024,# 192 KiB/tok
+    "Qwen/Qwen3-30B-A3B-GPTQ-Int4": 96 * 1024,        # 96 KiB/tok
 }
 
 
@@ -112,32 +117,30 @@ class CoordinatorConfig:
     vsock_port: int = 5252
     # File backend tuning
     drop_shadow_cache: bool = True
-    readahead_kb: int = 128
-    # UFFD backend tuning (v2 exact defaults: cluster_kb=4, prefetch_hot=False)
+    share_golden_file: bool = False  # True for no-freeze swap baseline (MAP_PRIVATE on single inode)
+    # UFFD backend tuning (base defaults: cluster_kb=4, prefetch_hot=False)
     uffd_cluster_kb: int = 4
     uffd_prefetch_hot: bool = False
     uffd_zero_fastpath: bool = False
-    # v2.1 Intelligent Optimizations (opt-in so pure v2 and v2.1 can be A/B tested)
+    # Smart-mode optimizations (opt-in so baseline and smart modes can be A/B tested)
     smart_mode: bool = False
     adaptive_watermark: bool = False
     psi_backoff_threshold_avg10: float = 2.0
     smart_max_wm_frac: float = 0.84
     merge_in_cgroup: bool = False
     merge_direct_io: bool = False
-    pipelined_freeze: bool = False
     enable_io_gate: bool = True
     paths: PathsConfig = field(default_factory=PathsConfig)
 
     def apply_smart_defaults(self) -> None:
-        """Enable v2.1 intelligent optimizations when smart_mode=True."""
+        """Enable adaptive optimizations when smart_mode=True."""
         if not self.smart_mode:
             return
         self.adaptive_watermark = True
         self.merge_in_cgroup = True
         # Buffered pwrite + fdatasync + POSIX_FADV_DONTNEED coalesces scattered 4 KiB
-        # random diffs ~10x faster than per-page O_DIRECT while leaving 0 MiB page cache.
+        # random diffs much faster than per-page O_DIRECT while dropping page cache.
         self.merge_direct_io = False
-        self.pipelined_freeze = True
         if self.backend == "uffd":
             if self.uffd_cluster_kb == 4:
                 self.uffd_cluster_kb = 32
@@ -197,7 +200,14 @@ class VLLMConfig:
                 f"Below this cliff, NVMe reload thrashes to 0.77x-0.85x (slower than cold prefill)."
             )
 
-    def to_kv_transfer_config(self, phase_map_path: str) -> dict[str, Any]:
+    def to_kv_transfer_config(self, phase_map_path: str | None = None) -> dict[str, Any]:
+        """Build vLLM 0.35.0 --kv-transfer-config JSON payload.
+
+        Note: vLLM's TieringOffloadingSpec constructs VLLMPhaseAwareCachePolicy(cache_capacity)
+        without forwarding custom extra-config keys; configure phase map & mode via env vars
+        (COLOC_PHASE_SHM_PATH / COLOC_PHASE_MAP_PATH and COLOC_POLICY_MODE).
+        """
+        del phase_map_path
         self.validate()
         return {
             "kv_connector": "OffloadingConnector",
@@ -216,8 +226,6 @@ class VLLMConfig:
                         "n_write_threads": 16,
                     }
                 ],
-                "phase_map_path_hint": phase_map_path,
-                "policy_mode_hint": self.policy_mode,
             },
         }
 

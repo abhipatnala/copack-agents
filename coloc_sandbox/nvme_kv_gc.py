@@ -1,14 +1,16 @@
-"""Background LRU Disk-Quota Garbage Collector for vLLM's NVMe FS KV Cache Tier.
+"""Background Disk-Quota Garbage Collector for vLLM's NVMe FS KV Cache Tier.
 
 Stock vLLM 0.35.0 TieringOffloadingSpec (fs tier) writes offloaded KV block files
-to disk without deleting old blocks once agents exit, filling a 369 GB Local NVMe
-to ~47% after ~900 4-turn agents (~190 MB/agent).
+to disk without deleting old blocks once agents exit.
 
-This lightweight stdlib-only GC monitors disk utilization (or kv_dir byte quota) and
-safely evicts the oldest untouched KV block files whenever usage crosses
-high_watermark_pct down to target_watermark_pct, leaving recently accessed files
-(age < min_file_age_s) untouched. Missing disk KV blocks degrade gracefully to
-standard recomputation in vLLM (zero crashes or data corruption).
+This stdlib-only GC monitors disk utilization (or kv_dir byte quota) and evicts
+the oldest KV block files whenever usage crosses high_watermark_pct down to
+target_watermark_pct, leaving recently touched files (age < min_file_age_s) alone.
+
+Timestamp caveat: on Linux filesystems mounted with `-o noatime`, the kernel does
+not update `st_atime` on reads, so `max(st_mtime, st_atime)` falls back to `st_mtime`
+(creation-age FIFO order rather than true read-LRU). Mount the KV volume with
+`-o relatime` if read-age preservation is required.
 """
 
 from __future__ import annotations
@@ -30,7 +32,7 @@ class NVMeGCStats:
 
 
 class NVMeKVGarbageCollector:
-    """Periodic LRU sweeper bounding disk growth of vLLM's NVMe FS KV tier."""
+    """Periodic disk-quota sweeper bounding growth of vLLM's NVMe FS KV tier."""
 
     def __init__(
         self,
@@ -41,7 +43,10 @@ class NVMeKVGarbageCollector:
         max_kv_dir_bytes: int | None = None,
         min_file_age_s: float = 60.0,
         interval_s: float = 15.0,
+        timestamp_mode: str = "mtime",
     ) -> None:
+        if timestamp_mode not in ("mtime", "max_mtime_atime"):
+            raise ValueError(f"Unsupported timestamp_mode: {timestamp_mode!r}")
         self.kv_dir = Path(kv_dir)
         self.mount_path = Path(mount_path) if mount_path is not None else self.kv_dir
         self.high_watermark_pct = high_watermark_pct
@@ -49,6 +54,7 @@ class NVMeKVGarbageCollector:
         self.max_kv_dir_bytes = max_kv_dir_bytes
         self.min_file_age_s = max(0.0, min_file_age_s)
         self.interval_s = max(1.0, interval_s)
+        self.timestamp_mode = timestamp_mode
 
         self.stats = NVMeGCStats()
         self._lock = threading.Lock()
@@ -86,8 +92,13 @@ class NVMeKVGarbageCollector:
                     st = p.lstat()
                     if not os.path.isfile(p) or os.path.islink(p):
                         continue
-                    # Use max(mtime, atime) so recently read hot blocks stay protected
-                    ts = max(st.st_mtime, st.st_atime)
+                    # Default to explicit st_mtime (honest FIFO age even on -o noatime mounts);
+                    # callers on -o relatime mounts can opt into max(st_mtime, st_atime).
+                    ts = (
+                        max(st.st_mtime, st.st_atime)
+                        if self.timestamp_mode == "max_mtime_atime"
+                        else st.st_mtime
+                    )
                     items.append((ts, st.st_size, p))
                 except OSError:
                     continue

@@ -124,8 +124,8 @@ def build_fig1_architecture() -> None:
     s = _svg_open(W, H, "Coloco v0.0.1 System Architecture")
 
     # Title banner
-    s.append(_text(W / 2, 24, "Coloco (v0.0.1) — Single-Box Co-Located Agent & LLM Architecture", 14, "700", NAVY, "middle"))
-    s.append(_text(W / 2, 41, "Zero-Swap MicroVM Pool  |  Lock-Free Phase Signaling  |  Virtual Finish Time Priority  |  Shared NVMe Gate", 10.5, "400", MUTED, "middle"))
+    s.append(_text(W / 2, 24, "Coloco (v0.0.1) — Linux Single-Host Co-Located Agent & vLLM Prototype", 14, "700", NAVY, "middle"))
+    s.append(_text(W / 2, 41, "Zero-Swap Sandbox Pool  |  Lock-Free Phase Signaling  |  Virtual Finish Time Priority  |  Shared NVMe Gate", 10.5, "400", MUTED, "middle"))
 
     # Top layer: Agent fleet + VFT Priority Proxy
     s.append(_rect(24, 56, 832, 62, "#F1F5F9", "#CBD5E1", 1.2, 8))
@@ -145,12 +145,12 @@ def build_fig1_architecture() -> None:
     s.append(_text(193, 216, "Observed VmRSS + pytest burst lease + Linux PSI backoff (0 OOM)", 9, "400", MUTED, "middle"))
 
     s.append(_rect(38, 236, 310, 46, "#FFFFFF", "#CBD5E1", 1.0, 5))
-    s.append(_text(193, 252, "Firecracker MicroVMs / Delta Coding Sandboxes", 10, "700", TEXT, "middle"))
-    s.append(_text(193, 268, "1 Shared Golden Base + Dirty 4 KiB Deltas -> Exit Idle VM (0 RAM)", 9, "400", MUTED, "middle"))
+    s.append(_text(193, 252, "Firecracker MicroVMs (KVM) / OS-Process Delta Sandboxes (L4)", 9.5, "700", TEXT, "middle"))
+    s.append(_text(193, 268, "Shared Golden Base + Dirty Deltas -> Exit Idle Sandbox (0 Guest RAM)", 9, "400", MUTED, "middle"))
 
     s.append(_rect(38, 290, 310, 44, "#EFF6FF", BLUE, 1.0, 5))
     s.append(_text(193, 306, "C11 Helpers (-O2 -Werror): uffd_daemon (O_DIRECT 32 KiB)", 9.5, "700", BLUE, "middle"))
-    s.append(_text(193, 322, "merge_diff (--direct SEEK_DATA)  |  pagemap_trim  |  memtouch_vsock", 9, "400", NAVY, "middle"))
+    s.append(_text(193, 322, "merge_diff (SEEK_DATA + .h128) | pagemap_trim | memtouch_vsock", 9, "400", NAVY, "middle"))
 
     # Center Shared-Memory Control Plane
     s.append(_rect(380, 158, 120, 82, "#ECFDF5", TEAL, 1.4, 8))
@@ -177,15 +177,15 @@ def build_fig1_architecture() -> None:
 
     s.append(_rect(532, 236, 310, 46, "#FFFFFF", "#CBD5E1", 1.0, 5))
     s.append(_text(687, 252, "VLLMPhaseAwareCachePolicy (auto_belady Plugin)", 10, "700", TEXT, "middle"))
-    s.append(_text(687, 268, "Belady-MIN ETA eviction: CLOSED -> IDLE -> high/low-q auto-flip", 9, "400", MUTED, "middle"))
+    s.append(_text(687, 268, "Quantized ETA eviction: CLOSED -> IDLE -> 4-bucket THINK/ACT", 9, "400", MUTED, "middle"))
 
     s.append(_rect(532, 290, 310, 44, "#F0FDFA", TEAL, 1.0, 5))
-    s.append(_text(687, 306, "CPU KV Staging Buffer (Cliff-Guarded) + NVMeKVGC", 9.5, "700", TEAL, "middle"))
-    s.append(_text(687, 322, "coloc-sandbox gen-vllm-config (>= 1.25x max prompt KV) + LRU GC", 9, "400", NAVY, "middle"))
+    s.append(_text(687, 306, "Static CPU KV Staging Buffer (Cliff-Guarded) + NVMeKVGC", 9.5, "700", TEAL, "middle"))
+    s.append(_text(687, 322, "coloc-sandbox gen-vllm-config (>= 1.25x prompt KV) + mtime GC", 9, "400", NAVY, "middle"))
 
     # Bottom layer: Shared NVMe SSD
     s.append(_rect(24, 372, 832, 54, "#1E293B", "#0F172A", 1.4, 8))
-    s.append(_text(440, 392, "Shared Local NVMe SSD  (XFS reflink=1, -o noatime — NEVER -o discard)", 11, "700", "#FFFFFF", "middle"))
+    s.append(_text(440, 392, "Shared Local NVMe SSD  (XFS reflink=1, -o relatime/noatime — avoid -o discard)", 11, "700", "#FFFFFF", "middle"))
     s.append(_text(215, 412, "mem.golden (shared RO) + sparse mem.delta + dirty.bm / hot.bm", 9.5, "400", "#CBD5E1", "middle"))
     s.append(_text(665, 412, "TieringOffloadingSpec fs KV blocks (16R/16W threads) + NVMe GC", 9.5, "400", "#CBD5E1", "middle"))
     s.append(_line(440, 399, 440, 420, "#475569", 1.0, "3,3"))
@@ -313,7 +313,7 @@ def build_fig2_kvm_density() -> None:
         s.append(_line(qx + 18, ly - 3, qx + 36, ly - 3, col, 2.3, dash))
         s.append(_text(qx + 42, ly, lbl, 9, "600", TEXT))
 
-    s.append(_text(qx + qw / 2, H - 14, "Exiting idle microVMs reclaims 100% of page tables & KVM slab (11.2x lower kernel RAM)", 9.5, "600", NAVY, "middle"))
+    s.append(_text(qx + qw / 2, H - 14, "Idle VM exit holds kernel RAM flat at 0.25 GiB end / 0.31 GiB peak (vs. 2.81 GiB)", 9, "600", NAVY, "middle"))
     s.append("</svg>")
     (OUT_DIR / "fig2_kvm_density.svg").write_text("\n".join(s), encoding="utf-8")
 
@@ -330,7 +330,7 @@ def build_fig3_vllm_autobelady_cliff() -> None:
     # --- Panel (a): Normalized Makespan, TTFT p50, NVMe Read (vs LRU = 100%) ---
     px, py, pw, ph = 52, 56, 425, 224
     s.append(_rect(px, py, pw, ph, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(px + pw / 2, py - 10, "(a) 14B-AWQ T4 (8 GiB CPU KV, 96 Turns) — Lower is Better", 11, "700", TEXT, "middle"))
+    s.append(_text(px + pw / 2, py - 10, "(a) 14B-AWQ T4 (8 GiB CPU KV, 96 Turns) — LRU=FCFS, Others=+Pri", 10, "700", TEXT, "middle"))
 
     lru = t4["lru_fcfs"]
     lru_mk = float(lru["makespan_s"])
@@ -340,9 +340,9 @@ def build_fig3_vllm_autobelady_cliff() -> None:
     pols = [
         ("lru_fcfs", "Stock\nLRU+FCFS"),
         ("arc_pri", "vLLM\nARC+Pri"),
-        ("high_q_pri", "Static\nHigh-Q"),
-        ("low_q_pri", "Static\nLow-Q"),
-        ("auto_belady_aged_pri", "Coloco\nauto_belady"),
+        ("high_q_pri", "Static\nHigh-Q+Pri"),
+        ("low_q_pri", "Static\nLow-Q+Pri"),
+        ("auto_belady_aged_pri", "Coloco\nauto_belady+Pri"),
     ]
     ymax = 115.0
     for pct in (0, 25, 50, 75, 100):
@@ -369,7 +369,7 @@ def build_fig3_vllm_autobelady_cliff() -> None:
             bh = min(v, ymax) / ymax * ph
             by = py + ph - bh
             s.append(_rect(bx, by, bw, bh, cols[j], "none", 0, 2))
-            if pkey == "auto_belady_aged_pri" or pkey == "lru_fcfs":
+            if pkey == "auto_belady_aged_pri":
                 lbl_v = f"{v:.0f}%"
                 s.append(_text(bx + bw / 2, by - 4, lbl_v, 8, "700", cols[j], "middle"))
         lines = plbl.split("\n")
@@ -378,10 +378,10 @@ def build_fig3_vllm_autobelady_cliff() -> None:
         s.append(_text(cx, py + ph + 26, lines[1], 8.5, "600" if pkey == "auto_belady_aged_pri" else "400", TEAL if pkey == "auto_belady_aged_pri" else MUTED, "middle"))
 
     # Legend for Panel (a)
-    for j, (col, name) in enumerate(((NAVY, "Makespan (413s vs 512s)"), (TEAL, "TTFT p50 (6.95s vs 28.5s)"), (AMBER, "NVMe Read (145 vs 201 GiB)"))):
+    for j, (col, name) in enumerate(((NAVY, "Makespan (413 vs 439s)"), (TEAL, "TTFT p50 (6.95 vs 8.39s)"), (AMBER, "NVMe Rd (145 vs 159G)"))):
         lx = px + 6 + j * 142
         s.append(_rect(lx, H - 22, 10, 10, col, "none", 0, 2))
-        s.append(_text(lx + 14, H - 13, name, 8.5, "600", TEXT))
+        s.append(_text(lx + 14, H - 13, name, 8.3, "600", TEXT))
 
     # --- Panel (b): Stage 0b Staging-Buffer Cliff ---
     qx, qy, qw, qh = 540, 56, 316, 224
@@ -492,9 +492,9 @@ def build_fig4_stress_scaling() -> None:
     # Unscheduled OOM crash vertical marker at N=24
     x24 = x_by_n[24]
     s.append(_line(x24, py + 4, x24, py + ph, CRIMSON, 1.8, "4,3"))
-    s.append(_rect(x24 + 4, py + 12, 134, 30, "#FEF2F2", CRIMSON, 1.0, 4))
+    s.append(_rect(x24 + 4, py + 12, 148, 30, "#FEF2F2", CRIMSON, 1.0, 4))
     s.append(_text(x24 + 10, py + 25, "unscheduled OOM WALL", 8.5, "700", CRIMSON))
-    s.append(_text(x24 + 10, py + 37, "N=24 (3 kills; 8x lower)", 8, "600", TEXT))
+    s.append(_text(x24 + 10, py + 37, "N=24 OOM (safe max 16, 8x<128)", 7.8, "600", TEXT))
 
     # Annotation for soft-admission limit at N=192
     x192 = x_by_n[192]
@@ -553,7 +553,7 @@ def build_fig4_stress_scaling() -> None:
     s.append(_rect(qx + 18, qy + 30, 10, 10, TEAL, "none", 0, 2))
     s.append(_text(qx + 33, qy + 38, "Coloco v0.0.1 (uncapped)", 8.5, "600", TEXT))
 
-    s.append(_text(qx + qw / 2, H - 15, "Coloco @ N=128: 0 OOM, 99.0% GPU, 68.3% KV hits, 12.7 MiB kernel peak", 8.5, "500", MUTED, "middle"))
+    s.append(_text(qx + qw / 2, H - 15, "N=128: 0 OOM, -56.6% writes, but TTFT p95 11.9 -> 117.1 s (GPU queue)", 8.2, "500", MUTED, "middle"))
     s.append("</svg>")
     (OUT_DIR / "fig4_stress_scaling.svg").write_text("\n".join(s), encoding="utf-8")
 
@@ -569,12 +569,12 @@ def build_fig5_messy_pure_scheduler() -> None:
 
     W, H = 880, 365
     s = _svg_open(W, H, "Randomized Messy Real-World Pure-Scheduler Head-to-Head (N=48 and N=96)")
-    s.append(_text(W / 2, 22, "Randomized Heterogeneous Coding Fleet (seed=42, per-agent salt) — Pure Scheduler Impact (Identical Delta Runtime)", 12, "700", NAVY, "middle"))
+    s.append(_text(W / 2, 22, "Randomized Heterogeneous Coding Fleet (seed=42, per-agent salt) — Combined Scheduler Bundle vs. LRU+FCFS", 12, "700", NAVY, "middle"))
 
-    # --- Panel (a): N=48 Pure-Scheduler Impact across 6 Metrics (normalized to LRU+FCFS = 100%) ---
+    # --- Panel (a): N=48 Scheduler Bundle Impact across 6 Metrics (normalized to LRU+FCFS = 100%) ---
     px, py, pw, ph = 52, 56, 424, 226
     s.append(_rect(px, py, pw, ph, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(px + pw / 2, py - 10, "(a) N = 48: Coloco (v0.0.1) Relative to Identical-Runtime LRU+FCFS", 10.5, "700", TEXT, "middle"))
+    s.append(_text(px + pw / 2, py - 10, "(a) N = 48: Coloco (VFT + auto_belady + I/O Gate) vs. LRU+FCFS", 10, "700", TEXT, "middle"))
 
     metrics = [
         ("Makespan\n(Lower ↓)", float(v48["makespan_s"]) / float(c48["makespan_s"]) * 100, f"-13.2%\n493s", TEAL),
@@ -656,7 +656,7 @@ def build_fig5_messy_pure_scheduler() -> None:
     s.append(_rect(qx + 18, qy + 34, 10, 10, TEAL, "none", 0, 2))
     s.append(_text(qx + 33, qy + 42, "Coloco v0.0.1 (VFT)", 8.5, "600", TEXT))
 
-    s.append(_text(qx + qw / 2, H - 14, "vLLM /metrics verified: 1.38M vs 1.12M reused @ N=48; 1.09M vs 0.98M @ N=96", 8.5, "600", NAVY, "middle"))
+    s.append(_text(qx + qw / 2, H - 14, "vLLM /metrics: 1.38M vs 1.12M reused @ N=48; Cplx Cold T0 67.1 vs 33.1s", 8.2, "600", NAVY, "middle"))
     s.append("</svg>")
     (OUT_DIR / "fig5_messy_pure_scheduler.svg").write_text("\n".join(s), encoding="utf-8")
 
