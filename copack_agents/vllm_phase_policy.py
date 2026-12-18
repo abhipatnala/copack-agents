@@ -516,18 +516,34 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
         """Real out-of-tree vLLM 0.35.0 LRUCachePolicy subclass for TieringOffloadingSpec.
 
         Configured via environment variables (no vLLM fork/patch required):
-          - COLOC_PHASE_SHM_PATH:   path to lock-free mmap PhaseMapSHM (preferred)
-          - COLOC_PHASE_MAP_PATH:   fallback path to atomic 0600 JSON agent phase map
-          - COLOC_POLICY_MODE:      high_queue | low_queue | eta_s | auto_belady
-          - COLOC_POLICY_STATS_OUT: optional JSON stats file updated on eviction
+          - COPACK_PHASE_SHM_PATH (or COLOC_PHASE_SHM_PATH):     lock-free mmap PhaseMapSHM (preferred)
+          - COPACK_PHASE_MAP_PATH (or COLOC_PHASE_MAP_PATH):     fallback atomic 0600 JSON phase map
+          - COPACK_POLICY_MODE (or COLOC_POLICY_MODE):           high_queue | low_queue | eta_s | auto_belady
+          - COPACK_POLICY_STATS_OUT (or COLOC_POLICY_STATS_OUT): optional JSON stats file
         """
 
         def __init__(self, cache_capacity: int) -> None:
             super().__init__(cache_capacity)
-            pmap = os.environ.get("COLOC_PHASE_MAP_PATH", "/dev/shm/coloc_agent_phases.json")
-            pshm = os.environ.get("COLOC_PHASE_SHM_PATH", "") or None
-            mode = os.environ.get("COLOC_POLICY_MODE", "auto_belady")
-            self._stats_out = os.environ.get("COLOC_POLICY_STATS_OUT", "")
+            pmap = (
+                os.environ.get("COPACK_PHASE_MAP_PATH")
+                or os.environ.get("COLOC_PHASE_MAP_PATH")
+                or "/dev/shm/coloc_agent_phases.json"
+            )
+            pshm = (
+                os.environ.get("COPACK_PHASE_SHM_PATH")
+                or os.environ.get("COLOC_PHASE_SHM_PATH")
+                or ""
+            ) or None
+            mode = (
+                os.environ.get("COPACK_POLICY_MODE")
+                or os.environ.get("COLOC_POLICY_MODE")
+                or "auto_belady"
+            )
+            self._stats_out = (
+                os.environ.get("COPACK_POLICY_STATS_OUT")
+                or os.environ.get("COLOC_POLICY_STATS_OUT")
+                or ""
+            )
             self._core = PhaseAwareCachePolicy(
                 phase_map_path=pmap,
                 phase_shm_path=pshm,

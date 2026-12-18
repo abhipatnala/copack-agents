@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 445" width="880" height="445" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
-  <title>Coloco v0.0.1 System Architecture</title>
+  <title>CoPack-Agents v0.0.1 System Architecture</title>
   <defs>
     <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
       <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
@@ -12,7 +12,7 @@
     </marker>
   </defs>
   <rect x="0" y="0" width="880" height="445" fill="#FFFFFF"/>
-  <text x="440.0" y="24.0" font-size="14" font-weight="700" fill="#1B365D" text-anchor="middle">Coloco (v0.0.1) — Linux Single-Host Co-Located Agent &amp; vLLM Prototype</text>
+  <text x="440.0" y="24.0" font-size="13.5" font-weight="700" fill="#1B365D" text-anchor="middle">CoPack-Agents (v0.0.1) — Shared-Memory AI Agent &amp; vLLM Co-Packing Architecture</text>
   <text x="440.0" y="41.0" font-size="10.5" font-weight="400" fill="#475569" text-anchor="middle">Zero-Swap Sandbox Pool  |  Lock-Free Phase Signaling  |  Virtual Finish Time Priority  |  Shared NVMe Gate</text>
   <rect x="24.0" y="56.0" width="832.0" height="62.0" rx="8.0" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1.2"/>
   <text x="40.0" y="74.0" font-size="10.2" font-weight="700" fill="#1B365D" text-anchor="start">Heterogeneous Stateful AI Agent Fleet (N concurrent sessions: short 2-3t, medium 4-6t, long 8-12t / 22k ctx, sleeper 15-26s IDLE)</text>
@@ -54,7 +54,7 @@
   <text x="687.0" y="268.0" font-size="9" font-weight="400" fill="#475569" text-anchor="middle">Quantized ETA eviction: CLOSED -&gt; IDLE -&gt; 4-bucket THINK/ACT</text>
   <rect x="532.0" y="290.0" width="310.0" height="44.0" rx="5.0" fill="#F0FDFA" stroke="#0D9488" stroke-width="1.0"/>
   <text x="687.0" y="306.0" font-size="9.5" font-weight="700" fill="#0D9488" text-anchor="middle">Static CPU KV Staging Buffer (Cliff-Guarded) + NVMeKVGC</text>
-  <text x="687.0" y="322.0" font-size="9" font-weight="400" fill="#1B365D" text-anchor="middle">coloc-sandbox gen-vllm-config (&gt;= 1.25x prompt KV) + mtime GC</text>
+  <text x="687.0" y="322.0" font-size="9" font-weight="400" fill="#1B365D" text-anchor="middle">copack-agents gen-vllm-config (&gt;= 1.25x prompt KV) + mtime GC</text>
   <rect x="24.0" y="372.0" width="832.0" height="54.0" rx="8.0" fill="#1E293B" stroke="#0F172A" stroke-width="1.4"/>
   <text x="440.0" y="392.0" font-size="11" font-weight="700" fill="#FFFFFF" text-anchor="middle">Shared Local NVMe SSD  (XFS reflink=1, -o relatime/noatime — avoid -o discard)</text>
   <text x="215.0" y="412.0" font-size="9.5" font-weight="400" fill="#CBD5E1" text-anchor="middle">mem.golden (shared RO) + sparse mem.delta + dirty.bm / hot.bm</text>

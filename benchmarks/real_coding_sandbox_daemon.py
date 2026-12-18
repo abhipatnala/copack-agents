@@ -30,7 +30,7 @@ from pathlib import Path
 from typing import Any
 
 try:
-    from coloc_sandbox.io_gate import NVMeIOGate
+    from copack_agents.io_gate import NVMeIOGate
 except Exception:
     NVMeIOGate = None  # type: ignore[misc,assignment]
 

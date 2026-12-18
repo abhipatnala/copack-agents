@@ -121,10 +121,10 @@ def _line(
 def build_fig1_architecture() -> None:
     """Fig 1: Unified-Memory Single-Box Architecture Diagram."""
     W, H = 880, 445
-    s = _svg_open(W, H, "Coloco v0.0.1 System Architecture")
+    s = _svg_open(W, H, "CoPack-Agents v0.0.1 System Architecture")
 
     # Title banner
-    s.append(_text(W / 2, 24, "Coloco (v0.0.1) — Linux Single-Host Co-Located Agent & vLLM Prototype", 14, "700", NAVY, "middle"))
+    s.append(_text(W / 2, 24, "CoPack-Agents (v0.0.1) — Shared-Memory AI Agent & vLLM Co-Packing Architecture", 13.5, "700", NAVY, "middle"))
     s.append(_text(W / 2, 41, "Zero-Swap Sandbox Pool  |  Lock-Free Phase Signaling  |  Virtual Finish Time Priority  |  Shared NVMe Gate", 10.5, "400", MUTED, "middle"))
 
     # Top layer: Agent fleet + VFT Priority Proxy
@@ -181,7 +181,7 @@ def build_fig1_architecture() -> None:
 
     s.append(_rect(532, 290, 310, 44, "#F0FDFA", TEAL, 1.0, 5))
     s.append(_text(687, 306, "Static CPU KV Staging Buffer (Cliff-Guarded) + NVMeKVGC", 9.5, "700", TEAL, "middle"))
-    s.append(_text(687, 322, "coloc-sandbox gen-vllm-config (>= 1.25x prompt KV) + mtime GC", 9, "400", NAVY, "middle"))
+    s.append(_text(687, 322, "copack-agents gen-vllm-config (>= 1.25x prompt KV) + mtime GC", 9, "400", NAVY, "middle"))
 
     # Bottom layer: Shared NVMe SSD
     s.append(_rect(24, 372, 832, 54, "#1E293B", "#0F172A", 1.4, 8))
@@ -228,8 +228,8 @@ def build_fig2_kvm_density() -> None:
         ("No-Swap\nGolden", c_sum["S0_noswap_golden"]["n_ok"], "#EA580C", "128 (OOM)"),
         ("8G Swap\nGolden", c_sum["S1_swap_8g_golden"]["n_ok"], AMBER, "320 (OOM)"),
         ("32G Swap\nGolden", c_sum["S2_swap_32g_golden"]["n_ok"], "#B45309", "904 (OOM)"),
-        ("Coloco\nBase uffd", c_sum["V2_uffd_noswap"]["n_ok"], BLUE, "1,024"),
-        ("Coloco\nClustered", c_smart["n_ok"], TEAL, "1,024"),
+        ("CoPack\nBase uffd", c_sum["V2_uffd_noswap"]["n_ok"], BLUE, "1,024"),
+        ("CoPack\nClustered", c_smart["n_ok"], TEAL, "1,024"),
     ]
     ymax = 1180.0
     for tick in (0, 256, 512, 768, 1024):
@@ -255,7 +255,7 @@ def build_fig2_kvm_density() -> None:
 
     s.append(_text(14, py + ph / 2, "VMs Intact", 10, "600", MUTED, "middle", -90))
     # SSD note
-    s.append(_text(px + pw / 2, H - 14, f"Coloco clustered SSD delta: {c_smart['disk_delta_gb']:.2f} GiB (0 OOM, 100/100 checksum verified)", 9.5, "500", MUTED, "middle"))
+    s.append(_text(px + pw / 2, H - 14, f"CoPack clustered SSD delta: {c_smart['disk_delta_gb']:.2f} GiB (0 OOM, 100/100 checksum verified)", 9.5, "500", MUTED, "middle"))
 
     # --- Panel (b): Kernel Metadata RAM Growth vs N ---
     qx, qy, qw, qh = 492, 54, 362, 232
@@ -307,7 +307,7 @@ def build_fig2_kvm_density() -> None:
     for i, (col, dash, lbl) in enumerate((
         (CRIMSON, "", "Linux 32 GiB Swap (OOM @ 905)"),
         (AMBER, "4,3", "Linux 8 GiB Swap (OOM @ 321)"),
-        (TEAL, "", "Coloco Zero-Swap (1,024 ok)"),
+        (TEAL, "", "CoPack Zero-Swap (1,024 ok)"),
     )):
         ly = qy + 22 + i * 16
         s.append(_line(qx + 18, ly - 3, qx + 36, ly - 3, col, 2.3, dash))
@@ -342,7 +342,7 @@ def build_fig3_vllm_autobelady_cliff() -> None:
         ("arc_pri", "vLLM\nARC+Pri"),
         ("high_q_pri", "Static\nHigh-Q+Pri"),
         ("low_q_pri", "Static\nLow-Q+Pri"),
-        ("auto_belady_aged_pri", "Coloco\nauto_belady+Pri"),
+        ("auto_belady_aged_pri", "CoPack\nauto_belady+Pri"),
     ]
     ymax = 115.0
     for pct in (0, 25, 50, 75, 100):
@@ -431,19 +431,19 @@ def build_fig3_vllm_autobelady_cliff() -> None:
     s.append(_line(qx + 18, qy + 37, qx + 36, qy + 37, CRIMSON, 2.5))
     s.append(_text(qx + 42, qy + 40, "2.0 GiB CPU KV (undersized cliff)", 9, "600", TEXT))
 
-    s.append(_text(qx + qw / 2, H - 13, "CLI `coloc-sandbox gen-vllm-config` enforces >= 1.25x prompt KV", 9, "600", NAVY, "middle"))
+    s.append(_text(qx + qw / 2, H - 13, "CLI `copack-agents gen-vllm-config` enforces >= 1.25x prompt KV", 9, "600", NAVY, "middle"))
     s.append("</svg>")
     (OUT_DIR / "fig3_vllm_autobelady_cliff.svg").write_text("\n".join(s), encoding="utf-8")
 
 
 def build_fig4_stress_scaling() -> None:
-    """Fig 4: 2-Turn OOM Scaling Curve & 4-Turn Uncapped Coloco vs Full-Dump."""
+    """Fig 4: 2-Turn OOM Scaling Curve & 4-Turn Uncapped CoPack-Agents vs Full-Dump."""
     r2 = _read_csv("real_agent_stress.csv")
     v22_4 = {int(r["n_agents"]): r for r in _read_csv("real_agent_stress_4turn_v22.csv")}
     v24_4 = {int(r["n_agents"]): r for r in _read_csv("real_agent_stress_v24_true_concurrent.csv")}
 
     W, H = 880, 355
-    s = _svg_open(W, H, "Co-Located Real Coding-Agent Scaling: 2-Turn OOM Wall and 4-Turn Uncapped Coloco")
+    s = _svg_open(W, H, "Co-Located Real Coding-Agent Scaling: 2-Turn OOM Wall and 4-Turn Uncapped CoPack-Agents")
     s.append(_text(W / 2, 22, "Co-Located Real OSS Coding Agents (click/flask/httpx/requests + pytest + live vLLM in 3.0 GiB SB RAM)", 13, "700", NAVY, "middle"))
 
     # --- Panel (a): 2-turn scaling ---
@@ -506,10 +506,10 @@ def build_fig4_stress_scaling() -> None:
     s.append(_line(px + 252, H - 19, px + 270, H - 19, TEAL, 2.4))
     s.append(_text(px + 275, H - 15, "GPU Util % (98.5%–99%)", 8, "600", TEXT))
 
-    # --- Panel (b): 4-Turn Uncapped Concurrent: Coloco (v0.0.1) vs Full-Dump Baseline ---
+    # --- Panel (b): 4-Turn Uncapped Concurrent: CoPack-Agents (v0.0.1) vs Full-Dump Baseline ---
     qx, qy, qw, qh = 566, 56, 294, 222
     s.append(_rect(qx, qy, qw, qh, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(qx + qw / 2, qy - 10, "(b) 4-Turn Uncapped Concurrent: Coloco vs. Full-Dump", 10.5, "700", TEXT, "middle"))
+    s.append(_text(qx + qw / 2, qy - 10, "(b) 4-Turn Uncapped Concurrent: CoPack vs. Full-Dump", 10.5, "700", TEXT, "middle"))
 
     tmax = 82.0
     for tk in (0, 20, 40, 60, 80):
@@ -551,7 +551,7 @@ def build_fig4_stress_scaling() -> None:
     s.append(_rect(qx + 18, qy + 15, 10, 10, LIGHT_SLATE, "none", 0, 2))
     s.append(_text(qx + 33, qy + 23, "Full-dump + soft admit", 8.5, "600", TEXT))
     s.append(_rect(qx + 18, qy + 30, 10, 10, TEAL, "none", 0, 2))
-    s.append(_text(qx + 33, qy + 38, "Coloco v0.0.1 (uncapped)", 8.5, "600", TEXT))
+    s.append(_text(qx + 33, qy + 38, "CoPack v0.0.1 (uncapped)", 8.5, "600", TEXT))
 
     s.append(_text(qx + qw / 2, H - 15, "N=128: 0 OOM, -56.6% writes, but TTFT p95 11.9 -> 117.1 s (GPU queue)", 8.2, "500", MUTED, "middle"))
     s.append("</svg>")
@@ -574,7 +574,7 @@ def build_fig5_messy_pure_scheduler() -> None:
     # --- Panel (a): N=48 Scheduler Bundle Impact across 6 Metrics (normalized to LRU+FCFS = 100%) ---
     px, py, pw, ph = 52, 56, 424, 226
     s.append(_rect(px, py, pw, ph, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(px + pw / 2, py - 10, "(a) N = 48: Coloco (VFT + auto_belady + I/O Gate) vs. LRU+FCFS", 10, "700", TEXT, "middle"))
+    s.append(_text(px + pw / 2, py - 10, "(a) N = 48: CoPack (VFT + auto_belady + I/O Gate) vs. LRU+FCFS", 10, "700", TEXT, "middle"))
 
     metrics = [
         ("Makespan\n(Lower ↓)", float(v48["makespan_s"]) / float(c48["makespan_s"]) * 100, f"-13.2%\n493s", TEAL),
@@ -654,7 +654,7 @@ def build_fig5_messy_pure_scheduler() -> None:
     s.append(_rect(qx + 18, qy + 19, 10, 10, LIGHT_SLATE, "none", 0, 2))
     s.append(_text(qx + 33, qy + 27, "LRU + FCFS (control)", 8.5, "600", TEXT))
     s.append(_rect(qx + 18, qy + 34, 10, 10, TEAL, "none", 0, 2))
-    s.append(_text(qx + 33, qy + 42, "Coloco v0.0.1 (VFT)", 8.5, "600", TEXT))
+    s.append(_text(qx + 33, qy + 42, "CoPack v0.0.1 (VFT)", 8.5, "600", TEXT))
 
     s.append(_text(qx + qw / 2, H - 14, "vLLM /metrics: 1.38M vs 1.12M reused @ N=48; Cplx Cold T0 67.1 vs 33.1s", 8.2, "600", NAVY, "middle"))
     s.append("</svg>")

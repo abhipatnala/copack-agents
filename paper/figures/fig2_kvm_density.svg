@@ -44,14 +44,14 @@
   <text x="270.6" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Golden</text>
   <rect x="312.8" y="84.7" width="40.0" height="201.3" rx="3.0" fill="#2563EB" stroke="none" stroke-width="0"/>
   <text x="332.8" y="79.7" font-size="9" font-weight="700" fill="#2563EB" text-anchor="middle">1,024</text>
-  <text x="332.8" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">Coloco</text>
+  <text x="332.8" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">CoPack</text>
   <text x="332.8" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Base uffd</text>
   <rect x="375.0" y="84.7" width="40.0" height="201.3" rx="3.0" fill="#0D9488" stroke="none" stroke-width="0"/>
   <text x="395.0" y="79.7" font-size="9" font-weight="700" fill="#0D9488" text-anchor="middle">1,024</text>
-  <text x="395.0" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">Coloco</text>
+  <text x="395.0" y="300.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="middle">CoPack</text>
   <text x="395.0" y="312.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">Clustered</text>
   <text x="14.0" y="170.0" font-size="10" font-weight="600" fill="#475569" text-anchor="middle" transform="rotate(-90 14.0 170.0)">VMs Intact</text>
-  <text x="239.5" y="346.0" font-size="9.5" font-weight="500" fill="#475569" text-anchor="middle">Coloco clustered SSD delta: 37.53 GiB (0 OOM, 100/100 checksum verified)</text>
+  <text x="239.5" y="346.0" font-size="9.5" font-weight="500" fill="#475569" text-anchor="middle">CoPack clustered SSD delta: 37.53 GiB (0 OOM, 100/100 checksum verified)</text>
   <rect x="492.0" y="54.0" width="362.0" height="232.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
   <text x="673.0" y="44.0" font-size="11" font-weight="700" fill="#0F172A" text-anchor="middle">(b) Non-Swappable Kernel RAM vs. Packed VMs</text>
   <line x1="492.0" y1="286.0" x2="854.0" y2="286.0" stroke="#E2E8F0" stroke-width="1.0"/>
@@ -95,6 +95,6 @@
   <line x1="510.0" y1="89.0" x2="528.0" y2="89.0" stroke="#D97706" stroke-width="2.3" stroke-dasharray="4,3"/>
   <text x="534.0" y="92.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">Linux 8 GiB Swap (OOM @ 321)</text>
   <line x1="510.0" y1="105.0" x2="528.0" y2="105.0" stroke="#0D9488" stroke-width="2.3"/>
-  <text x="534.0" y="108.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">Coloco Zero-Swap (1,024 ok)</text>
+  <text x="534.0" y="108.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">CoPack Zero-Swap (1,024 ok)</text>
   <text x="673.0" y="346.0" font-size="9" font-weight="600" fill="#1B365D" text-anchor="middle">Idle VM exit holds kernel RAM flat at 0.25 GiB end / 0.31 GiB peak (vs. 2.81 GiB)</text>
 </svg>

@@ -2,7 +2,7 @@
 
 ## Threat Model & Built-in Isolation Controls
 
-`coloc-agent-sandbox` is designed for multi-agent execution on a shared single-box host:
+`copack-agents` is designed for multi-agent execution on a shared single-host machine:
 
 - **Cross-agent KV-cache timing side-channel defense:** `CacheSaltRegistry` derives 128-bit per-agent `HMAC-SHA256(master_secret, verified_agent_id)` tokens and overwrites any caller-supplied `cache_salt` before forwarding requests to `vLLM`. Default scope is strictly per-agent (`scope="agent"`).
 - **MicroVM isolation & entropy hygiene:** Firecracker microVMs run with KVM hardware virtualization and receive fresh guest RNG seeding (`PUT /entropy`) on snapshot restore so forked agents never share identical CSPRNG streams.

@@ -1,4 +1,4 @@
-"""Comprehensive unit tests for coloc-agent-sandbox (Coloco v0.0.1)."""
+"""Comprehensive unit tests for copack-agents (v0.0.1)."""
 
 from __future__ import annotations
 
@@ -13,18 +13,18 @@ from pathlib import Path
 
 from benchmarks.kv_sim_server import CalibratedNVMeKVServer
 from benchmarks.workloads import PROFILES, generate_trace
-from coloc_sandbox.cli import main as cli_main
-from coloc_sandbox.config import (
+from copack_agents.cli import main as cli_main
+from copack_agents.config import (
     CoordinatorConfig,
     PathsConfig,
     VLLMConfig,
     load_config,
     save_config,
 )
-from coloc_sandbox.fc_coordinator import AgentPhase, FCCoordinator, VMState
-from coloc_sandbox.io_gate import COLOC_IO_GATE_MAGIC, COLOC_IO_GATE_SIZE, NVMeIOGate
-from coloc_sandbox.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
-from coloc_sandbox.vllm_phase_policy import (
+from copack_agents.fc_coordinator import AgentPhase, FCCoordinator, VMState
+from copack_agents.io_gate import COLOC_IO_GATE_MAGIC, COLOC_IO_GATE_SIZE, NVMeIOGate
+from copack_agents.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
+from copack_agents.vllm_phase_policy import (
     ARCCachePolicy,
     PHASE_ACTING,
     PHASE_IDLE,
@@ -371,7 +371,7 @@ class TestMockCoordinatorDensityAndLifecycle(unittest.TestCase):
 
 class TestV23Upgrades(unittest.TestCase):
     def test_phase_map_shm_lockfree_and_policy_reload(self) -> None:
-        from coloc_sandbox.phase_shm import PhaseMapSHM
+        from copack_agents.phase_shm import PhaseMapSHM
 
         with tempfile.TemporaryDirectory() as td:
             shm_p = Path(td) / "phase_table.shm"
@@ -407,7 +407,7 @@ class TestV23Upgrades(unittest.TestCase):
                 gate.close()
 
     def test_split_phase_memory_budget_observed_rss_and_psi(self) -> None:
-        from coloc_sandbox.active_set import SplitPhaseMemoryBudget
+        from copack_agents.active_set import SplitPhaseMemoryBudget
 
         b = SplitPhaseMemoryBudget(
             memory_max_bytes=3072 * 1024 * 1024,
@@ -425,8 +425,8 @@ class TestV23Upgrades(unittest.TestCase):
         self.assertLess(b.observe_psi(5.0), 0.84)
 
     def test_phase_closed_authoritative_destroy_evicts_before_idle(self) -> None:
-        from coloc_sandbox.phase_shm import PhaseMapSHM
-        from coloc_sandbox.vllm_phase_policy import PHASE_CLOSED
+        from copack_agents.phase_shm import PhaseMapSHM
+        from copack_agents.vllm_phase_policy import PHASE_CLOSED
 
         with tempfile.TemporaryDirectory() as td:
             shm_p = Path(td) / "phase_closed.shm"
@@ -447,8 +447,8 @@ class TestV23Upgrades(unittest.TestCase):
                 writer.close()
 
     def test_nvme_kv_gc_and_unified_memory_rebalancer(self) -> None:
-        from coloc_sandbox.nvme_kv_gc import NVMeKVGarbageCollector
-        from coloc_sandbox.rebalancer import UnifiedMemoryRebalancer
+        from copack_agents.nvme_kv_gc import NVMeKVGarbageCollector
+        from copack_agents.rebalancer import UnifiedMemoryRebalancer
 
         with tempfile.TemporaryDirectory() as td:
             kv_dir = Path(td) / "kvcache"
@@ -489,7 +489,7 @@ class TestV23Upgrades(unittest.TestCase):
             self.assertEqual(kv2, 4 * 1024**3)
 
     def test_hard_admission_never_bypasses_cap(self) -> None:
-        from coloc_sandbox.active_set import AdmissionTimeoutError
+        from copack_agents.active_set import AdmissionTimeoutError
 
         with tempfile.TemporaryDirectory() as td:
             cfg = CoordinatorConfig(
@@ -563,19 +563,19 @@ class TestV23Upgrades(unittest.TestCase):
 
 class TestPathARegressions(unittest.TestCase):
     def test_package_version_is_0_0_1(self) -> None:
-        import coloc_sandbox
+        import copack_agents
 
-        self.assertEqual(coloc_sandbox.__version__, "0.0.1")
+        self.assertEqual(copack_agents.__version__, "0.0.1")
 
     def test_vllm_policy_stub_raises_without_vllm(self) -> None:
-        from coloc_sandbox.vllm_phase_policy import _HAS_VLLM_035_LRU, VLLMPhaseAwareCachePolicy
+        from copack_agents.vllm_phase_policy import _HAS_VLLM_035_LRU, VLLMPhaseAwareCachePolicy
 
         if not _HAS_VLLM_035_LRU:
             with self.assertRaises(ImportError):
                 VLLMPhaseAwareCachePolicy(1024)
 
     def test_phase_shared_prunes_closed_owners(self) -> None:
-        from coloc_sandbox.vllm_phase_policy import PHASE_CLOSED
+        from copack_agents.vllm_phase_policy import PHASE_CLOSED
 
         pol = PhaseAwareCachePolicy(mode="high_queue")
         pol.put("k_shared", "a1")
@@ -601,8 +601,8 @@ class TestPathARegressions(unittest.TestCase):
         self.assertEqual(pol.stats["evicted_closed"], 1)
 
     def test_phase_shm_long_ids_and_slot_recycling(self) -> None:
-        from coloc_sandbox.phase_shm import PhaseMapSHM
-        from coloc_sandbox.vllm_phase_policy import PHASE_CLOSED
+        from copack_agents.phase_shm import PhaseMapSHM
+        from copack_agents.vllm_phase_policy import PHASE_CLOSED
 
         prefix = "tenant-prod-us-east1-agent-session-"  # 35 bytes (>32 byte fixed slot)
         id_a = prefix + "0001"
@@ -642,7 +642,7 @@ class TestPathARegressions(unittest.TestCase):
                 writer.close()
 
     def test_rebalancer_prometheus_ratio_and_pre_shrink_hook(self) -> None:
-        from coloc_sandbox.rebalancer import UnifiedMemoryRebalancer, VLLMMetricsSnapshot
+        from copack_agents.rebalancer import UnifiedMemoryRebalancer, VLLMMetricsSnapshot
 
         blocked = UnifiedMemoryRebalancer(
             total_budget_bytes=8 * 1024**3,
@@ -682,7 +682,7 @@ class TestPathARegressions(unittest.TestCase):
         self.assertEqual(allowed.shifts_to_kv, 1)
 
     def test_fc_coordinator_destroy_agent_emits_phase_closed(self) -> None:
-        from coloc_sandbox.phase_shm import PhaseMapSHM
+        from copack_agents.phase_shm import PhaseMapSHM
 
         with tempfile.TemporaryDirectory() as td:
             shm_p = Path(td) / "fc_phase.shm"

@@ -205,7 +205,7 @@ class VLLMConfig:
 
         Note: vLLM's TieringOffloadingSpec constructs VLLMPhaseAwareCachePolicy(cache_capacity)
         without forwarding custom extra-config keys; configure phase map & mode via env vars
-        (COLOC_PHASE_SHM_PATH / COLOC_PHASE_MAP_PATH and COLOC_POLICY_MODE).
+        (COPACK_PHASE_SHM_PATH / COPACK_PHASE_MAP_PATH and COPACK_POLICY_MODE).
         """
         del phase_map_path
         self.validate()
@@ -217,7 +217,7 @@ class VLLMConfig:
                 "cpu_bytes_to_use": self.cpu_bytes_to_use,
                 "block_size": self.block_size,
                 "eviction_policy": "VLLMPhaseAwareCachePolicy",
-                "cache_policy_module_path": "coloc_sandbox.vllm_phase_policy",
+                "cache_policy_module_path": "copack_agents.vllm_phase_policy",
                 "secondary_tiers": [
                     {
                         "type": "fs",

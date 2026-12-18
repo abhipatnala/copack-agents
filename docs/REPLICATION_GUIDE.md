@@ -1,4 +1,4 @@
-# Execution & Replication Guide (Coloco `v0.0.1`)
+# Execution & Replication Guide (`copack-agents` `v0.0.1`)
 
 This runbook reproduces every experiment, table, and figure in [`paper/main.pdf`](../paper/main.pdf) from scratch on Linux / Google Cloud Platform (GCP), plus local unit-test and figure verification on macOS or Linux.
 
@@ -10,7 +10,7 @@ Verify the core library, CLI validators, all 27 unit & regression tests, and fig
 
 ```bash
 python3 -m unittest discover -s tests -v
-python3 -m compileall -q coloc_sandbox benchmarks tests
+python3 -m compileall -q copack_agents benchmarks tests
 python3 paper/generate_figures.py
 ```
 
@@ -18,12 +18,12 @@ Verify the `vLLM` staging-buffer cliff CLI guard:
 
 ```bash
 # Must FAIL with exit code 2 (2.0 GiB < 5.62 GiB minimum for 14B-AWQ @ 24k context)
-python3 -m coloc_sandbox.cli gen-vllm-config \
+python3 -m copack_agents.cli gen-vllm-config \
   --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ \
   --max-prompt-tokens 24576 --cpu-gb 2.0
 
 # Must SUCCEED and emit valid TieringOffloadingSpec JSON
-python3 -m coloc_sandbox.cli gen-vllm-config \
+python3 -m copack_agents.cli gen-vllm-config \
   --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ \
   --max-prompt-tokens 24576 --cpu-gb 6.0
 ```
@@ -32,7 +32,7 @@ python3 -m coloc_sandbox.cli gen-vllm-config \
 
 ## 2. Host Prerequisites (Single-Host Linux)
 
-Coloco `v0.0.1` requires Linux (`cgroup v2`, `userfaultfd`, `/dev/kvm` for Firecracker, 4 KiB host pages). Run `coloc-sandbox doctor --nvme-mount /mnt/nvme` before benchmarking:
+`copack-agents` `v0.0.1` requires Linux (`cgroup v2`, `userfaultfd`, `/dev/kvm` for Firecracker, 4 KiB host pages). Run `copack-agents doctor --nvme-mount /mnt/nvme` before benchmarking:
 
 1. **Kernel & cgroup v2:** Linux `>= 6.1` with unified cgroup v2 mounted at `/sys/fs/cgroup` and `memory` controller delegated.
 2. **XFS on NVMe (`reflink=1`, avoid `-o discard`):**
@@ -62,7 +62,7 @@ Reproduces **Table 1** and **Figure 2** (`1,024` calibrated C VMs, `512` real Al
 export GCP_PROJECT="<your-gcp-project-id>"
 export ZONE="us-central1-a"
 
-gcloud compute instances create coloc-v2-kvm-vm \
+gcloud compute instances create copack-kvm-vm \
   --project="$GCP_PROJECT" --zone="$ZONE" \
   --machine-type=n2-standard-32 \
   --enable-nested-virtualization \
@@ -74,7 +74,7 @@ gcloud compute instances create coloc-v2-kvm-vm \
 
 ### 3.2 Bootstrap Firecracker, RAID-0 XFS, Rootfs & C Helpers
 ```bash
-# Inside coloc-v2-kvm-vm:
+# Inside copack-kvm-vm:
 bash scripts/setup_kvm_vm.sh
 make build
 sudo bash scripts/build_c_rootfs.sh
@@ -102,7 +102,7 @@ sudo PYTHONPATH=. python3 -m benchmarks.density_stress \
 *(Optional: `benchmarks/fc_e2e_runner.py` can also run Firecracker + simulated KV traces using the fixed shared-inode swap baseline `share_golden_file=True`; note that the legacy `results/e2e_t3_100.csv` and `results/e2e_t5.csv` runs predated that fix and are excluded from paper claims.)*
 
 > **Always delete the VM immediately after downloading `results/`:**
-> `gcloud compute instances delete coloc-v2-kvm-vm --project="$GCP_PROJECT" --zone="$ZONE" --quiet`
+> `gcloud compute instances delete copack-kvm-vm --project="$GCP_PROJECT" --zone="$ZONE" --quiet`
 
 ---
 
@@ -115,7 +115,7 @@ Reproduces **Tables 2–3** and **Figures 3–5** on a single NVIDIA L4 (`24 GB`
 export GCP_PROJECT="<your-gcp-project-id>"
 export ZONE="us-east4-a"
 
-gcloud compute instances create coloc-v2-gpu-vm \
+gcloud compute instances create copack-gpu-vm \
   --project="$GCP_PROJECT" --zone="$ZONE" \
   --machine-type=g2-standard-8 \
   --maintenance-policy=TERMINATE \
@@ -126,7 +126,7 @@ gcloud compute instances create coloc-v2-gpu-vm \
 
 ### 4.2 Bootstrap NVIDIA Driver, `vLLM 0.35.0`, and Cloned OSS Repos
 ```bash
-# Inside coloc-v2-gpu-vm:
+# Inside copack-gpu-vm:
 bash scripts/setup_gpu_vm.sh
 bash scripts/setup_real_agents_gpu.sh   # clones click, flask, httpx, requests to /mnt/nvme/repos
 ```
@@ -149,14 +149,14 @@ Outputs: `results/real_agent_stress_v24_true_concurrent.csv`, `results/stats_v24
 # Run detached so long GPU sweeps survive SSH disconnects:
 setsid bash -c 'bash scripts/run_messy_real_world_gpu.sh > results/messy_run.log 2>&1 && echo EXIT=0 > results/messy_run.done || echo EXIT=1 > results/messy_run.done' < /dev/null > /dev/null 2>&1 &
 ```
-To re-run only Coloco while preserving baseline rows in `results/messy_real_world_stress.csv`:
+To re-run only the scheduler treatment while preserving baseline rows in `results/messy_real_world_stress.csv`:
 ```bash
 RUN_V24_ONLY=1 bash scripts/run_messy_real_world_gpu.sh
 ```
 Outputs: `results/messy_real_world_stress.csv`, `results/stats_messy_v24.json`.
 
 > **Always delete the GPU VM immediately after downloading `results/`:**
-> `gcloud compute instances delete coloc-v2-gpu-vm --project="$GCP_PROJECT" --zone="$ZONE" --quiet`
+> `gcloud compute instances delete copack-gpu-vm --project="$GCP_PROJECT" --zone="$ZONE" --quiet`
 
 ---
 
@@ -178,8 +178,8 @@ make pdf
 
 | Symptom | Root Cause | Fix |
 |---|---|---|
-| `vLLM` NVMe reload runs *slower* than cold prefill (`0.79×–0.87×`) | `cpu_bytes_to_use` is smaller than `1.25×` single-prompt KV size | Run `coloc-sandbox gen-vllm-config` to enforce the staging-buffer lower bound |
+| `vLLM` NVMe reload runs *slower* than cold prefill (`0.79×–0.87×`) | `cpu_bytes_to_use` is smaller than `1.25×` single-prompt KV size | Run `copack-agents gen-vllm-config` to enforce the staging-buffer lower bound |
 | `vLLM` logs `PermissionError` reading `/dev/shm/coloc_agent_phases.json` | Coordinator ran under `sudo` with `0o600` while `vLLM` runs unprivileged | Set `phase_map_mode=0o644` (default in benchmark scripts) and remove stale `/dev/shm/coloc_*` before launching `vLLM` |
-| High `evicted_unknown` count in `stats_*.json` | Slow JSON polling or mismatched `COLOC_PHASE_SHM_PATH` | Enable `PhaseMapSHM` (`COLOC_PHASE_SHM_PATH=/dev/shm/coloc_phase_table.shm`) |
+| High `evicted_unknown` count in `stats_*.json` | Slow JSON polling or mismatched `COPACK_PHASE_SHM_PATH` | Enable `PhaseMapSHM` (`COPACK_PHASE_SHM_PATH=/dev/shm/coloc_phase_table.shm`) |
 | Heavy Turn-0 requests time out under `--scheduling-policy priority` | Static integer priorities never age inside `vLLM`'s waiting queue | Use `PrioritySchedulerHelper` (Virtual Finish Time deadlines, enabled by default in `v0.0.1`) |
-| Stale `/dev/shm/vllm_offload_*.mmap*` files consume RAM after `SIGKILL` | Abnormal `vLLM` exit leaves shared memory segments behind | Run `coloc-sandbox cleanup-shm` |
+| Stale `/dev/shm/vllm_offload_*.mmap*` files consume RAM after `SIGKILL` | Abnormal `vLLM` exit leaves shared memory segments behind | Run `copack-agents cleanup-shm` |

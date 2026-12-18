@@ -103,5 +103,5 @@ sudo rm -f "$MOUNT_DIR/fio_test.bin"
 
 echo "=== 8. Running unit tests & doctor ==="
 python3 -m unittest discover -s tests -v
-sudo PYTHONPATH=. python3 -m coloc_sandbox.cli doctor --nvme-mount "$MOUNT_DIR" || true
+sudo PYTHONPATH=. python3 -m copack_agents.cli doctor --nvme-mount "$MOUNT_DIR" || true
 echo "=== KVM VM Setup Complete ==="

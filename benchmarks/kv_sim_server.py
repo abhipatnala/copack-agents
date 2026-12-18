@@ -18,9 +18,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from coloc_sandbox.io_gate import NVMeIOGate
-from coloc_sandbox.priority_proxy import PrioritySchedulerHelper
-from coloc_sandbox.vllm_phase_policy import ARCCachePolicy, PhaseAwareCachePolicy
+from copack_agents.io_gate import NVMeIOGate
+from copack_agents.priority_proxy import PrioritySchedulerHelper
+from copack_agents.vllm_phase_policy import ARCCachePolicy, PhaseAwareCachePolicy
 
 from .workloads import ModelComputeProfile
 
