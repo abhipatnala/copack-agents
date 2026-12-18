@@ -6,8 +6,10 @@
 # 1. Builds the TeX image from ./Dockerfile if it is not there yet.
 # 2. Runs pdflatex, bibtex, pdflatex, pdflatex in the image.
 # 3. Fails if LaTeX stops, or if a reference or a citation is undefined.
+# 3b. Fails on a BibTeX warning or error.
 # 4. Runs check_sources.py: every number needs a source comment or a
-#    \pending mark.
+#    \pending mark, every \cite key needs an entry in references.bib, and
+#    every entry must be cited.
 # The full output of every pass goes to build.log. No build output is tracked
 # by git (see .gitignore).
 #
@@ -45,8 +47,21 @@ if grep -E -q "Reference .* undefined|Citation .* undefined|There were undefined
   exit 1
 fi
 echo "undefined references or citations: none"
+if grep -E -q "^Warning--|error message" main.blg; then
+  echo "FAILED: BibTeX warning or error (main.blg):"
+  grep -E -A2 "^Warning--|error message" main.blg
+  exit 1
+fi
+echo "BibTeX warnings or errors: none"
 grep -E "^Output written" main.log
 
-echo "source check (check_sources.py):"
+echo "source and citation check (check_sources.py):"
 python3 -B check_sources.py | tee -a "$LOG"
+
+# With MERGED_BIB=<merged .bib file>, also compare every entry of
+# references.bib with that file, byte for byte.
+if [ -n "${MERGED_BIB:-}" ]; then
+  echo "entries against the merged bibliography (make_bib.py --verify):"
+  python3 -B make_bib.py --verify "$MERGED_BIB" | tee -a "$LOG" | tail -1
+fi
 echo "built $(pwd)/main.pdf; full log in $(pwd)/$LOG"

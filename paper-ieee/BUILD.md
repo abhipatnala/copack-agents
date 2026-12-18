@@ -20,10 +20,33 @@ The script:
 2. runs pdflatex, bibtex, pdflatex and pdflatex in the image and writes
    `main.pdf` here;
 3. stops on the first LaTeX error, and fails if a reference or a citation is
-   undefined;
-4. runs `check_sources.py` and prints its counts.
+   undefined or if BibTeX prints a warning or an error;
+4. runs `check_sources.py` and prints its counts. It fails if a number has no
+   source and no pending mark, if a `\cite` key has no entry in
+   `references.bib`, or if an entry is never cited.
 
 The full output of every pass is in `build.log`.
+
+## Bibliography
+
+`references.bib` holds the entries that the paper cites, and no others. Do not
+edit it by hand. It is written by a script from the merged bibliography, a
+file with one entry per work in which each entry was checked at its source.
+The merged file is kept outside this folder.
+
+```
+python3 make_bib.py <merged.bib>            # write references.bib again
+python3 make_bib.py --verify <merged.bib>   # compare, entry by entry
+MERGED_BIB=<merged.bib> ./build.sh          # build, then the same comparison
+```
+
+`make_bib.py` reads the `\cite` keys of `main.tex` and of every file it
+reads with `\input`, and cuts each entry out of the merged file byte for
+byte. `--verify` prints the SHA-256 of each entry in both files and fails on
+any difference. To cite a new work: add the `\cite`, then run `make_bib.py`.
+To drop one: remove the `\cite`, then run it again.
+
+`python3 -B test_bib_tools.py -v` runs the tests of the key and entry parsing.
 
 ### The image
 
@@ -48,8 +71,9 @@ Limits of the pin, stated plainly:
 
 ### What is tracked
 
-`main.tex`, `references.bib`, `figures/*.pdf`, `Dockerfile`, `build.sh`,
-`check_sources.py`, `BUILD.md` and `.gitignore`. Build outputs (`main.pdf`,
+`main.tex`, `related-work.tex`, `references.bib`, `figures/*.pdf`,
+`Dockerfile`, `build.sh`, `check_sources.py`, `make_bib.py`, `bibkeys.py`,
+`test_bib_tools.py`, `BUILD.md` and `.gitignore`. Build outputs (`main.pdf`,
 `*.aux`, `*.bbl`, `*.blg`, `*.log`, `*.out`) are in `.gitignore` and are never
 committed.
 
@@ -60,14 +84,22 @@ The draft says which of its numbers are open:
 - `\pending{<claim id>}{<text>}` prints `<text>` in colour, followed by the
   claim id. It marks a number that no results file backs today, or a claim
   that is wrong as written. Ids are rows of the claims tables of the two
-  audits of the draft: `M<n>` memory side, `I<n>` inference side.
+  audits of the draft: `M<n>` memory side, `I<n>` inference side. `RW<n>` are
+  the open statements of the Related Work draft; they are written
+  `RW<n>; <experiment ids>`, with the ids of the experiment plan.
+- `\draftnote{<text>}` prints a one-line note about a whole section. Related
+  Work carries one: its statements about other work are under check.
 - `\pendingnote{<claim id>}{<note>}` prints a one-line note that names the
   experiment that settles the claim.
 - Every other number has a source. Each block of `main.tex` (a paragraph, a
   table, a figure, an equation) ends with comment lines
   `% src: <where> :: <values>`. `<where>` is `results/<file>` for a measured
-  number, `code:<path>` for a design constant, a setting or a line count, or
-  `derived` for arithmetic on sourced numbers.
+  number, `code:<path>` for a design constant, a setting or a line count,
+  `derived` for arithmetic on sourced numbers, or `cited:<key>` for a number
+  that a cited work reports.
+- `related-work.tex` also keeps the comments of its draft, `% src: <survey
+  file>:<line>` with no `::`. They name working notes that are not in this
+  repository, and the check ignores them.
 - A number that was cut is recorded as `% cut: <reason> :: <values>`.
 
 `python3 check_sources.py` counts the numbers of each kind and exits 1 if a
@@ -103,10 +135,11 @@ Text (after the port; `git log -- paper-ieee/main.tex` has one commit for each):
 | Names | The priority rule is a deadline rule with a capped size term (the figures still say "VFT"); `auto_belady` is a phase-conditioned next-use heuristic; `cache_salt` is per-agent cache salting, a mitigation |
 | Limitations | A paragraph on the shared engine process and what the salt does not cover |
 | AI use | A "Use of AI Disclosure" section, as a draft for the authors to complete |
+| Bibliography | New keys; `references.bib` is the cited subset of the merged, source-checked bibliography (all 17 upstream entries changed) |
+| Related Work | Replaced by `related-work.tex`, a draft from literature surveys with a comparison table; its statements about other work are under check |
 
-Not changed: the thesis of the abstract, the framing of the introduction, the
-Related Work section, `references.bib` and the figure files, which are byte
-copies of `paper/figures/`.
+Not changed: the title, the thesis of the abstract, the framing of the
+introduction, and the figure files, which are byte copies of `paper/figures/`.
 
 The paper carries no copyright notice, no conference name and nothing that
 claims publication.
@@ -116,8 +149,11 @@ claims publication.
 - Upstream has no keyword list, so there is no `IEEEkeywords` block.
 - The abstract has two paragraphs and carries draft notes. IEEE abstracts are
   one paragraph.
-- The figures and Related Work still use the name "VFT" and "virtual finish
-  times" for the priority rule.
+- The figures still use the name "VFT" for the priority rule.
+- Related Work writes "CoPack"; the other sections write "CoPack-Agents".
+- The draft is longer than an 11-page venue limit that counts references
+  (see the page count that `build.sh` prints). The draft marks and notes add
+  length.
 - Table III is about 72 pt wider than the text at its natural size. The scaled
   table has very small type.
 - One overfull line of 4.7 pt in Section III-B (the paragraph that starts
