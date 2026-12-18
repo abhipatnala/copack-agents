@@ -1,148 +1,266 @@
+% references.bib: the entries that main.tex cites, and no others.
+% Written by make_bib.py. Each entry is a byte-for-byte copy of the entry in
+% the merged, source-checked bibliography. Do not edit an entry here: change
+% the merged file and run make_bib.py again. x-* fields are ignored by BibTeX.
+
 @inproceedings{agache2020firecracker,
-  author    = {Agache, Alexandru and Brooker, Marc and Iordache, Alexandra and Liguori, Anthony and Neugebauer, Rolf and Piwonka, Phil and Popa, Diana-Maria},
-  title     = {Firecracker: Lightweight Virtualization for Serverless Applications},
-  booktitle = {17th USENIX Symposium on Networked Systems Design and Implementation (NSDI '20)},
-  year      = {2020},
-  pages     = {419--434},
-  publisher = {USENIX Association}
-}
-
-@inproceedings{ustiugov2021reap,
-  author    = {Ustiugov, Dmitrii and Petrov, Plamen and Kogias, Marios and Bugnion, Edouard and Grot, Boris},
-  title     = {Benchmarking, Analysis, and Optimization of Serverless Function Snapshots},
-  booktitle = {26th ACM International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS '21)},
-  year      = {2021},
-  pages     = {559--572},
-  publisher = {ACM}
-}
-
-@inproceedings{du2020catalyzer,
-  author    = {Du, Dong and Yu, Tianyi and Xia, Yubin and Zang, Binyu and Yan, Guanglu and Qin, Chenggang and Wu, Qixuan and Chen, Haibo},
-  title     = {Catalyzer: Sub-Millisecond Startup for Serverless Computing with Initialization-Less Booting},
-  booktitle = {25th ACM International Conference on Architectural Support for Programming Languages and Operating Systems (ASPLOS '20)},
-  year      = {2020},
-  pages     = {467--481},
-  publisher = {ACM}
+  author     = {Alexandru Agache and Marc Brooker and Andreea Florescu and Alexandra Iordache and Anthony Liguori and Rolf Neugebauer and Phil Piwonka and Diana-Maria Popa},
+  title      = {{Firecracker}: Lightweight Virtualization for Serverless Applications},
+  booktitle  = {17th USENIX Symposium on Networked Systems Design and Implementation (NSDI 20)},
+  pages      = {419--434},
+  publisher  = {USENIX Association},
+  address    = {Santa Clara, CA},
+  month      = feb,
+  year       = {2020},
+  url        = {https://www.usenix.org/conference/nsdi20/presentation/agache},
+  x-verified = {2026-12-18 OK https://www.usenix.org/conference/nsdi20/presentation/agache},
 }
 
 @inproceedings{ao2022faasnap,
-  author    = {Ao, Lixiang and Porter, George and Voelker, Geoffrey M.},
-  title     = {{FaaSnap}: {FaaS} Made Fast Using Snapshot-Based {VMs}},
-  booktitle = {17th European Conference on Computer Systems (EuroSys '22)},
-  year      = {2022},
-  pages     = {730--746},
-  publisher = {ACM}
+  author     = {Ao, Lixiang and Porter, George and Voelker, Geoffrey M.},
+  title      = {{FaaSnap}: {FaaS} made fast using snapshot-based {VMs}},
+  booktitle  = {Proceedings of the Seventeenth European Conference on Computer Systems},
+  series     = {EuroSys '22},
+  pages      = {730--746},
+  publisher  = {ACM},
+  month      = mar,
+  year       = {2022},
+  doi        = {10.1145/3492321.3524270},
+  url        = {https://doi.org/10.1145/3492321.3524270},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3492321.3524270},
 }
 
-@inproceedings{kwon2023vllm,
-  author    = {Kwon, Woosuk and Li, Zhuohan and Zhuang, Siyuan and Sheng, Ying and Zheng, Lianmin and Yu, Cody Hao and Gonzalez, Joseph E. and Zhang, Hao and Stoica, Ion},
-  title     = {Efficient Memory Management for Large Language Model Serving with {PagedAttention}},
-  booktitle = {29th Symposium on Operating Systems Principles (SOSP '23)},
-  year      = {2023},
-  pages     = {611--626},
-  publisher = {ACM}
+@article{belady1966study,
+  author     = {Belady, L. A.},
+  title      = {A Study of Replacement Algorithms for a Virtual-Storage Computer},
+  journal    = {IBM Systems Journal},
+  volume     = {5},
+  number     = {2},
+  pages      = {78--101},
+  publisher  = {IBM},
+  year       = {1966},
+  doi        = {10.1147/sj.52.0078},
+  url        = {https://doi.org/10.1147/sj.52.0078},
+  x-note     = {Same work as belady1966min in paper/references.bib},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1147/sj.52.0078},
 }
 
-@inproceedings{zheng2024sglang,
-  author    = {Zheng, Lianmin and Yin, Liangsheng and Xie, Zhiqiang and Sun, Chuyue and Huang, Jeff and Yu, Cody Hao and Cao, Shiyi and Kozyrakis, Christos and Stoica, Ion and Gonzalez, Joseph E. and Barrett, Clark and Sheng, Ying},
-  title     = {{SGLang}: Efficient Execution of Structured Language Model Programs},
-  booktitle = {Advances in Neural Information Processing Systems (NeurIPS '24)},
-  year      = {2024}
-}
-
-@inproceedings{gao2024cachedattention,
-  author    = {Gao, Bin and He, Zhuomin and Sharma, Puru and Kang, Qingxuan and Jevdjic, Djordje and Deng, Junbo and Yang, Xingkun and Yu, Zhou and Zuo, Pengfei},
-  title     = {Cost-Efficient Large Language Model Serving for Multi-Turn Conversations with {CachedAttention}},
-  booktitle = {USENIX Annual Technical Conference (USENIX ATC '24)},
-  year      = {2024},
-  pages     = {111--126},
-  publisher = {USENIX Association}
-}
-
-@inproceedings{liu2024cachegen,
-  author    = {Liu, Yuhan and Li, Hanchen and Cheng, Yihua and Ray, Siddhant and Huang, Yuyang and Zhang, Qizheng and Du, Kuntai and Yao, Jiayi and Lu, Shan and Ananthanarayanan, Ganesh and Maire, Michael and Hoffmann, Henry and Holtzman, Ari and Jiang, Junchen},
-  title     = {{CacheGen}: {KV} Cache Compression and Streaming for Fast Large Language Model Serving},
-  booktitle = {ACM SIGCOMM 2024 Conference},
-  year      = {2024},
-  pages     = {38--56},
-  publisher = {ACM}
-}
-
-@misc{cheng2025lmcache,
-  author       = {Cheng, Yihua and Liu, Yuhan and Yao, Jiayi and Du, Kuntai and Jiang, Junchen},
-  title        = {{LMCache}: An Efficient {KV} Cache Layer for Enterprise-Scale {LLM} Inference},
-  year         = {2025},
-  howpublished = {arXiv preprint / Open-Source System},
-  url          = {https://github.com/LMCache/LMCache}
-}
-
-@article{belady1966min,
-  author    = {B{\'e}l{\'a}dy, L{\'a}szl{\'o} A.},
-  title     = {A Study of Replacement Algorithms for a Virtual-Storage Computer},
-  journal   = {IBM Systems Journal},
-  volume    = {5},
-  number    = {2},
-  pages     = {78--101},
-  year      = {1966}
-}
-
-@inproceedings{megiddo2003arc,
-  author    = {Megiddo, Nimrod and Modha, Dharmendra S.},
-  title     = {{ARC}: A Self-Tuning, Low Overhead Replacement Cache},
-  booktitle = {2nd USENIX Conference on File and Storage Technologies (FAST '03)},
-  year      = {2003},
-  pages     = {115--130},
-  publisher = {USENIX Association}
+@misc{criu2026readme,
+  author       = {{CRIU contributors}},
+  title        = {{CRIU}: Checkpoint/Restore In Userspace ({README}, criu-dev branch)},
+  year         = {2026},
+  howpublished = {GitHub repository},
+  url          = {https://github.com/checkpoint-restore/criu},
+  note         = {Accessed 2026-12-18},
+  x-note       = {criu.org reset the connection twice on 2026-12-18; the README was read instead},
+  x-verified   = {2026-12-18 OK https://github.com/checkpoint-restore/criu},
 }
 
 @inproceedings{demers1989wfq,
-  author    = {Demers, Alan and Keshav, Srinivasan and Shenker, Scott},
-  title     = {Analysis and Simulation of a Fair Queueing Algorithm},
-  booktitle = {ACM SIGCOMM Symposium on Communications Architectures and Protocols},
-  year      = {1989},
-  pages     = {1--12},
-  publisher = {ACM}
+  author     = {Demers, A. and Keshav, S. and Shenker, S.},
+  title      = {Analysis and simulation of a fair queueing algorithm},
+  booktitle  = {Symposium proceedings on Communications architectures \& protocols},
+  series     = {SIGCOMM89},
+  pages      = {1--12},
+  publisher  = {ACM},
+  month      = aug,
+  year       = {1989},
+  doi        = {10.1145/75246.75248},
+  url        = {https://doi.org/10.1145/75246.75248},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/75246.75248},
 }
 
-@article{parekh1993gps,
-  author    = {Parekh, Abhay K. and Gallager, Robert G.},
-  title     = {A Generalized Processor Sharing Approach to Flow Control in Integrated Services Networks: The Single-Node Case},
-  journal   = {IEEE/ACM Transactions on Networking},
-  volume    = {1},
-  number    = {3},
-  pages     = {344--357},
-  year      = {1993}
+@inproceedings{du2020catalyzer,
+  author     = {Du, Dong and Yu, Tianyi and Xia, Yubin and Zang, Binyu and Yan, Guanglu and Qin, Chenggang and Wu, Qixuan and Chen, Haibo},
+  title      = {Catalyzer: Sub-Millisecond Startup for Serverless Computing with Initialization-Less Booting},
+  booktitle  = {Proceedings of the Twenty-Fifth International Conference on Architectural Support for Programming Languages and Operating Systems},
+  pages      = {467--481},
+  publisher  = {ACM},
+  year       = {2020},
+  doi        = {10.1145/3373376.3378512},
+  url        = {https://doi.org/10.1145/3373376.3378512},
+  x-verified = {2026-12-18 FIXED https://api.crossref.org/works/10.1145/3373376.3378512},
+}
+
+@inproceedings{gao2024cachedattention_atc,
+  author     = {Bin Gao and Zhuomin He and Puru Sharma and Qingxuan Kang and Djordje Jevdjic and Junbo Deng and Xingkun Yang and Zhou Yu and Pengfei Zuo},
+  title      = {{Cost-Efficient} Large Language Model Serving for Multi-turn Conversations with {CachedAttention}},
+  booktitle  = {2024 USENIX Annual Technical Conference (USENIX ATC 24)},
+  pages      = {111--126},
+  publisher  = {USENIX Association},
+  address    = {Santa Clara, CA},
+  month      = jul,
+  year       = {2024},
+  url        = {https://www.usenix.org/conference/atc24/presentation/gao-bin-cost},
+  x-note     = {Same work as gao2024cachedattention in paper/references.bib},
+  x-verified = {2026-12-18 OK https://www.usenix.org/conference/atc24/presentation/gao-bin-cost},
 }
 
 @misc{hui2024qwen25coder,
-  author       = {Hui, Binyuan and Yang, Jian and Cui, Zeyu and Yang, Jiaxi and Liu, Dayiheng and Zhang, Lei and Liu, Tianyu and Zhang, Jiajun and Yu, Bowen and Dang, Kai and others},
-  title        = {{Qwen2.5-Coder} Technical Report},
-  year         = {2024},
-  eprint       = {2409.12186},
+  author        = {Binyuan Hui and Jian Yang and Zeyu Cui and Jiaxi Yang and Dayiheng Liu and Lei Zhang and Tianyu Liu and Jiajun Zhang and Bowen Yu and Keming Lu and Kai Dang and Yang Fan and Yichang Zhang and An Yang and Rui Men and Fei Huang and Bo Zheng and Yibo Miao and Shanghaoran Quan and Yunlong Feng and Xingzhang Ren and Xuancheng Ren and Jingren Zhou and Junyang Lin},
+  title         = {{Qwen2.5-Coder} Technical Report},
+  year          = {2024},
+  howpublished  = {arXiv:2409.12186 [cs.CL]},
+  eprint        = {2409.12186},
   archivePrefix = {arXiv},
-  primaryClass = {cs.CL}
+  primaryClass  = {cs.CL},
+  url           = {https://arxiv.org/abs/2409.12186},
+  x-verified    = {2026-12-18 FIXED https://export.arxiv.org/api/query?id_list=2409.12186},
 }
 
-@misc{linux_cgroupv2_psi,
-  author       = {Heo, Tejun and Weiner, Johannes},
-  title        = {Control Group v2 and Pressure Stall Information ({PSI})},
-  howpublished = {Linux Kernel Documentation},
-  year         = {2024},
-  url          = {https://docs.kernel.org/admin-guide/cgroup-v2.html}
+@inproceedings{kwon2023pagedattention,
+  author     = {Kwon, Woosuk and Li, Zhuohan and Zhuang, Siyuan and Sheng, Ying and Zheng, Lianmin and Yu, Cody Hao and Gonzalez, Joseph and Zhang, Hao and Stoica, Ion},
+  title      = {Efficient Memory Management for Large Language Model Serving with {PagedAttention}},
+  booktitle  = {Proceedings of the 29th Symposium on Operating Systems Principles (SOSP '23)},
+  pages      = {611--626},
+  publisher  = {ACM},
+  month      = oct,
+  year       = {2023},
+  doi        = {10.1145/3600006.3613165},
+  url        = {https://doi.org/10.1145/3600006.3613165},
+  x-note     = {Same work as kwon2023vllm in paper/references.bib},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3600006.3613165},
+}
+
+@misc{linux_cgroupv2,
+  author     = {{The Linux Kernel Documentation}},
+  title      = {Control Group v2},
+  url        = {https://docs.kernel.org/admin-guide/cgroup-v2.html},
+  note       = {{Linux} 7.4.0-rc7 docs, accessed 2026-12-18},
+  x-note     = {Sections on memory.reclaim, memory.swap.max and memory.stat (kernel, pagetables, sec\_pagetables, slab\_reclaimable).},
+  x-verified = {2026-12-18 OK https://docs.kernel.org/admin-guide/cgroup-v2.html},
+}
+
+@misc{linux_psi,
+  author     = {{The Linux Kernel Documentation}},
+  title      = {{PSI} -- Pressure Stall Information},
+  url        = {https://docs.kernel.org/accounting/psi.html},
+  note       = {{Linux} 7.4.0-rc7 docs, accessed 2026-12-18},
+  x-verified = {2026-12-18 OK https://docs.kernel.org/accounting/psi.html},
 }
 
 @misc{linux_userfaultfd,
-  author       = {Arcangeli, Andrea and {Linux Kernel Contributors}},
-  title        = {Userfaultfd: User-Space Page Fault Handling},
-  howpublished = {Linux Kernel Documentation},
-  year         = {2024},
-  url          = {https://docs.kernel.org/admin-guide/mm/userfaultfd.html}
+  author     = {{The Linux Kernel Documentation}},
+  title      = {Userfaultfd},
+  url        = {https://docs.kernel.org/admin-guide/mm/userfaultfd.html},
+  note       = {{Documentation} for Linux 7.4.0-rc7, accessed 2026-12-18},
+  x-verified = {2026-12-18 FIXED https://docs.kernel.org/admin-guide/mm/userfaultfd.html},
 }
 
-@misc{criu,
-  author       = {{CRIU Contributors}},
-  title        = {{CRIU}: Checkpoint/Restore In Userspace for Linux},
-  howpublished = {Open-Source Project Documentation},
-  year         = {2024},
-  url          = {https://criu.org/}
+@article{liu1973edf,
+  author     = {Liu, C. L. and Layland, James W.},
+  title      = {Scheduling Algorithms for Multiprogramming in a Hard-Real-Time Environment},
+  journal    = {Journal of the ACM},
+  volume     = {20},
+  number     = {1},
+  pages      = {46--61},
+  publisher  = {Association for Computing Machinery (ACM)},
+  month      = jan,
+  year       = {1973},
+  doi        = {10.1145/321738.321743},
+  url        = {https://doi.org/10.1145/321738.321743},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/321738.321743},
+}
+
+@inproceedings{liu2024cachegen_sigcomm,
+  author     = {Liu, Yuhan and Li, Hanchen and Cheng, Yihua and Ray, Siddhant and Huang, Yuyang and Zhang, Qizheng and Du, Kuntai and Yao, Jiayi and Lu, Shan and Ananthanarayanan, Ganesh and Maire, Michael and Hoffmann, Henry and Holtzman, Ari and Jiang, Junchen},
+  title      = {{CacheGen}: {KV} Cache Compression and Streaming for Fast Large Language Model Serving},
+  booktitle  = {Proceedings of the ACM SIGCOMM 2024 Conference},
+  pages      = {38--56},
+  publisher  = {ACM},
+  month      = aug,
+  year       = {2024},
+  doi        = {10.1145/3651890.3672274},
+  url        = {https://doi.org/10.1145/3651890.3672274},
+  x-note     = {Same work as liu2024cachegen in paper/references.bib},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3651890.3672274},
+}
+
+@misc{liu2025lmcache,
+  author        = {Yuhan Liu and Yihua Cheng and Jiayi Yao and Yuwei An and Xiaokun Chen and Shaoting Feng and Yuyang Huang and Samuel Shen and Rui Zhang and Kuntai Du and Junchen Jiang},
+  title         = {{LMCache}: An Efficient {KV} Cache Layer for Enterprise-Scale {LLM} Inference},
+  year          = {2025},
+  howpublished  = {arXiv:2510.09665 [cs.LG]},
+  eprint        = {2510.09665},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2510.09665},
+  x-note        = {Replaces cheng2025lmcache in paper/references.bib, whose author list is wrong},
+  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2510.09665},
+}
+
+@misc{liu2026agingcp,
+  author        = {Haoxin Liu and Jiayi Wang and Yueshen Xu and Rui Li},
+  title         = {Fairness-Aware and Latency-Controllable Scheduling for Chunked-Prefill {LLM} Serving},
+  year          = {2026},
+  howpublished  = {arXiv:2606.09061 [cs.DC]},
+  eprint        = {2606.09061},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.DC},
+  url           = {https://arxiv.org/abs/2606.09061},
+  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2606.09061},
+}
+
+@inproceedings{megiddo2003arc_fast,
+  author     = {Nimrod Megiddo and Dharmendra S. Modha},
+  title      = {{ARC}: A {Self-Tuning}, Low Overhead Replacement Cache},
+  booktitle  = {2nd USENIX Conference on File and Storage Technologies (FAST 03)},
+  publisher  = {USENIX Association},
+  address    = {San Francisco, CA},
+  month      = mar,
+  year       = {2003},
+  url        = {https://www.usenix.org/conference/fast-03/arc-self-tuning-low-overhead-replacement-cache},
+  x-note     = {Same work as megiddo2003arc in paper/references.bib; the USENIX page gives no page range},
+  x-verified = {2026-12-18 OK https://www.usenix.org/conference/fast-03/arc-self-tuning-low-overhead-replacement-cache},
+}
+
+@article{parekh1993gps,
+  author     = {Parekh, A.K. and Gallager, R.G.},
+  title      = {A generalized processor sharing approach to flow control in integrated services networks: the single-node case},
+  journal    = {IEEE/ACM Transactions on Networking},
+  volume     = {1},
+  number     = {3},
+  pages      = {344--357},
+  publisher  = {Institute of Electrical and Electronics Engineers (IEEE)},
+  month      = {June},
+  year       = {1993},
+  doi        = {10.1109/90.234856},
+  url        = {https://doi.org/10.1109/90.234856},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1109/90.234856},
+}
+
+@inproceedings{ustiugov2021reap,
+  author     = {Ustiugov, Dmitrii and Petrov, Plamen and Kogias, Marios and Bugnion, Edouard and Grot, Boris},
+  title      = {Benchmarking, analysis, and optimization of serverless function snapshots},
+  booktitle  = {Proceedings of the 26th ACM International Conference on Architectural Support for Programming Languages and Operating Systems},
+  series     = {ASPLOS '21},
+  pages      = {559--572},
+  publisher  = {ACM},
+  month      = apr,
+  year       = {2021},
+  doi        = {10.1145/3445814.3446714},
+  url        = {https://doi.org/10.1145/3445814.3446714},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3445814.3446714},
+}
+
+@misc{vllm2026security,
+  author       = {{vLLM Project}},
+  title        = {Security Guide: Multi-Tenant Deployments and Prefix Cache Timing Side-Channel Mitigation (Cache Salting)},
+  year         = {2026},
+  howpublished = {vLLM documentation (latest), page dated December 16, 2026},
+  url          = {https://docs.vllm.ai/en/latest/usage/security/},
+  note         = {Accessed 2026-12-18},
+  x-verified   = {2026-12-18 OK https://docs.vllm.ai/en/latest/usage/security/},
+}
+
+@inproceedings{zheng2024sglangnips,
+  author     = {Zheng, Lianmin and Yin, Liangsheng and Xie, Zhiqiang and Sun, Chuyue and Huang, Jeff and Yu, Cody and Cao, Shiyi and Kozyrakis, Christos and Stoica, Ion and Gonzalez, Joseph and Barrett, Clark and Sheng, Ying},
+  title      = {{SGLang}: Efficient Execution of Structured Language Model Programs},
+  booktitle  = {Advances in Neural Information Processing Systems 37 (NeurIPS 2024)},
+  pages      = {62557--62583},
+  year       = {2024},
+  doi        = {10.52202/079017-2000},
+  url        = {https://doi.org/10.52202/079017-2000},
+  x-note     = {Same work as zheng2024sglang in paper/references.bib},
+  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.52202/079017-2000},
 }
