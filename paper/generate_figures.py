@@ -129,7 +129,7 @@ def build_fig1_architecture() -> None:
 
     # Top layer: Agent fleet + VFT Priority Proxy
     s.append(_rect(24, 56, 832, 62, "#F1F5F9", "#CBD5E1", 1.2, 8))
-    s.append(_text(40, 74, "Heterogeneous Coding-Agent Fleet (N concurrent sessions: Simple 2-3t, Medium 4-6t, Complex 8-12t / 22k ctx, Sleeper 15-26s IDLE)", 10.5, "700", NAVY))
+    s.append(_text(40, 74, "Heterogeneous Stateful AI Agent Fleet (N concurrent sessions: short 2-3t, medium 4-6t, long 8-12t / 22k ctx, sleeper 15-26s IDLE)", 10.2, "700", NAVY))
     s.append(_rect(40, 82, 430, 28, "#FFFFFF", NAVY, 1.1, 5))
     s.append(_text(255, 100, "PrioritySchedulerHelper: Starvation-Free Virtual Finish Time (VFT) Deadlines", 10, "600", NAVY, "middle"))
     s.append(_rect(486, 82, 354, 28, "#FFFFFF", TEAL, 1.1, 5))
