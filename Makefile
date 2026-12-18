@@ -27,7 +27,7 @@ test:
 	python3 -m unittest discover -s tests -v
 
 check:
-	python3 -m compileall -q coloc_sandbox benchmarks tests
+	python3 -m compileall -q copack_agents benchmarks tests
 	python3 -m unittest discover -s tests -v
 
 figures:

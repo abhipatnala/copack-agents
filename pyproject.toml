@@ -3,9 +3,9 @@ requires = ["setuptools>=68"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "coloc-agent-sandbox"
+name = "copack-agents"
 version = "0.0.1"
-description = "Coloco: zero-swap sandbox density coordinator and phase-aware KV-cache scheduler for co-located AI agents"
+description = "Shared-memory density coordinator and phase-aware KV-cache scheduler for co-located AI agents and local LLMs"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [
@@ -38,7 +38,7 @@ classifiers = [
 ]
 
 [project.scripts]
-coloc-sandbox = "coloc_sandbox.cli:main"
+copack-agents = "copack_agents.cli:main"
 
 [tool.setuptools.packages.find]
-include = ["coloc_sandbox*", "benchmarks*"]
+include = ["copack_agents*", "benchmarks*"]

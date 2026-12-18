@@ -53,7 +53,7 @@
   <text x="424.9" y="228.5" font-size="8" font-weight="700" fill="#0D9488" text-anchor="middle">24%</text>
   <rect x="436.9" y="139.3" width="18.0" height="140.7" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
   <text x="445.9" y="135.3" font-size="8" font-weight="700" fill="#D97706" text-anchor="middle">72%</text>
-  <text x="424.9" y="294.0" font-size="9" font-weight="700" fill="#0D9488" text-anchor="middle">Coloco</text>
+  <text x="424.9" y="294.0" font-size="9" font-weight="700" fill="#0D9488" text-anchor="middle">CoPack</text>
   <text x="424.9" y="306.0" font-size="8.5" font-weight="600" fill="#0D9488" text-anchor="middle">auto_belady+Pri</text>
   <rect x="58.0" y="333.0" width="10.0" height="10.0" rx="2.0" fill="#1B365D" stroke="none" stroke-width="0"/>
   <text x="72.0" y="342.0" font-size="8.3" font-weight="600" fill="#0F172A" text-anchor="start">Makespan (413 vs 439s)</text>
@@ -103,5 +103,5 @@
   <text x="582.0" y="80.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">6.0 GiB CPU KV (cliff-guarded)</text>
   <line x1="558.0" y1="93.0" x2="576.0" y2="93.0" stroke="#DC2626" stroke-width="2.5"/>
   <text x="582.0" y="96.0" font-size="9" font-weight="600" fill="#0F172A" text-anchor="start">2.0 GiB CPU KV (undersized cliff)</text>
-  <text x="698.0" y="342.0" font-size="9" font-weight="600" fill="#1B365D" text-anchor="middle">CLI `coloc-sandbox gen-vllm-config` enforces &gt;= 1.25x prompt KV</text>
+  <text x="698.0" y="342.0" font-size="9" font-weight="600" fill="#1B365D" text-anchor="middle">CLI `copack-agents gen-vllm-config` enforces &gt;= 1.25x prompt KV</text>
 </svg>

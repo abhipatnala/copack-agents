@@ -34,7 +34,7 @@ start_vllm() {
 
   local MOD_FIELD=""
   if [[ "$EVICT_POL" == "VLLMPhaseAwareCachePolicy" ]]; then
-    MOD_FIELD='"cache_policy_module_path":"coloc_sandbox.vllm_phase_policy",'
+    MOD_FIELD='"cache_policy_module_path":"copack_agents.vllm_phase_policy",'
   fi
 
   local KV_CFG

@@ -34,9 +34,9 @@ import time
 from pathlib import Path
 from typing import Any
 
-from coloc_sandbox.cgroup import CgroupV2Controller, read_host_mem_available_bytes
-from coloc_sandbox.config import CoordinatorConfig, PathsConfig, ensure_private_dir
-from coloc_sandbox.fc_coordinator import (
+from copack_agents.cgroup import CgroupV2Controller, read_host_mem_available_bytes
+from copack_agents.config import CoordinatorConfig, PathsConfig, ensure_private_dir
+from copack_agents.fc_coordinator import (
     AgentPhase,
     FCCoordinator,
     fc_api_request,

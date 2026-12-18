@@ -55,7 +55,7 @@ start_vllm() {
 
   local MOD_FIELD=""
   if [[ "$EVICT_POL" == "VLLMPhaseAwareCachePolicy" ]]; then
-    MOD_FIELD='"cache_policy_module_path":"coloc_sandbox.vllm_phase_policy",'
+    MOD_FIELD='"cache_policy_module_path":"copack_agents.vllm_phase_policy",'
   fi
 
   local KV_CFG="{\"kv_connector\":\"OffloadingConnector\",\"kv_role\":\"kv_both\",\"kv_connector_extra_config\":{\"spec_name\":\"TieringOffloadingSpec\",\"cpu_bytes_to_use\":${CPU_BYTES},\"block_size\":256,\"eviction_policy\":\"${EVICT_POL}\",${MOD_FIELD}\"secondary_tiers\":[{\"type\":\"fs\",\"root_dir\":\"${KV_DIR}\",\"n_read_threads\":16,\"n_write_threads\":16}]}}"

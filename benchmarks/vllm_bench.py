@@ -20,8 +20,8 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
-from coloc_sandbox.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
-from coloc_sandbox.vllm_phase_policy import PHASE_ACTING, PHASE_IDLE, PHASE_THINKING
+from copack_agents.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
+from copack_agents.vllm_phase_policy import PHASE_ACTING, PHASE_IDLE, PHASE_THINKING
 
 from .density_stress import detect_block_device, get_block_rw_bytes, percentile
 from .workloads import build_real_code_corpus, load_or_generate_trace

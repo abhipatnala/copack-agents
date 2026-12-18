@@ -40,18 +40,18 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from coloc_sandbox.active_set import (
+from copack_agents.active_set import (
     AdmissionTimeoutError,
     SplitPhaseMemoryBudget,
 )
-from coloc_sandbox.cgroup import CgroupV2Controller
-from coloc_sandbox.config import ensure_private_dir
-from coloc_sandbox.io_gate import NVMeIOGate
-from coloc_sandbox.nvme_kv_gc import NVMeKVGarbageCollector
-from coloc_sandbox.phase_shm import PhaseMapSHM
-from coloc_sandbox.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
-from coloc_sandbox.rebalancer import scrape_vllm_metrics
-from coloc_sandbox.vllm_phase_policy import (
+from copack_agents.cgroup import CgroupV2Controller
+from copack_agents.config import ensure_private_dir
+from copack_agents.io_gate import NVMeIOGate
+from copack_agents.nvme_kv_gc import NVMeKVGarbageCollector
+from copack_agents.phase_shm import PhaseMapSHM
+from copack_agents.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
+from copack_agents.rebalancer import scrape_vllm_metrics
+from copack_agents.vllm_phase_policy import (
     PHASE_ACTING,
     PHASE_CLOSED,
     PHASE_IDLE,

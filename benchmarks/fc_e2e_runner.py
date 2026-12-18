@@ -22,8 +22,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from coloc_sandbox.config import CoordinatorConfig, PathsConfig, ensure_private_dir
-from coloc_sandbox.fc_coordinator import AgentPhase, FCCoordinator
+from copack_agents.config import CoordinatorConfig, PathsConfig, ensure_private_dir
+from copack_agents.fc_coordinator import AgentPhase, FCCoordinator
 
 from .density_stress import detect_block_device, get_block_rw_bytes, percentile
 from .kv_sim_server import CalibratedNVMeKVServer

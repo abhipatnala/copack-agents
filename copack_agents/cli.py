@@ -108,7 +108,10 @@ def cleanup_vllm_shm() -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="coloc-sandbox", description="coloc-agent-sandbox CLI")
+    parser = argparse.ArgumentParser(
+        prog="copack-agents",
+        description="copack-agents CLI",
+    )
     sub = parser.add_subparsers(dest="cmd", required=True)
 
     p_doc = sub.add_parser("doctor", help="Check Linux host prerequisites and XFS mount options")
@@ -164,8 +167,8 @@ def main(argv: list[str] | None = None) -> int:
             out = vcfg.to_kv_transfer_config(args.phase_map)
             print(json.dumps(out, indent=2))
             print(
-                f"# Configure policy via env vars: COLOC_PHASE_MAP_PATH={args.phase_map} "
-                f"COLOC_POLICY_MODE={args.policy_mode}",
+                f"# Configure policy via env vars: COPACK_PHASE_MAP_PATH={args.phase_map} "
+                f"COPACK_POLICY_MODE={args.policy_mode}",
                 file=sys.stderr,
             )
             return 0

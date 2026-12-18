@@ -16,8 +16,8 @@ import time
 from pathlib import Path
 from typing import Any
 
-from coloc_sandbox.config import CoordinatorConfig, PathsConfig
-from coloc_sandbox.fc_coordinator import AgentPhase, FCCoordinator
+from copack_agents.config import CoordinatorConfig, PathsConfig
+from copack_agents.fc_coordinator import AgentPhase, FCCoordinator
 
 
 def run_25_cycle_integrity(
