@@ -28,6 +28,11 @@ Rules that the text follows:
 The script prints the counts and exits 1 if a number has neither a source nor
 a pending mark, or if a named file or key does not exist.
 
+It also compares the \\cite keys of the text with references.bib and exits 1
+if a cited key has no entry or an entry is never cited. A key in a TeX comment
+is not a citation. Not handled: \\nocite{*} (reported as a problem), keys that
+a macro builds, \\include, and crossref fields between entries.
+
 Not counted as numbers: text inside \\texttt (identifiers, file names, versions),
 labels, references, citations, layout arguments, the draft notes, and the
 names in EXEMPT below. A number is matched to a source by value within its
@@ -43,7 +48,7 @@ import sys
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 
-from bibkeys import bib_entries, strip_comment, tex_lines
+from bibkeys import bib_entries, cite_keys, strip_comment, tex_lines
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -138,9 +143,34 @@ def id_order(cid):
     return (m.group(1), int(m.group(2))) if m else (cid, 0)
 
 
-def body_lines():
+def cite_check(lines, bib):
+    """Compare the \\cite keys of the text with the entries of the .bib file.
+
+    Returns (cited keys, problems). A problem is a cited key with no entry, or
+    an entry that no \\cite names. Keys in TeX comments do not count as cited.
+    Keys are compared exactly; a key that differs from an entry only in case
+    is reported as missing, with the entry named.
+    """
+    cited = cite_keys(lines)
+    lower = {k.lower(): k for k in bib}
+    problems = []
+    for k in cited:
+        if k == "*":
+            problems.append("\\nocite{*} cites every entry; name the keys instead")
+        elif k not in bib:
+            near = lower.get(k.lower())
+            problems.append("cited key %s has no entry in references.bib%s"
+                            % (k, " (entry %s differs only in case)" % near if near else ""))
+    used = set(cited)
+    for k in bib:
+        if k not in used:
+            problems.append("entry %s of references.bib is never cited" % k)
+    return cited, problems
+
+
+def body_lines(lines=None):
     """The lines between \\begin{document} and the bibliography, inputs expanded."""
-    lines = tex_lines(os.path.join(HERE, "main.tex"))
+    lines = lines or tex_lines(os.path.join(HERE, "main.tex"))
     start = next(i for i, l in enumerate(lines) if l[2].startswith(r"\begin{document}"))
     end = next(i for i, l in enumerate(lines) if l[2].startswith(r"\bibliographystyle"))
     return lines[start + 1:end]
@@ -148,8 +178,9 @@ def body_lines():
 
 def main():
     show = "--list" in sys.argv
+    all_lines = tex_lines(os.path.join(HERE, "main.tex"))
     blocks, cur = [], []
-    for item in body_lines():
+    for item in body_lines(all_lines):
         if item[2].strip() == "":
             if cur:
                 blocks.append(cur)
@@ -230,6 +261,13 @@ def main():
     print("numbers cut (from % cut: lines): " + str(cut_nums))
     print("numbers with no source and no pending mark: %d" % sum(
         1 for b in bad if b[2].startswith("number")))
+    cited, cite_problems = cite_check(all_lines, bib)
+    print("citation keys in the text:       %d" % len(cited))
+    print("entries in references.bib:       %d" % len(bib))
+    print("cited keys with no entry:        %d" % sum(
+        1 for p in cite_problems if p.startswith("cited key")))
+    print("entries that are never cited:    %d" % sum(
+        1 for p in cite_problems if p.startswith("entry")))
     if show:
         for path, n in sorted(files.items()):
             print("  %4d  %s" % (n, path))
@@ -237,7 +275,9 @@ def main():
         print("%s:%d: %s" % (name, no, why))
     for path in sorted(missing):
         print("missing file: " + path)
-    return 1 if bad or missing else 0
+    for p in cite_problems:
+        print("references: " + p)
+    return 1 if bad or missing or cite_problems else 0
 
 
 if __name__ == "__main__":
