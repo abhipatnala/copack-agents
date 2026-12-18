@@ -1,0 +1,209 @@
+% related-work.tex -- Related Work section, draft 1 (2026-12-18).
+% Needs from the paper preamble: cite, booktabs, xcolor, and the \pending macro.
+% Every statement about another work is taken from a survey in P/lit/ and is
+% followed by a comment "% src: <file>:<line>". Paths are relative to P.
+% \pending{RW<n>}{...} marks a statement about CoPack that rests on an experiment
+% that has not run; P/paper-parts/related-work-notes.md lists each id.
+%
+% Placed in paper-ieee/ without a change to any sentence. Added here only:
+%   - the \draftnote line under the section head;
+%   - the experiment ids after each RW id, as "RW<n>; <experiment ids>";
+%   - one "% src: cited:<key> :: <values>" line for each number that is quoted
+%     from a cited work, in the form check_sources.py reads. The draft's own
+%     "% src: <survey file>:<line>" comments are kept as they were; the survey
+%     files are working notes that are not part of this repository.
+
+\section{Related Work}
+\label{sec:related}
+
+\noindent\draftnote{the statements about other work in this section are under check against the cited papers.}
+
+\textbf{Sandbox memory and restore.}
+Ambar~\cite{can2026ambar} moves the memory of idle sandboxes to CXL memory, compressed memory or an NVMe SSD, by agent state and predicted idle time.
+% src: lit/a-snapshot-restore.md:16-17; lit/e-agent-serving.md:860
+It writes only dirty and new pages as a delta to each sandbox's snapshot, restores hot pages before the next tool, and admits $5.9\times$ more agents per server.
+% src: lit/a-snapshot-restore.md:17, :19; lit/b-memory-overcommit.md:48
+Mooring~\cite{kim2026mooring} keeps waiting Firecracker sandboxes' pages in CXL memory, where the next command reads them in place,
+% src: lit/a-snapshot-restore.md:42; lit/b-memory-overcommit.md:55
+and TenonAgent~\cite{zhang2026tenonagent} tears an idle sandbox down and rebuilds it, keeping the workspace but not process memory.
+% src: lit/b-memory-overcommit.md:75
+REAP~\cite{ustiugov2021reap} prefetches a recorded working set on snapshot restore,
+% src: lit/a-snapshot-restore.md:69, :71
+and TrEnv-X~\cite{huang2026trenvx} shares a read-only base across agent VMs, with kernel changes.
+% src: lit/a-snapshot-restore.md:78, :81-82
+CoPack \pending{RW5; E-MEM-3}{also writes only dirty pages}, from Firecracker diff snapshots~\cite{firecracker2026snapshotdoc}, but takes each agent's delta against one golden snapshot shared by all agents and exits the VMM process while the agent is frozen, on stock Linux without CXL.
+% src: lit/a-snapshot-restore.md:27, :88
+% src (what is left): plan/positioning.md part 2 row B; lit/a-snapshot-restore.md:36, :123
+% src: cited:can2026ambar :: 5.9
+
+\textbf{Managed suspend.}
+AWS Lambda MicroVMs~\cite{aws2026lambdamicrovms} ships suspend and resume for agent sandboxes: it preserves the memory and disk state of an idle Firecracker microVM and restores it when traffic arrives;
+% src: lit/f-sandboxes-colocation.md:270
+% src: lit/a-snapshot-restore.md:52, :55, :61
+its documentation gives resume time only as ``sub-second to single-digit seconds'' and does not say whether a suspend writes a delta or a full image.
+% src: lit/f-sandboxes-colocation.md:42, :46; lit/a-snapshot-restore.md:59
+E2B~\cite{e2b2026persistence} documents about 4\,s per GiB to pause a Firecracker sandbox and about 1\,s to resume.
+% src: lit/a-snapshot-restore.md:94
+CoPack does not present suspend and resume as new: it freezes on memory pressure on a single host and keeps a delta on local NVMe, \pending{RW1; E-LAMBDA-1, E-MEM-7}{and we measure Lambda MicroVMs as a baseline}.
+% src (what is left): lit/a-snapshot-restore.md:62-63; plan/positioning.md part 2 row G
+% src: cited:e2b2026persistence :: 4; 1
+
+\textbf{Swap and overcommit.}
+TideSand~\cite{li2026tidesand} reclaims 80\% of a waiting container sandbox's resident memory to swap without stopping its processes, at 3.8--10$\times$ the throughput of strict reservation.
+% src: lit/b-memory-overcommit.md:68-69
+TMO~\cite{weiner2022tmo} drives offload to zswap~\cite{linux_zswap} or SSD from pressure stall information.
+% src: lit/b-memory-overcommit.md:113, :116
+Published per-VM overheads count user space: about 3\,MB for the Firecracker VMM process~\cite{agache2020firecracker} and, in Ambar, 29--78\% of sandbox memory for per-VM host processes.
+% src: lit/b-memory-overcommit.md:16, :18
+CoPack does not claim that swap-based packing fails; it adds a measurement we did not find in these works: the host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges per live idle microVM, \pending{RW2; E-MEM-6, E-MEM-1}{which swap leaves unchanged and process exit returns}.
+% src: lit/b-memory-overcommit.md:22, :34, :146
+% src (must not claim): plan/positioning.md part 3 item 12
+% src: cited:li2026tidesand :: 80; 3.8; 10
+% src: cited:agache2020firecracker :: 3
+% src: cited:can2026ambar :: 29; 78
+
+\textbf{KV-cache management.}
+vLLM~\cite{kwon2023pagedattention} offloads KV blocks to a CPU tier backed by files and documents a hook for out-of-tree eviction policies there~\cite{vllm2026kvoffloading}.
+% src: lit/c-kv-cache.md:16, :92
+Earlier systems keep, swap or evict a paused agent's KV by memory waste, workflow position or predicted tool return~\cite{abhyankar2024infercept,pan2025kvflow,bian2026tokencake}.
+% src: lit/c-kv-cache.md:69, :60, :70
+Continuum~\cite{li2026continuum} pins a request's KV in GPU memory for a time-to-live from a cost model of reload cost, queueing delay and observed tool durations.
+% src: lit/c-kv-cache.md:32-33
+TripleKV~\cite{jaiswal2026triplekv} extends the vLLM offloading connector that CoPack also uses: it predicts when each tool call ends, prefetches the agent's KV from SSD into DRAM, and protects it there.
+% src: lit/c-kv-cache.md:22-23, :25, :27
+Interlace~\cite{zhao2026interlace} reclaims host KV when a workflow reports its end,
+% src: lit/c-kv-cache.md:50, :53
+and EfficientAgent~\cite{shao2026efficientagent} shows that a host tier below the pool's reuse working set makes offload no better than recomputation.
+% src: lit/c-kv-cache.md:41; lit/e-agent-serving.md:2333
+CoPack's policy is a simpler member of this family: it only reorders eviction in vLLM's CPU tier through that hook, without prefetch or pinning, and differs in its signal source, the host coordinator that also freezes the sandboxes under the same RAM cap.
+% src: lit/c-kv-cache.md:27, :127; lit/e-agent-serving.md:2347
+% src (what is left): lit/c-kv-cache.md:126; plan/positioning.md part 2 row D
+
+\textbf{Scheduling.}
+Agentix~\cite{luo2026agentix-nsdi}, first posted as Autellix, schedules by agent program: it ranks a call by the service its program has received, uses preemptive multi-level queues, and promotes a call when its program's wait-to-service ratio passes a threshold.
+% src: lit/d-scheduling.md:48-49; lit/e-agent-serving.md:816, :821, :823
+VTC~\cite{sheng2024vtc} bounds the difference in token service between backlogged clients, and Justitia~\cite{yang2025justitia} stamps each agent with a virtual finish time on a GPS virtual clock.
+% src: lit/d-scheduling.md:30-31, :58, :60
+Liu et al.~\cite{liu2026agingcp} order prefill by a static key of arrival time and weighted remaining prefill, which ages queued requests.
+% src: lit/d-scheduling.md:67, :69
+CoPack's key is of this last kind, an earliest-deadline order~\cite{liu1973edf} with a capped size term and no fairness among agents; it adds only the form, one integer computed at submission for unmodified vLLM's priority field, with a stated bound on how far a later arrival can cut in.
+% src: lit/d-scheduling.md:24, :103, :130
+% src (what is left): lit/d-scheduling.md:21, :125; plan/positioning.md part 2 row E
+
+\textbf{Co-location.}
+Heracles~\cite{lo2015heracles} and PARTIES~\cite{chen2019parties} isolate latency-critical services under co-location, PARTIES also by memory capacity and disk bandwidth,
+% src: lit/f-sandboxes-colocation.md:127, :135
+and CoTail~\cite{cheng2026cotail} measures how co-located CPU workloads slow single-GPU LLM serving.
+% src: lit/f-sandboxes-colocation.md:149, :151
+The sandbox-memory systems above run the model elsewhere or replay its latency (Table~\ref{tab:related}).
+% src: lit/b-memory-overcommit.md:148; lit/e-agent-serving.md:2337
+AgentSysBench~\cite{chang2026llminferenceagenticworkloads} runs sandboxes and inference on one server, measures it and offloads sandbox state during LLM calls, but builds no KV policy,
+% src: lit/e-agent-serving.md:939, :943
+and NVIDIA's OpenShell playbook~\cite{nvidia2026openshell} runs a sandboxed agent beside a local vLLM on one DGX Spark.
+% src: lit/f-sandboxes-colocation.md:184, :186
+We found no system that manages sandbox memory, a KV tier and NVMe I/O under one policy.
+% src: lit/e-agent-serving.md:22, :2337
+\pending{RW3; E-COLO-1}{CoPack does so in a limited form on one host}: one phase table feeds the sandbox reaper and the KV eviction hook, and a gate makes sandbox delta I/O yield to KV reloads on the shared SSD, while RAM does not yet move between the two budgets.
+% src (what is left): lit/e-agent-serving.md:2337, :2340; plan/positioning.md part 2 row F
+
+% ---- Comparison table -----------------------------------------------------
+% A dash means that no survey checked the cell. "n/a" means that the system
+% has no such part. Sources for each row follow the table.
+\begin{table*}[t]
+\caption{Closest systems against CoPack. A dash marks a cell that our survey did not check; n/a marks a part the system does not have.}
+\label{tab:related}
+\centering
+\footnotesize
+\begin{tabular}{@{}l p{2.3cm} p{2.7cm} p{2.4cm} p{2.7cm} p{3.3cm}@{}}
+\toprule
+System & Manages & Idle sandbox process & Where the LLM runs & Engine changes & Evaluation scale \\
+\midrule
+Ambar~\cite{can2026ambar}
+  & \raggedright Sandbox memory
+  & \raggedright Kept; pages tiered or compressed
+  & \raggedright Separate GPU servers
+  & \raggedright ---
+  & \raggedright 965 agents, 2\,h, one 96-core server with CXL memory \tabularnewline
+Mooring~\cite{kim2026mooring}
+  & \raggedright Sandbox memory
+  & \raggedright Kept; pages in CXL memory
+  & \raggedright None; recorded gaps replayed
+  & \raggedright n/a
+  & \raggedright 1,540 sessions, 60\,min, two servers \tabularnewline
+TenonAgent~\cite{zhang2026tenonagent}
+  & \raggedright Sandbox memory
+  & \raggedright Exits; process memory dropped
+  & \raggedright Remote service
+  & \raggedright n/a
+  & \raggedright Bursts to $8.6\times$ memory oversubscription in 8--16\,GiB VMs \tabularnewline
+AgentSysBench~\cite{chang2026llminferenceagenticworkloads}
+  & \raggedright Sandbox memory, during LLM calls
+  & \raggedright ---
+  & \raggedright Same server, not managed jointly
+  & \raggedright ---
+  & \raggedright Ten applications, each on one GPU server \tabularnewline
+Continuum~\cite{li2026continuum}
+  & \raggedright KV in GPU memory; request order
+  & \raggedright n/a
+  & \raggedright A100, H100, B200 GPUs
+  & \raggedright vLLM scheduler, about 1k lines
+  & \raggedright SWE-Bench, BFCL and OpenHands traces on 1--8 GPUs \tabularnewline
+TripleKV~\cite{jaiswal2026triplekv}
+  & \raggedright KV in DRAM and SSD tiers
+  & \raggedright n/a
+  & \raggedright One H100 GPU
+  & \raggedright vLLM offloading connector, about 3,000 lines
+  & \raggedright 12--20 agents on four agent benchmarks \tabularnewline
+Agentix~\cite{luo2026agentix-nsdi}
+  & \raggedright Request scheduling
+  & \raggedright n/a
+  & \raggedright 1--8 A100 GPUs
+  & \raggedright vLLM scheduler and swap kernel
+  & \raggedright ShareGPT, BFCL and LATS programs \tabularnewline
+\midrule
+CoPack
+  & \raggedright Sandbox memory; eviction order of the CPU KV tier
+  & \raggedright Exits; memory kept as a delta
+  & \raggedright \pending{RW3; E-COLO-1}{Same host}
+  & \raggedright None: policy hook and priority field
+  & \raggedright \pending{RW4; E-MEM-4, E-KV-1}{1,024 microVMs under a 5\,GiB cap; one L4 GPU, 48--96 agents} \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table*}
+% Table sources.
+% Ambar: manages lit/e-agent-serving.md:2284; process lit/a-snapshot-restore.md:29, lit/e-agent-serving.md:884
+%   (lit/b-memory-overcommit.md:50 adds that Ambar does not say whether the VMM process stays alive in the SSD tier);
+%   LLM lit/a-snapshot-restore.md:18; engine changes not checked; scale lit/a-snapshot-restore.md:18, lit/e-agent-serving.md:865, :867.
+% Mooring: process lit/b-memory-overcommit.md:136; LLM lit/b-memory-overcommit.md:148; scale lit/a-snapshot-restore.md:44.
+% TenonAgent: process lit/b-memory-overcommit.md:75, :138; LLM lit/b-memory-overcommit.md:148, lit/e-agent-serving.md:2285;
+%   scale lit/b-memory-overcommit.md:77-78.
+% AgentSysBench: manages and LLM lit/e-agent-serving.md:939, :965; offload mechanism not described, lit/e-agent-serving.md:943;
+%   scale lit/e-agent-serving.md:941, :946.
+% Continuum: manages lit/c-kv-cache.md:32-33; sandbox lit/e-agent-serving.md:2273; engine lit/c-kv-cache.md:117; scale lit/c-kv-cache.md:34.
+% TripleKV: manages lit/c-kv-cache.md:22; sandbox lit/e-agent-serving.md:2266; engine lit/c-kv-cache.md:116; scale lit/c-kv-cache.md:24.
+% Agentix: manages and engine lit/e-agent-serving.md:823; sandbox lit/e-agent-serving.md:841; LLM and scale lit/e-agent-serving.md:826-828.
+% CoPack: lit/e-agent-serving.md:2318; lit/c-kv-cache.md:121, :127; audit/memory-side.md:13.
+% The gate sentence in the text follows audit/memory-side.md:49 (merge and prefetch yield while a request is in prefill).
+% src: cited:can2026ambar :: 965; 2; 96
+% src: cited:kim2026mooring :: 1540; 60
+% src: cited:zhang2026tenonagent :: 8.6; 8; 16
+% src: cited:li2026continuum :: 1; 8
+% src: cited:jaiswal2026triplekv :: 3000; 12; 20
+% src: cited:luo2026agentix-nsdi :: 1; 8
+
+% ---- Citation keys used in this file (survey keys; a key map may rename them) ----
+% can2026ambar kim2026mooring zhang2026tenonagent ustiugov2021reap
+% huang2026trenvx firecracker2026snapshotdoc
+% aws2026lambdamicrovms e2b2026persistence li2026tidesand weiner2022tmo
+% linux_zswap agache2020firecracker linux_cgroupv2
+% kwon2023pagedattention vllm2026kvoffloading abhyankar2024infercept
+% pan2025kvflow bian2026tokencake li2026continuum jaiswal2026triplekv
+% zhao2026interlace shao2026efficientagent luo2026agentix-nsdi
+% sheng2024vtc yang2025justitia liu2026agingcp liu1973edf lo2015heracles
+% chen2019parties cheng2026cotail chang2026llminferenceagenticworkloads
+% nvidia2026openshell
+% (32 keys. Shortlist keys not used here, for the sections that cite them:
+%  wu2026tide stojkovic2026uvac zheng2026agentcgroup ao2022faasnap
+%  vrable2005potemkin waldspurger2002esx fu2026kvtether xia2026mori
+%  tiwari2026cachewiseunderstandingworkloadsoptimizing belady1966study
+%  nvidia2026dgxspark vllm2026security addagada2026kvgov.)

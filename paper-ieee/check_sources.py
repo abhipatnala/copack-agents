@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Check that every number in main.tex has a named source or a pending mark.
+"""Check that every number in the paper has a named source or a pending mark.
 
-Rules that main.tex follows:
+The paper is main.tex and every file it reads with \\input (related-work.tex).
+
+Rules that the text follows:
 
 * A block is a run of lines with no blank line in it (a paragraph, a table,
   a figure, an equation, a list).
@@ -12,19 +14,26 @@ Rules that main.tex follows:
       code:<path>      a file in this repo (a design constant, a setting,
                        a workload parameter or a line count; not a measurement)
       derived          arithmetic on numbers that have a source in the paper
-* A number with no source is wrapped in \\pending{<claim id>}{<text>}. Claim ids
-  are rows of the claims tables of the two audits: M<n> memory, I<n> inference.
+      cited:<key>      a number that another work reports, quoted with a
+                       citation; <key> is an entry of references.bib
+* A number with no source is wrapped in \\pending{<id>}{<text>}. <id> is a
+  claim id, or "<claim id>; <experiment ids>". Claim ids: M<n> and I<n> are
+  rows of the claims tables of the memory and inference audits; RW<n> are the
+  open statements of the Related Work draft.
 * A number that was cut from the text is recorded as
       % cut: <claim id or reason> :: <value>; ...
+* A comment that starts with "% src:" but has no "::" is a free-form note
+  (the Related Work draft uses these for its survey sources). It is ignored.
 
 The script prints the counts and exits 1 if a number has neither a source nor
-a pending mark, or if a named file does not exist.
+a pending mark, or if a named file or key does not exist.
 
 Not counted as numbers: text inside \\texttt (identifiers, file names, versions),
-labels, references, citations, layout arguments, and the names in EXEMPT below.
-A number is matched to a source by value within its block, so two equal values
-in one block share one source line. The script does not open the results
-files: it checks that each number names a source, not that the value is right.
+labels, references, citations, layout arguments, the draft notes, and the
+names in EXEMPT below. A number is matched to a source by value within its
+block, so two equal values in one block share one source line. The script
+does not open the results files or the cited works: it checks that each
+number names a source, not that the value is right.
 
 Usage: python3 check_sources.py [--list]      (standard library only)
 """
@@ -33,6 +42,8 @@ import re
 import sys
 from collections import Counter
 from decimal import Decimal, InvalidOperation
+
+from bibkeys import bib_entries, strip_comment, tex_lines
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(HERE)
@@ -44,13 +55,14 @@ EXEMPT = [
     r"\b14B\b", r"\b7B\b", r"\bFP16\b", r"RAID-0", r"SHA-256", r"HMAC-SHA256",
     r"\bp50\b", r"\bp95\b", r"Shrt95", r"Hvy95", r"t_0", r"\\mathbb\{1\}",
     r"\bT4\b", r"\bT5\b", r"\\S\b",
+    r"\b[AHB]\d{3}\b",  # GPU model names: A100, H100, B200
+    r"\bE2B\b",         # a product name
 ]
-# Commands whose arguments are layout, labels or identifiers.
-STRIP_CMDS = [
-    (r"\\(?:label|ref|cite|bibliographystyle|bibliography|includegraphics"
-     r"|begin|end|texttt|pendingnote)", None),
-]
+# Commands whose arguments are layout, labels, identifiers or draft notes.
+STRIP_ALL = (r"\\(?:label|ref|cite|bibliographystyle|bibliography|includegraphics"
+             r"|begin|end|texttt|pendingnote|draftnote)")
 NUM = re.compile(r"\d+(?:\.\d+)?")
+SRC = re.compile(r"%\s*(src|cut):\s*(.*?)\s*::\s*(.*)$")
 
 
 def norm(tok):
@@ -74,7 +86,7 @@ def take_group(s, i):
     return s[i + 1:], len(s)
 
 
-def strip_command(s, name_re, nargs, keep_last=False):
+def strip_command(s, name_re, nargs):
     """Remove \\name[opt]{arg}... (nargs brace groups; all groups if None)."""
     out, pos = [], 0
     for m in re.finditer(name_re, s):
@@ -84,11 +96,11 @@ def strip_command(s, name_re, nargs, keep_last=False):
         i = m.end()
         while i < len(s) and s[i] == "[":
             i = s.index("]", i) + 1
-        kept, n = "", 0
+        n = 0
         while i < len(s) and s[i] == "{" and (nargs is None or n < nargs):
-            kept, i = take_group(s, i)
+            _, i = take_group(s, i)
             n += 1
-        out.append(" " + kept + " " if keep_last else " ")
+        out.append(" ")
         pos = i
     out.append(s[pos:])
     return "".join(out)
@@ -110,7 +122,7 @@ def split_pending(s):
 
 
 def numbers(s):
-    s = strip_command(s, STRIP_CMDS[0][0], None)
+    s = strip_command(s, STRIP_ALL, None)
     s = strip_command(s, r"\\(?:setlength|resizebox)", 2)
     s = strip_command(s, r"\\multicolumn", 2)
     s = re.sub(r"\[[tbhp!]+\]", " ", s)
@@ -121,30 +133,41 @@ def numbers(s):
     return [norm(t) for t in NUM.findall(s)]
 
 
+def id_order(cid):
+    m = re.match(r"([A-Za-z]+)(\d+)", cid)
+    return (m.group(1), int(m.group(2))) if m else (cid, 0)
+
+
+def body_lines():
+    """The lines between \\begin{document} and the bibliography, inputs expanded."""
+    lines = tex_lines(os.path.join(HERE, "main.tex"))
+    start = next(i for i, l in enumerate(lines) if l[2].startswith(r"\begin{document}"))
+    end = next(i for i, l in enumerate(lines) if l[2].startswith(r"\bibliographystyle"))
+    return lines[start + 1:end]
+
+
 def main():
     show = "--list" in sys.argv
-    lines = open(os.path.join(HERE, "main.tex"), encoding="utf-8").read().split("\n")
-    start = next(i for i, l in enumerate(lines) if l.startswith(r"\begin{document}"))
-    end = next(i for i, l in enumerate(lines) if l.startswith(r"\bibliographystyle"))
     blocks, cur = [], []
-    for no in range(start + 1, end):
-        if lines[no].strip() == "":
+    for item in body_lines():
+        if item[2].strip() == "":
             if cur:
                 blocks.append(cur)
             cur = []
         else:
-            cur.append((no + 1, lines[no]))
+            cur.append(item)
     if cur:
         blocks.append(cur)
 
+    bib = bib_entries(open(os.path.join(HERE, "references.bib"), "rb").read())
     counts, bad, missing = Counter(), [], set()
-    pend_marks, pend_nums, cut_nums = Counter(), 0, 0
+    pend_marks, pend_exps, pend_nums, cut_nums = Counter(), Counter(), 0, 0
     files = Counter()
     for block in blocks:
         text, src = [], []
-        for no, line in block:
+        for name, no, line in block:
             st = line.strip()
-            m = re.match(r"%\s*(src|cut):\s*(.*?)\s*::\s*(.*)$", st)
+            m = SRC.match(st)
             if m:
                 vals = [norm(v.strip().lstrip("+-")) for v in m.group(3).split(";") if v.strip()]
                 if m.group(1) == "cut":
@@ -157,8 +180,14 @@ def main():
                     cat, path = "code", where[5:].split()[0]
                 elif where.startswith("derived"):
                     cat, path = "derived", None
+                elif where.startswith("cited:"):
+                    cat, path = "cited", None
+                    key = where[6:].split()[0]
+                    if key not in bib:
+                        bad.append((name, no, "cited:%s is not an entry of references.bib" % key))
+                        continue
                 else:
-                    bad.append((no, "unknown source kind: " + where))
+                    bad.append((name, no, "unknown source kind: " + where))
                     continue
                 if path and not os.path.exists(os.path.join(REPO, path)):
                     missing.add(path)
@@ -166,14 +195,17 @@ def main():
             elif st.startswith("%"):
                 continue
             else:
-                # drop a trailing TeX comment, keep \% signs
-                text.append((no, re.sub(r"(?<!\\)%.*$", "", line)))
-        body = " ".join(t for _, t in text)
+                text.append((name, no, strip_comment(line)))
+        body = " ".join(t for _, _, t in text)
         body, marks = split_pending(body)
         for cid, inner in marks:
-            pend_marks[cid] += 1
+            claim, _, exps = cid.partition(";")
+            pend_marks[claim.strip()] += 1
+            for e in exps.split(","):
+                if e.strip():
+                    pend_exps[e.strip()] += 1
             pend_nums += len(numbers(inner))
-        first = text[0][0] if text else block[0][0]
+        first = text[0][:2] if text else block[0][:2]
         for tok in numbers(body):
             for cat, path, vals in src:
                 if tok in vals:
@@ -182,25 +214,27 @@ def main():
                         files[path] += 1
                     break
             else:
-                bad.append((first, "number %s has no source in the block that starts here" % tok))
+                bad.append(first + ("number %s has no source in the block that starts here" % tok,))
 
-    backed = counts["results"] + counts["code"] + counts["derived"]
+    backed = sum(counts.values())
     print("numbers with a source:           %d" % backed)
     print("  results file (measured):       %d" % counts["results"])
     print("  code (constant, setting):      %d" % counts["code"])
     print("  derived (arithmetic):          %d" % counts["derived"])
+    print("  cited work (quoted, not ours): %d" % counts["cited"])
     print("pending marks:                   %d" % sum(pend_marks.values()))
     print("  numbers inside pending marks:  %d" % pend_nums)
-    print("  claim ids: " + ", ".join("%s x%d" % kv for kv in sorted(
-        pend_marks.items(), key=lambda kv: (kv[0][0], int(re.sub(r"\D", "", kv[0]) or 0)))))
+    print("  claim ids: " + ", ".join(
+        "%s x%d" % kv for kv in sorted(pend_marks.items(), key=lambda kv: id_order(kv[0]))))
+    print("  experiment ids named: " + (", ".join(sorted(pend_exps)) or "none"))
     print("numbers cut (from % cut: lines): " + str(cut_nums))
     print("numbers with no source and no pending mark: %d" % sum(
-        1 for _, why in bad if why.startswith("number")))
+        1 for b in bad if b[2].startswith("number")))
     if show:
         for path, n in sorted(files.items()):
             print("  %4d  %s" % (n, path))
-    for no, why in bad:
-        print("main.tex:%d: %s" % (no, why))
+    for name, no, why in bad:
+        print("%s:%d: %s" % (name, no, why))
     for path in sorted(missing):
         print("missing file: " + path)
     return 1 if bad or missing else 0
