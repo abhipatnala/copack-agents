@@ -87,8 +87,9 @@ The draft says which of its numbers are open:
   audits of the draft: `M<n>` memory side, `I<n>` inference side. `RW<n>` are
   the open statements of the Related Work draft; they are written
   `RW<n>; <experiment ids>`, with the ids of the experiment plan.
-- `\draftnote{<text>}` prints a one-line note about a whole section. Related
-  Work carries one: its statements about other work are under check.
+- `\draftnote{<text>}` prints a one-line note about a whole section. No
+  section uses it now. Related Work was checked against the cited papers; a
+  `% check: S<n>` comment beside each statement names its row in that check.
 - `\pendingnote{<claim id>}{<note>}` prints a one-line note that names the
   experiment that settles the claim.
 - Every other number has a source. Each block of `main.tex` (a paragraph, a
@@ -136,7 +137,7 @@ Text (after the port; `git log -- paper-ieee/main.tex` has one commit for each):
 | Limitations | A paragraph on the shared engine process and what the salt does not cover |
 | AI use | A "Use of AI Disclosure" section, as a draft for the authors to complete |
 | Bibliography | New keys; `references.bib` is the cited subset of the merged, source-checked bibliography (all 17 upstream entries changed) |
-| Related Work | Replaced by `related-work.tex`, a draft from literature surveys with a comparison table; its statements about other work are under check |
+| Related Work | Replaced by `related-work.tex`, written from literature surveys with a comparison table, then corrected against the cited papers |
 
 Not changed: the title, the thesis of the abstract, the framing of the
 introduction, and the figure files, which are byte copies of `paper/figures/`.
