@@ -54,6 +54,9 @@ TideSand~\cite{li2026tidesand} reclaims 80\% of a waiting container sandbox's re
 TMO~\cite{weiner2022tmo} drives offload to zswap~\cite{linux_zswap} or SSD from pressure stall information.
 % src: lit/b-memory-overcommit.md:113, :116
 Published per-VM overheads count user space: about 3\,MB for the Firecracker VMM process~\cite{agache2020firecracker}. Ambar attributes 29--78\% of a VM sandbox's memory to per-VM host processes.
+% Check row S13b (cannot tell; safe wording).
+Mooring does move per-VM host-kernel memory: its KVM patches allocate a VM's EPT pages from the CXL pool~\cite{kim2026mooring}.
+% Check row S14 (risk): "KVM patches allocate a VM's EPT pages from the pool" (Mooring, arXiv 2612.21578, Sec. V).
 % src: lit/b-memory-overcommit.md:16, :18
 CoPack does not claim that swap-based packing fails; it adds a measurement we did not find in these works: the host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges per live idle microVM, \pending{RW2; E-MEM-6, E-MEM-1}{which swap leaves unchanged and process exit returns}.
 % src: lit/b-memory-overcommit.md:22, :34, :146
