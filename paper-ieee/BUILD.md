@@ -108,7 +108,11 @@ The draft says which of its numbers are open:
   that is wrong as written. Ids are rows of the claims tables of the two
   audits of the draft: `M<n>` memory side, `I<n>` inference side. `P<n>` is
   item n of the must-not-claim list of the positioning memo, used where no
-  audit row fits. A mark in the body names the experiment that settles it,
+  audit row fits. `C-<name>` is a row of the claims table of the experiment
+  plan. A third field, after a second semicolon, says what a working number
+  rests on today, for example `table R1, seven runs`. A placeholder such as
+  `[x]` stands for a number that no run has given yet.
+  A mark in the body names the experiment that settles it,
   as `<claim id>; <experiment ids>`. `RW<n>` are
   the open statements of the Related Work draft; they are written
   `RW<n>; <experiment ids>`, with the ids of the experiment plan.
@@ -173,25 +177,26 @@ claims publication.
 
 ## Known issues
 
-- Upstream has no keyword list, so there is no `IEEEkeywords` block.
-- The abstract has two paragraphs and carries draft notes. IEEE abstracts are
-  one paragraph.
-- The figures still use the name "VFT" for the priority rule.
-- Related Work writes "CoPack"; the other sections write "CoPack-Agents".
-- The draft is longer than an 11-page venue limit that counts references
-  (see the page count that `build.sh` prints). The draft marks and notes add
-  length.
-- Table III is about 72 pt wider than the text at its natural size. The scaled
-  table has very small type.
-- One overfull line of 4.7 pt in Section III-B (the paragraph that starts
-  "Inside vLLM 0.35.0").
-- Many underfull lines in the narrow column, caused by long `\texttt` names
-  that cannot break.
-- Two hyperref warnings: `\texttt` in section titles is not allowed in PDF
-  bookmarks. The bookmarks drop the formatting.
-- `\mathbb{1}` in Eq. 3 uses the AMS blackboard font, which has no digit 1.
-  This is the same as upstream.
-- The figure PDFs embed Helvetica Neue and Arial subsets from the tool that
-  drew them.
+- There is no `IEEEkeywords` block.
+- The page count of the 11-page builds is below 11 today, because the
+  evaluation and the conclusion are notes that wait for runs. The draft marks
+  and notes add length that will go.
+- Figure 1 is the figure of the earlier draft at full width. It names classes
+  and labels the priority rule "VFT". It will be redrawn in one column.
+- Related Work spells out "CoPack"; the new sections use the macro `\sys`,
+  which prints the same name.
+- The anonymous build removes the author block and the repository link. The
+  system name and the file names in the text stay, and the public repository
+  carries that name. The authors must decide whether that is enough for a
+  double-blind review.
+- The working numbers of Section II come from a pilot whose tables are not in
+  this repository. Each is a `\pending` mark that names the table and the
+  number of runs. They become `% src:` lines when the result files land.
+- Appendix A (arXiv build) holds the formulas in the wording of the earlier
+  draft. One overfull line of 4.7 pt is in it (the paragraph that starts
+  "Inside vLLM 0.35.0"), and `\mathbb{1}` in its last equation uses a font
+  with no digit 1.
+- The figure PDF embeds Helvetica Neue and Arial subsets from the tool that
+  drew it.
 - `paper/main.tex` itself does not build in this image, which has no
   `acmart.cls`.
