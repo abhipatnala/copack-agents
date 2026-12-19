@@ -66,6 +66,14 @@
 \DeclareRobustCommand{\pendingblock}[2]{{\color{pendingcolor}#2}}
 \DeclareRobustCommand{\pendingnote}[2]{{\color{pendingcolor}\footnotesize\textsf{[Open, #1: #2]}}}
 \DeclareRobustCommand{\draftnote}[1]{{\color{pendingcolor}\footnotesize\textsf{[Draft: #1]}}}
+% --- Second author --------------------------------------------------------
+% The printed name, the affiliation line and the contact line of the second
+% author, in one place. The owner sets them; until then each prints a draft
+% mark. Filling these three macros is the whole change. The anonymous build
+% does not use them.
+\newcommand{\secondauthorname}{\draftnote{second author: name, set by the owner}}
+\newcommand{\secondauthoraffil}{\draftnote{second author: affiliation, set by the owner}}
+\newcommand{\secondauthorcontact}{\draftnote{second author: contact line, set by the owner}}
 \newcommand{\pendinglegend}{\par\smallskip\noindent{\color{pendingcolor}\footnotesize\textsf{Draft status: text in this colour is not yet backed by a results file or is known to be wrong as written. The bracketed id names the open claim, then the experiment that settles it, then what a working number rests on today. A placeholder such as [x] stands for a number that no run has given yet.}}}
 % -------------------------------------------------------------------------
 
@@ -79,7 +87,11 @@
 \else
 \author{\IEEEauthorblockN{Avinash Patnala}
 \IEEEauthorblockA{Independent Researcher — CoPack-Agents (\texttt{v0.0.1}) Technical Report\\
-\texttt{copack-agents@users.noreply.github.com}}}
+\texttt{copack-agents@users.noreply.github.com}}
+\and
+\IEEEauthorblockN{\secondauthorname}
+\IEEEauthorblockA{\secondauthoraffil\\
+\secondauthorcontact}}
 \fi
 
 \maketitle
