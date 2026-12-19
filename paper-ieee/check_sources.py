@@ -18,8 +18,9 @@ Rules that the text follows:
                        citation; <key> is an entry of references.bib
 * A number with no source is wrapped in \\pending{<id>}{<text>}. <id> is a
   claim id, or "<claim id>; <experiment ids>". Claim ids: M<n> and I<n> are
-  rows of the claims tables of the memory and inference audits; RW<n> are the
-  open statements of the Related Work draft.
+  rows of the claims tables of the memory and inference audits; P<n> is item
+  n of the must-not-claim list of the positioning memo; RW<n> are the open
+  statements of the Related Work draft.
 * A number that was cut from the text is recorded as
       % cut: <claim id or reason> :: <value>; ...
 * A comment that starts with "% src:" but has no "::" is a free-form note
