@@ -1,0 +1,7 @@
+\section{Conclusion}
+\label{sec:conclusion}
+
+Co-locating stateful agent sandboxes with a local LLM on one tight-RAM Linux host meets \pending{M1; E-MEM-1}{kernel-metadata OOM walls under swap} and two limits of the stock engine that prior work already describes: a CPU staging buffer too small for one prompt beside eviction that ignores agent phase, and \pending{I8; E-KV-1}{Turn-0 starvation under a static shortest-prefill-first key}. On a nested-KVM host, CoPack-Agents (\texttt{v0.0.1}) \pending{M4; E-MEM-4}{packs $1{,}024$ calibrated C and $512$ Python~3.14 Firecracker microVMs inside $5.0\text{ GiB}$ RAM with flat kernel overhead} through explicit zero-swap dirty-delta freeze/exit. On a separate GPU host with OS-process sandboxes, and in single runs, combining shared-memory phase signaling, \texttt{auto\_belady} eviction, a deadline priority rule, and an NVMe I/O gate improves makespan and KV hit rate on a mixed coding fleet when active KV fits within the CPU+GPU pool. The two halves have not yet run together on one host. Our measurements also clarify the next structural step: replacing \texttt{vLLM}'s startup-pinned CPU KV allocation with elastic slabs so idle RAM can shift dynamically between KV cache and sandboxes under heavy load.
+% src: results/density_c_1024.summary.json :: 1024
+% src: results/density_py.summary.json :: 512
+% src: code:copack_agents/config.py :: 5.0

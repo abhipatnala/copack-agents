@@ -1,0 +1,10 @@
+% Section VI. The paragraph on the shared engine process is kept from the
+% earlier draft. The static-KV discussion, the rebalancer paragraph and the
+% roadmap list of that draft are not in this build.
+\section{Threats to Validity and Limitations}
+\label{sec:limits}
+
+\draftnote{the list of threats is the next step. The statements on the static split and on host-CPU contention wait for E-COLO-1 (cells E to H, and M).}
+
+\textbf{Shared engine process.} All co-located agents send their requests to one \texttt{vLLM} process, so they share its scheduler, its GPU, its CPU KV buffer and its NVMe directory. Per-agent cache salting removes one channel between them: prefix-cache reuse, and the timing signal that such reuse gives. It does not cover the rest. The priority integer of a request depends on other agents' prompt sizes and deferrals, and \texttt{auto\_belady} evicts by other agents' phases, so the latency one agent sees carries information about the others. Nothing forces a caller to use the salt of \texttt{CacheSaltRegistry}, because no gateway sits in front of \texttt{vLLM}. We did not check that offloaded blocks on the CPU and NVMe tiers are keyed by the salted hash. The salt is the first $16$ bytes of the MAC, and per-agent salts give up prefix sharing between agents, including a common system prompt; we have not measured that cost. Agents that do not trust each other need one engine process per trust domain. The sandbox side has the same limit: forks share one read-only golden snapshot and the user-space random state it holds, and we have not analysed timing channels through that shared image, so one golden snapshot should serve one trust domain.
+% src: code:copack_agents/priority_proxy.py :: 16

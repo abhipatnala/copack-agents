@@ -1,5 +1,8 @@
-% related-work.tex -- Related Work section (draft 1 of 2026-12-18, checked).
-% Needs from the paper preamble: cite, booktabs, xcolor, and the \pending macro.
+% Section VII, Related Work (draft 1 of 2026-12-18, checked against the cited papers).
+% Needs from the paper preamble: cite, xcolor, and the \pending macro.
+% The comparison table of this section is appendix-b.tex (arXiv version only).
+% Its pointer in the text is inside \arxivonly, so the 11-page build has no
+% reference to it. No sentence about another work differs from the checked text.
 %
 % Comments beside each statement:
 %   "% check: S<n>" or "% check: T-<system>-<column>" names the row of the
@@ -124,7 +127,7 @@ Heracles~\cite{lo2015heracles} and PARTIES~\cite{chen2019parties} isolate latenc
 and CoTail~\cite{cheng2026cotail} measures how co-located CPU workloads slow single-GPU LLM serving.
 % check: S28
 % src: lit/f-sandboxes-colocation.md:149, :151
-Ambar, Mooring and TenonAgent replay recorded LLM waits in their evaluations, and TenonAgent's online runs call a hosted model (Table~\ref{tab:related}).
+Ambar, Mooring and TenonAgent replay recorded LLM waits in their evaluations, and TenonAgent's online runs call a hosted model\arxivonly{ (Table~\ref{tab:related})}.
 % check: S29 (checked for these three systems only, not for TideSand, REAP or TrEnv-X, so the sentence names them)
 % src: lit/b-memory-overcommit.md:148; lit/e-agent-serving.md:2337
 AgentSysBench~\cite{chang2026llminferenceagenticworkloads} runs its Mini-SWE agent's sandboxes beside a self-hosted SGLang model on one GPU server and offloads the idle sandbox during LLM calls; its other workflows call a hosted model API, and it builds no KV policy.
@@ -139,100 +142,6 @@ None of the works we surveyed manages sandbox memory, a KV tier and NVMe I/O und
 \pending{RW3; E-COLO-1}{CoPack does so in a limited form on one host}: one phase table feeds the sandbox reaper and the KV eviction hook, and a gate makes sandbox delta I/O yield to KV reloads on the shared SSD, while RAM does not yet move between the two budgets.
 % check: not covered (about CoPack; RW3)
 % src (what is left): lit/e-agent-serving.md:2337, :2340; plan/positioning.md part 2 row F
-
-% ---- Comparison table -----------------------------------------------------
-% Every cell about another work has a row in part 4 of the check, named
-% T-<system>-<column>; the cells it changed are noted after the table.
-% No dash cell is left: the check filled them from the papers. "n/a" means
-% that the system has no such part.
-\begin{table*}[t]
-\caption{Closest systems against CoPack. n/a marks a part the system does not have. Ambar restores pages on access into the live sandbox; it does not name the VMM process.}
-\label{tab:related}
-\centering
-\footnotesize
-\begin{tabular}{@{}l p{2.3cm} p{2.7cm} p{2.4cm} p{2.7cm} p{3.3cm}@{}}
-\toprule
-System & Manages & Idle sandbox process & Where the LLM runs & Engine changes & Evaluation scale \\
-\midrule
-Ambar~\cite{can2026ambar}
-  & \raggedright Sandbox memory
-  & \raggedright Kept; pages tiered or compressed
-  & \raggedright None in evaluation; replayed (recorded on separate 8$\times$A100 servers)
-  & \raggedright Inference-server hooks (tool-call hint, hidden states); extent not stated
-  & \raggedright 965 agents, 2\,h, one 96-core server with CXL memory \tabularnewline
-Mooring~\cite{kim2026mooring}
-  & \raggedright Sandbox memory
-  & \raggedright Kept; pages in CXL memory
-  & \raggedright None; recorded gaps replayed
-  & \raggedright n/a
-  & \raggedright 1,540 sessions, 60\,min, two servers \tabularnewline
-TenonAgent~\cite{zhang2026tenonagent}
-  & \raggedright Sandbox memory
-  & \raggedright Exits under pressure at restart-safe boundaries; process memory dropped
-  & \raggedright Mostly replayed waits; hosted API in online runs
-  & \raggedright n/a
-  & \raggedright Bursts to $8.6\times$ memory oversubscription over 10\,s; host VMs of 8--16\,GiB in other runs \tabularnewline
-AgentSysBench~\cite{chang2026llminferenceagenticworkloads}
-  & \raggedright Sandbox memory, during LLM calls
-  & \raggedright Not described
-  & \raggedright Same server for Mini-SWE (SGLang); hosted API for most others; not managed jointly
-  & \raggedright None described
-  & \raggedright Ten applications, each on one GPU server \tabularnewline
-Continuum~\cite{li2026continuum}
-  & \raggedright KV in GPU memory; request order
-  & \raggedright n/a
-  & \raggedright A100, H100, B200 GPUs
-  & \raggedright vLLM scheduler, about 1k lines
-  & \raggedright SWE-Bench, BFCL and OpenHands traces on 1--8 GPUs \tabularnewline
-TripleKV~\cite{jaiswal2026triplekv}
-  & \raggedright KV in DRAM and SSD tiers
-  & \raggedright n/a
-  & \raggedright One H100 GPU
-  & \raggedright vLLM offloading connector, about 3,000 lines
-  & \raggedright 12--20 agents on four agent benchmarks \tabularnewline
-Agentix~\cite{luo2026agentix-nsdi}
-  & \raggedright Request scheduling
-  & \raggedright n/a
-  & \raggedright 1--8 A100 GPUs
-  & \raggedright vLLM scheduler and swap kernel
-  & \raggedright ShareGPT, BFCL and LATS programs \tabularnewline
-\midrule
-CoPack
-  & \raggedright Sandbox memory; eviction order of the CPU KV tier
-  & \raggedright Exits; memory kept as a delta
-  & \raggedright \pending{RW3; E-COLO-1}{Same host}
-  & \raggedright None: policy hook and priority field
-  & \raggedright \pending{RW4; E-MEM-4, E-KV-1}{1,024 microVMs under a 5\,GiB cap; one L4 GPU, 48--96 agents} \tabularnewline
-\bottomrule
-\end{tabular}
-\end{table*}
-% Table check rows (part 4 of the check). All 35 cells about other works:
-%   supported as written: 28; changed:
-%   T-Ambar-LLM, T-Tenon-LLM, T-ASB-LLM (not supported; corrected wording);
-%   T-Ambar-Engine, T-Tenon-Scale, T-ASB-Process, T-ASB-Engine (cannot tell; the check's filled cell);
-%   T-Tenon-Process (wording note of S4, the check's optional cell);
-%   caption: unsure point 1 (Ambar and the VMM process).
-% The CoPack row is not covered by the check (RW3, RW4).
-% Table sources (the draft's survey pointers).
-% Ambar: manages lit/e-agent-serving.md:2284; process lit/a-snapshot-restore.md:29, lit/e-agent-serving.md:884
-%   (lit/b-memory-overcommit.md:50 adds that Ambar does not say whether the VMM process stays alive in the SSD tier);
-%   LLM lit/a-snapshot-restore.md:18; scale lit/a-snapshot-restore.md:18, lit/e-agent-serving.md:865, :867.
-% Mooring: process lit/b-memory-overcommit.md:136; LLM lit/b-memory-overcommit.md:148; scale lit/a-snapshot-restore.md:44.
-% TenonAgent: process lit/b-memory-overcommit.md:75, :138; LLM lit/b-memory-overcommit.md:148, lit/e-agent-serving.md:2285;
-%   scale lit/b-memory-overcommit.md:77-78.
-% AgentSysBench: manages and LLM lit/e-agent-serving.md:939, :965; offload mechanism not described, lit/e-agent-serving.md:943;
-%   scale lit/e-agent-serving.md:941, :946.
-% Continuum: manages lit/c-kv-cache.md:32-33; sandbox lit/e-agent-serving.md:2273; engine lit/c-kv-cache.md:117; scale lit/c-kv-cache.md:34.
-% TripleKV: manages lit/c-kv-cache.md:22; sandbox lit/e-agent-serving.md:2266; engine lit/c-kv-cache.md:116; scale lit/c-kv-cache.md:24.
-% Agentix: manages and engine lit/e-agent-serving.md:823; sandbox lit/e-agent-serving.md:841; LLM and scale lit/e-agent-serving.md:826-828.
-% CoPack: lit/e-agent-serving.md:2318; lit/c-kv-cache.md:121, :127; audit/memory-side.md:13.
-% The gate sentence in the text follows audit/memory-side.md:49 (merge and prefetch yield while a request is in prefill).
-% src: cited:can2026ambar :: 965; 2; 96; 8
-% src: cited:kim2026mooring :: 1540; 60
-% src: cited:zhang2026tenonagent :: 8.6; 8; 16; 10
-% src: cited:li2026continuum :: 1; 8
-% src: cited:jaiswal2026triplekv :: 3000; 12; 20
-% src: cited:luo2026agentix-nsdi :: 1; 8
 
 % ---- Citation keys used in this file ----
 % can2026ambar kim2026mooring zhang2026tenonagent ustiugov2021reap

@@ -1,0 +1,32 @@
+% Section V. Every subsection waits for runs of the experiment plan. The
+% evaluation of the earlier draft (its text, Tables I to III and Figs. 2 to 5)
+% is not in this build; it is in the history of this folder.
+\section{Evaluation}
+\label{sec:eval}
+
+\draftnote{the evaluation of the earlier draft has left this text. Each subsection below waits for the runs it names.}
+
+\subsection{Setup and Method}
+\label{sec:eval-setup}
+
+\draftnote{waits for the provenance columns of every run (hosts, kernel, Firecracker and vLLM versions, model, seeds), and for E-WL-1 (the distance of the trace replay to its source) and E-WL-2 (the live-agent check, if it runs).}
+
+\subsection{Freeze Against the Alternatives}
+\label{sec:eval-freeze}
+
+\draftnote{waits for E-MEM-3, E-MEM-3c and E-MEM-3d (stock snapshot-and-exit, keep-alive delta, teardown and rebuild), E-MEM-4 (created, resident and frozen sandboxes), E-MEM-2 (tuned swap) and E-MEM-5 (fault injection).}
+
+\subsection{One Host on AWS}
+\label{sec:eval-onehost}
+
+\draftnote{waits for E-COLO-0 and E-COLO-1 (Firecracker sandboxes and the LLM server on one host: stock stacks, gate on and off, phase signal on and off, next-command slowdown).}
+
+\subsection{Lambda MicroVMs Baseline}
+\label{sec:eval-lambda}
+
+\draftnote{waits for E-MEM-7 (wake at matched heap sizes) and for the extension of E-LAMBDA-1. The pilot of E-LAMBDA-1 has run.}
+
+\subsection{KV Policy and Scheduler, Single Factors}
+\label{sec:eval-kv}
+
+\draftnote{waits for E-KV-1 and E-KV-2 (eviction crossed with scheduler, single factors), E-KV-4 (gap to the offline optimum), E-KV-8 (solo references), E-KV-3 (staging-buffer sweep) and E-KV-6 (hard-admission ramp).}
