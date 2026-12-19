@@ -34,7 +34,10 @@
 
 % --- Title ----------------------------------------------------------------
 % The working title, in one place. The owner may change it.
-\newcommand{\papertitle}{CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents}
+\newcommand{\papertitle}{Freeze and Exit: Sharing One Memory Budget Between Agent MicroVMs and a Local LLM Server}
+% The short name of the system, in one place. Sections written before the
+% restructure spell out CoPack-Agents; Related Work spells out CoPack.
+\newcommand{\sys}{CoPack}
 
 % --- Draft status marks -------------------------------------------------
 % \pending{<id>}{<text>} prints <text> in colour, followed by the id in
@@ -59,7 +62,7 @@
 \DeclareRobustCommand{\pending}[2]{{\color{pendingcolor}#2\,{\footnotesize\textsf{[#1]}}}}
 \DeclareRobustCommand{\pendingnote}[2]{{\color{pendingcolor}\footnotesize\textsf{[Open, #1: #2]}}}
 \DeclareRobustCommand{\draftnote}[1]{{\color{pendingcolor}\footnotesize\textsf{[Draft: #1]}}}
-\newcommand{\pendinglegend}{\par\smallskip\noindent{\color{pendingcolor}\footnotesize\textsf{Draft status: text in this colour is not yet backed by a results file or is known to be wrong as written. The bracketed id names the open claim (M: memory side, I: inference side). A rerun or a correction is pending.}}}
+\newcommand{\pendinglegend}{\par\smallskip\noindent{\color{pendingcolor}\footnotesize\textsf{Draft status: text in this colour is not yet backed by a results file or is known to be wrong as written. The bracketed id names the open claim, then the experiment that settles it, then what a working number rests on today. A placeholder such as [x] stands for a number that no run has given yet.}}}
 % -------------------------------------------------------------------------
 
 \begin{document}
