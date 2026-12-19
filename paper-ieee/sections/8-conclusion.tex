@@ -1,0 +1,8 @@
+% Section VIII. A draft: what was measured, with the working numbers of
+% Section II as pending marks and a placeholder for each result that waits
+% for a run. The conclusion of the earlier draft summed up the earlier
+% evaluation; it is in the history of this folder.
+\section{Conclusion}
+\label{sec:conclusion}
+
+We measured where the plain way to pack idle agent microVMs stops. \pending{C-MEM-1, C-MEM-3; E-MEM-1, E-MEM-6; table R1, seven and 13 runs}{In a 5\,GiB limit, swap carried the baseline to about 1,580 live VMs and no further. About 3.2\,MiB of host-kernel memory for each live VM stayed in RAM, at our descriptor limit.} \sys{} removes that memory: it ends the VM process of an idle agent and keeps a delta against one shared golden snapshot. \pending{C-MEM-4, C-MEM-5; E-MEM-4, E-MEM-3; tables T1 and T5, one run}{It created and froze 2,048 VMs under the same limits, for 77.5\,GiB of disk and a wake p95 of about 3.1 to 3.2\,s.} \pending{C-MEM-5; E-MEM-3, E-MEM-3c, E-MEM-3d}{Against stock snapshots and a keep-alive delta, it wrote [k] times fewer bytes for each freeze at a wake time of [t]\,ms.} \pending{C-COLO-1, C-COLO-2, C-COLO-4; E-COLO-1}{On one host with the LLM server, one phase table and one NVMe gate changed makespan by [x]\% against the stock stacks, at a next-command slowdown of [x].} \pending{C-KV-1, C-KV-3; E-KV-1, E-KV-2}{The eviction order and the deadline key, which need no fork of the engine, changed NVMe reads by [x]\%.} The parts have precedents. \sys{} moves no RAM between its two budgets, and \pending{M9; E-MEM-5}{the behaviour of the freeze under a crash is not shown yet}.
