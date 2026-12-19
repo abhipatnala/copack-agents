@@ -1,5 +1,7 @@
 # LaTeX build output (figures/*.pdf are sources and stay tracked)
 /main.pdf
+/main-anon.pdf
+/main-arxiv.pdf
 *.aux
 *.bbl
 *.blg

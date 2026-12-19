@@ -10,15 +10,37 @@ You need Docker and `python3` (standard library only). Nothing else: the
 recipe for the TeX image is `Dockerfile` in this folder.
 
 ```
-./build.sh
+./build.sh            # the 11-page text with the author block: main.pdf
+./build.sh anon       # the same text for double-blind review: main-anon.pdf
+./build.sh arxiv      # the longer version with the appendices: main-arxiv.pdf
+./build.sh all        # all three
 ```
+
+There is one source and three builds. `main.tex` holds the preamble, the
+title macro `\papertitle`, the author block and one `\input` line for each
+file under `sections/`. `build.sh` passes the variant to LaTeX as
+`\buildvariant`:
+
+| Variant | Output | Differs from the default in |
+|---|---|---|
+| `icdcs` (default) | `main.pdf` | nothing |
+| `anon` | `main-anon.pdf` | no author block; `\repolink` prints no repository |
+| `arxiv` | `main-arxiv.pdf` | adds `sections/appendix-*.tex` and the text inside `\arxivonly{...}` |
+
+Sections: `0-abstract`, `1-introduction`, `2-floor` (the kernel-memory
+floor), `3-design`, `4-implementation`, `5-evaluation`, `6-threats`,
+`7-related-work`, `8-conclusion`, `9-ai-disclosure`, and for the arXiv version
+`appendix-a` (formulas) and `appendix-b` (the related-work comparison table).
+A section that waits for a run carries a `\draftnote` that names the
+experiment. The evaluation of the earlier draft, with its tables and figures 2
+to 5, is not in these builds; it is in the history of this folder.
 
 The script:
 
 1. builds the image `copack-paper-tex` from `./Dockerfile` if it does not
    exist yet (a few minutes, once; it downloads packages from CTAN);
 2. runs pdflatex, bibtex, pdflatex and pdflatex in the image and writes
-   `main.pdf` here;
+   the PDF here;
 3. stops on the first LaTeX error, and fails if a reference or a citation is
    undefined or if BibTeX prints a warning or an error;
 4. runs `check_sources.py` and prints its counts. It fails if a number has no
@@ -71,9 +93,9 @@ Limits of the pin, stated plainly:
 
 ### What is tracked
 
-`main.tex`, `related-work.tex`, `references.bib`, `figures/*.pdf`,
+`main.tex`, `sections/*.tex`, `references.bib`, `figures/*.pdf`,
 `Dockerfile`, `build.sh`, `check_sources.py`, `make_bib.py`, `bibkeys.py`,
-`test_bib_tools.py`, `BUILD.md` and `.gitignore`. Build outputs (`main.pdf`,
+`test_bib_tools.py`, `BUILD.md` and `.gitignore`. Build outputs (`main*.pdf`,
 `*.aux`, `*.bbl`, `*.blg`, `*.log`, `*.out`) are in `.gitignore` and are never
 committed.
 
@@ -140,7 +162,8 @@ Text (after the port; `git log -- paper-ieee/main.tex` has one commit for each):
 | Limitations | A paragraph on the shared engine process and what the salt does not cover |
 | AI use | A "Use of AI Disclosure" section, as a draft for the authors to complete |
 | Bibliography | New keys; `references.bib` is the cited subset of the merged, source-checked bibliography (all 17 upstream entries changed) |
-| Related Work | Replaced by `related-work.tex`, written from literature surveys with a comparison table, then corrected against the cited papers |
+| Related Work | Replaced by `sections/7-related-work.tex`, written from literature surveys, then corrected against the cited papers. Its comparison table is `sections/appendix-b.tex` |
+| Structure | One file per section, three builds, a new section order; the earlier evaluation and its floats removed until the new runs land |
 
 Not changed: the title, the thesis of the abstract, the framing of the
 introduction, and the figure files, which are byte copies of `paper/figures/`.

@@ -1,0 +1,12 @@
+\section{What Breaks on One Machine}
+\label{sec:problems}
+
+Before presenting CoPack-Agents' design, we describe three limits that stock Linux and stock \texttt{vLLM 0.35.0} meet when they host dense fleets of stateful AI agents, each with our own measurement on this stack. The second and the third are not new observations: agent-aware engines already address them (Section~\ref{sec:related}).
+
+\subsection{Kernel Memory of Idle MicroVMs Under Linux Swap}
+Firecracker microVMs~\cite{agache2020firecracker} achieve fast startup when forked from a shared golden snapshot~\cite{ustiugov2021reap}, initially sharing read-only guest kernel and runtime pages via Copy-on-Write. As agents index repositories or run test suites, private dirty pages quickly fill a tight RAM cap (such as $5.0\text{ GiB}$ inside a \texttt{cgroup v2} slice).
+% src: code:copack_agents/config.py :: 5.0
+
+Linux NVMe swap can page out anonymous guest memory, yet every idle microVM remains a live host process holding open file descriptors, KVM MMU shadow structures, host page tables (\texttt{pagetables}), and VFS/slab caches (\texttt{slab}). \pending{P13; E-MEM-6}{None of that kernel metadata is swappable}, and cgroup~v2 charges all of it to \texttt{memory.current}. \pendingnote{P13}{the slab share includes reclaimable slab, and the KVM MMU share (\texttt{sec\_pagetables}) was not recorded. Experiment: the full \texttt{memory.stat} breakdown per VM.} In our calibrated Firecracker density sweep of the earlier draft, kernel memory grows linearly at roughly $3.18\text{ MiB}$ per live VM. \pending{M1; E-MEM-1}{Even with $32\text{ GiB}$ of fast NVMe swap, kernel metadata reaches $2.81\text{ GiB}$ ($56.1\%$ of the $5.0\text{ GiB}$ cap) by $N=905$, leaving too little room for active working sets and triggering OOM kills.} \pendingnote{M1}{at both swap OOM points the recorded swap peak equals the full swap size, so swap space, not kernel metadata, may have ended these runs. Experiment: the same swap baseline with 48, 64 and 96 GiB of swap and a target of N = 2,048, recording swap peak and kernel memory at the OOM.}
+% src: results/density_c_1024.summary.json :: 3.18; 32; 2.81; 56.1; 905
+% src: code:copack_agents/config.py :: 5.0
