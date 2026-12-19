@@ -1,84 +1,61 @@
+% Section III. Design. No formula in this text: the admission check, the
+% eviction order and the deadline key are stated in words, and their formulas
+% are in appendix-a.tex (arXiv version only). III-B does not say what the
+% freeze guarantees after a crash: that waits for E-MEM-5.
 \begin{figure*}[t]
   \centering
   \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
-  \caption{Architecture of CoPack-Agents (\texttt{v0.0.1}) on Linux. The sandbox coordinator and \texttt{vLLM 0.35.0} exchange live agent phases via \texttt{PhaseMapSHM} and coordinate NVMe access via \texttt{NVMeIOGate}, while \texttt{PrioritySchedulerHelper} assigns deadline priorities (labelled ``VFT'' in the figures) and per-agent HMAC \texttt{cache\_salt} tokens. \draftnote{this figure will be redrawn in one column, with roles in place of class names.}}
+  \caption{Architecture of \sys{} on one Linux host. The sandbox coordinator and the LLM server exchange agent phases through a shared-memory table and order their NVMe access through a gate, while a client-side helper sets a deadline priority (labelled ``VFT'' in the figure) and a per-agent cache salt on each request. \draftnote{this figure will be redrawn in one column, with roles in place of class names.}}
   \label{fig:arch}
 \end{figure*}
 
-\section{Design of CoPack-Agents (\texttt{v0.0.1})}
+\section{Design}
 \label{sec:design}
 
-Figure~\ref{fig:arch} outlines how CoPack-Agents coordinates the sandbox pool, \texttt{vLLM 0.35.0}, and the shared local NVMe drive.
+\subsection{Overview and Sandbox States}
+\label{sec:design-overview}
 
-\subsection{Zero-Swap Freezing, On-Demand Paging, and Hard Admission}
-\label{sec:design-sb}
+Figure~\ref{fig:arch} shows the parts. A \emph{sandbox coordinator} owns the microVMs of all agents on the host and keeps them inside one cgroup~v2 memory limit with swap switched off. An unmodified vLLM server holds the model on the GPU and offloads KV blocks to a CPU tier in host memory and, behind it, to files on the local NVMe SSD. The same SSD holds the frozen state of the sandboxes. Three small channels connect the two sides: a shared-memory table of agent phases, a gate for the SSD, and the priority value that a client-side helper puts on each request.
 
-To return the kernel memory that each live idle VM holds, CoPack-Agents uses explicit freeze-and-exit reclamation in place of OS swap, inside a \texttt{memory.swap.max = 0} cgroup~v2 slice. Each sandbox transitions across \texttt{COLD}, \texttt{HOT}, \texttt{TRIMMED}, and \texttt{FROZEN} (plus \texttt{ERROR} if a freeze merge fails after process exit), guarded by a per-agent \texttt{BUSY} lock so active tool calls are never interrupted. Firecracker microVMs fork from one shared read-only golden snapshot (\texttt{mem.golden} + XFS \texttt{reflink} CoW rootfs) with a fresh entropy device set through \texttt{PUT /entropy}. This alone does not make clones distinct: state that guest user space already holds (hash seeds, PRNG state, address layout) is the same in every fork, and forks of one golden snapshot share its page contents (Section~\ref{sec:limits}).
+An agent is in one of four \emph{phases}: \texttt{THINKING} while the LLM works on its request, \texttt{ACTING} while a tool runs in its sandbox, \texttt{IDLE} between turns, and \texttt{CLOSED} after its sandbox is torn down. The coordinator sets the phase, because it starts and ends every tool call and every teardown.
 
-When sandbox memory crosses the watermark, a background reaper picks victims by phase (\texttt{IDLE} before \texttt{THINKING}, LRU within phase). For Firecracker, the coordinator requests an incremental KVM dirty-page diff into a 1-slot tmpfs ring, kills the Firecracker and pager processes immediately (dropping VM RAM and page tables to $0$), \pending{M10; E-MEM-3}{merges dirty $4\text{ KiB}$ pages} into the agent's sparse \texttt{mem.delta} and $1\text{-bit/page}$ \texttt{dirty.bm}, \pending{M9; E-MEM-5}{flushes with \texttt{msync}/\texttt{fdatasync}, and atomically replaces \texttt{vmstate}}. \pendingnote{M9}{the freeze is not crash-consistent today: only the \texttt{vmstate} replace is atomic, the delta is overwritten in place, and the bitmap is synced before its data. A crash-consistent freeze waits for the fix and its fault-injection tests.} These building blocks are not new: earlier agent-sandbox reclaimers choose victims by agent state, write dirty pages as a delta and restore a hot set first, and working-set prefetch on snapshot restore and pressure-driven reclaim predate them (Section~\ref{sec:related}).
-% src: code:copack_agents/fc_coordinator.py :: 1; 0
-% src: code:csrc/merge_diff.c :: 4
+A sandbox is in one of four \emph{states}. \texttt{COLD} has no VM yet. \texttt{HOT} has a live VM. \texttt{TRIMMED} has a live VM whose file-backed pages the coordinator has dropped from RAM. \texttt{FROZEN} has no VM process: its memory is on the SSD. A fifth state, \texttt{ERROR}, marks a sandbox whose freeze failed after the process had exited; such a sandbox is lost. A per-agent busy lock covers every tool call, so the coordinator never freezes a sandbox in the middle of one.
 
-Four C11 helpers implement the memory hot paths while keeping coordinator RSS under $32\text{ MiB}$:
-\begin{itemize}
-  \item \texttt{uffd\_daemon} handles Linux \texttt{userfaultfd}~\cite{linux_userfaultfd} faults using \texttt{O\_DIRECT} reads from \texttt{mem.delta} or shared \texttt{mem.golden}, keeping restored VMs out of the host page cache. Optional smart mode enables $32\text{ KiB}$ same-layer fault clustering, \texttt{UFFDIO\_ZEROPAGE} zero-page injection, and background prefetching of a per-agent hot bitmap (\texttt{hot.bm}) that yields during LLM KV reads.
-  \item \texttt{merge\_diff} walks sparse diffs via \texttt{SEEK\_DATA}/\texttt{SEEK\_HOLE}. In smart mode it skips clean pages whose 128-bit fingerprint matches a cached \texttt{.h128} golden hash table (validated against golden inode, size, and mtime) and writes using buffered \texttt{pwrite} + \texttt{fdatasync} + \texttt{POSIX\_FADV\_DONTNEED} (coalescing scattered $4\text{ KiB}$ diffs faster than per-page \texttt{O\_DIRECT}; \texttt{--direct} remains opt-in).
-  \item \texttt{pagemap\_trim} scans \texttt{/proc/<pid>/pagemap} and calls \texttt{process\_madvise(MADV\_PAGEOUT)} plus \texttt{POSIX\_FADV\_DONTNEED} on file-backed shadow pages.
-  \item \texttt{memtouch\_vsock} runs inside calibration microVMs over \texttt{AF\_VSOCK} to verify per-page \texttt{splitmix64} checksums and \texttt{getrandom()} uniqueness across forks.
-\end{itemize}
-% src: results/density_c_1024.summary.json :: 32
+\subsection{Freeze by Process Exit}
+\label{sec:design-freeze}
+
+Section~\ref{sec:floor} shows that an idle VM that stays alive keeps host-kernel memory inside the limit. \sys{} therefore ends the VM process of an idle agent and keeps only what the agent needs to resume.
+
+\textbf{One golden snapshot.} Every microVM starts from the same snapshot of a booted guest. Its memory file is mapped read-only and shared by all VMs, and each VM gets a copy-on-write clone of the root file system. A VM's private state is then the set of pages it has written since the snapshot. Each clone gets a fresh entropy device. This alone does not make clones distinct: state that guest user space already holds, such as hash seeds and the address layout, is the same in every clone (Section~\ref{sec:limits}).
+
+\textbf{Choice of the sandbox.} When the memory of the sandboxes passes a watermark, a reaper in the coordinator picks a sandbox to trim or to freeze. It skips a sandbox whose busy lock is held. Among the others it prefers an idle agent to one that waits for the LLM, a small dirty set to a large one, and a long expected idle time to a short one.
+
+\textbf{Freeze.} The coordinator asks Firecracker for a diff snapshot~\cite{firecracker2026snapshotdoc}, which holds the pages that the guest wrote since the last snapshot, and receives it in a memory-backed slot. It then kills the VM process and its pager. That returns the guest memory, the page tables and the kernel memory of Section~\ref{sec:floor} to the limit at once. A helper then \pending{M10; E-MEM-3}{merges the dirty $4$\,KiB pages of the diff} into the agent's \emph{delta}: a sparse file with the layout of the guest memory, with a bitmap of one bit for each page that says which pages the delta holds. An optional mode compares a $128$-bit fingerprint of each page with a table for the golden snapshot and leaves out a page that equals its golden page. The commit of a freeze has three parts: the delta, the bitmap and the saved VM state. \pending{M9; E-MEM-5}{The order of these writes, and what a wake does after a crash between them, are being reworked. This paragraph waits for that change and for its fault-injection tests.}
+% src: code:csrc/merge_diff.c :: 4; 128
+
+\textbf{Wake.} To wake an agent, the coordinator starts a new VM from the saved VM state with no guest memory present, and a pager serves each page fault through \texttt{userfaultfd}~\cite{linux_userfaultfd}. The pager reads a page from the delta if the bitmap has it, and from the golden snapshot if not. It opens the delta with \texttt{O\_DIRECT} where the file system allows it, so that restored pages do not also fill the host page cache. An optional mode reads a cluster of $32$\,KiB for each fault and loads a per-agent set of hot pages in the background.
 % src: code:csrc/uffd_daemon.c :: 32
-% src: code:csrc/merge_diff.c :: 128; 4
 
-To prevent concurrent tool bursts (such as parallel \texttt{pytest} subprocesses) from spilling over \texttt{memory.max}, \pending{M16; E-COLO-1, E-KV-6}{\texttt{SplitPhaseMemoryBudget} enforces a hard admission check before waking or spawning a sandbox} \pendingnote{M16}{in the code this budget guards the OS-process sandboxes only; the Firecracker path uses a fixed cap with no burst term. Experiment: a concurrent-wake admission test on the Firecracker path.}:
-\begin{equation}
-  M_{\text{cur}} + M_{\text{inflight}} + M_{\text{burst}} + \hat{r}_i \;\le\; \alpha(\text{PSI}) \cdot M_{\max},
-  \label{eq:admit}
-\end{equation}
-where $\hat{r}_i$ is the agent's observed \texttt{VmRSS} (or EWMA before its first run), $M_{\text{burst}}$ reserves transient subprocess headroom during tool execution, and $\alpha(\text{PSI}) \in [0.78, 0.90]$ backs off when cgroup~v2 \texttt{memory.pressure}~\cite{linux_cgroupv2,linux_psi} detects stalls. Waiters block on a condition variable until reclamation or teardown frees capacity rather than bypassing $M_{\max}$.
-% src: code:copack_agents/active_set.py :: 0.78; 0.90
+\textbf{Admission.} A wake or a new sandbox needs memory at once. \pending{M16; E-COLO-1, E-KV-6}{Before either, the coordinator checks that the memory in use, the memory of wakes in flight, a reserve for tool bursts and the agent's last observed size fit under a fraction of the limit, and it lowers that fraction when the kernel reports memory pressure~\cite{linux_cgroupv2,linux_psi}.} \pendingnote{M16}{in the code this check guards the OS-process sandboxes only; the Firecracker path uses a fixed fraction with no burst reserve. Experiment: a concurrent-wake admission test on the Firecracker path.} A caller that does not fit waits until a freeze or a teardown frees memory; it does not pass the limit.
 
-\subsection{Shared-Memory Phase Table and \texttt{auto\_belady} Eviction}
+\textbf{What is new here.} The parts have precedents: earlier agent-sandbox reclaimers choose a sandbox by agent state, write dirty pages as a delta and restore a hot set first, and working-set prefetch on snapshot restore and pressure-driven reclaim predate them (Section~\ref{sec:related}). What \sys{} combines is a per-agent delta against one snapshot that all agents share, a pager that layers the delta over that snapshot, and no VM process at all while the agent is frozen, on stock Linux.
+
+\subsection{Joint Coordination: One Phase Table and the NVMe Gate}
+\label{sec:design-coord}
+
+\textbf{Phase table.} The coordinator is the one source of agent phases on the host. Its reaper uses them to choose a sandbox, and it publishes them for the LLM server in a shared-memory table of $256$\,KiB that both processes map. The table has a header with two running averages, the time to first token and the duration of tool calls, and $4{,}095$ slots of $64$ bytes, one for each agent. A reader takes no lock: a sequence counter in each slot tells it to read again if a write came in between. The writer takes a lock. The coordinator writes \texttt{CLOSED} only when it tears a sandbox down, so the server never treats a live session as ended on a guess. Inside the server, the eviction policy of Section~\ref{sec:design-kv} reads the table. So one signal, set where the tool calls start and end, decides both which sandbox leaves RAM and which KV blocks leave the CPU tier.
+% src: code:copack_agents/phase_shm.py :: 256; 4095; 64
+
+\textbf{NVMe gate.} A frozen sandbox and an offloaded KV block are on the same SSD, and a wake or a freeze can meet a KV reload. The gate is a counter in $64$ bytes of shared memory. The client side raises it when it submits a request and lowers it at the first token, the span in which the server may reload KV for that request. While the counter is above zero, the merge of a freeze and the background loading of the pager pause for a short time between chunks. Two limits follow from this design. The counter counts requests in that span, not reads on the SSD, so sandbox I/O also yields to a request that reloads nothing. And the increment is a read and a write under a lock of one process, so the gate is correct only with one writing process.
+% src: code:copack_agents/io_gate.py :: 64
+
+\textbf{What is not coordinated.} The memory limit of the sandboxes and the size of the server's CPU KV tier are both fixed at start. \sys{} moves no RAM between them. \draftnote{the effect of the phase signal and of the gate on one host waits for E-COLO-1.}
+
+\subsection{KV Eviction Order and Deadline Key}
 \label{sec:design-kv}
 
-Rather than polling JSON files, CoPack-Agents maps a $256\text{ KiB}$ shared-memory table (\texttt{PhaseMapSHM}, lock-free for readers; the writer takes a lock) into both coordinator and \texttt{vLLM}: a $64\text{-byte}$ header holding $W_q$, an EWMA of time to first token (queue wait plus prefill), tool-duration EWMA $T_{\text{tool}}$, and scheduler flags, followed by $4{,}095$ $64\text{-byte}$ seqlock-protected agent slots (recycling \texttt{CLOSED} slots on overflow and SHA-256 hashing agent IDs longer than $32$ bytes to avoid prefix collisions). \texttt{PHASE\_CLOSED} is emitted strictly on explicit sandbox teardown (\texttt{destroy\_agent()}), avoiding heuristic false evictions of live sessions. Reclaiming KV on an end-of-life event, and estimating reuse time from tool durations and queueing delay as the policy below does, both appear in earlier agent KV managers (Section~\ref{sec:related}); neither is a contribution of this design.
-% src: code:copack_agents/phase_shm.py :: 256; 64; 4095; 32
+Both parts of this subsection are engineering on known ideas (Section~\ref{sec:related}). What they add is the form: neither changes the engine.
 
-Inside \texttt{vLLM 0.35.0}, \texttt{VLLMPhaseAwareCachePolicy} subclasses \texttt{LRUCachePolicy}. For each evictable block, it first prunes \texttt{CLOSED} owners from the block's owner set: blocks with zero active owners classify as \texttt{CLOSED} (bucket $-1$), blocks with $\ge 2$ active owners classify as \texttt{SHARED} (bucket $100$), \texttt{IDLE} maps to bucket $0$, and \texttt{UNKNOWN} to bucket $1$. For a single active owner $i$ in \texttt{THINKING} or \texttt{ACTING}, \texttt{auto\_belady} is a phase-conditioned next-use heuristic. It is inspired by B\'el\'ady's rule~\cite{belady1966study} of evicting the block whose next use is furthest away, but it predicts per agent rather than per block, lets the fixed classes above override the estimate, and makes no optimality claim; we have not measured its gap to the offline optimum. It estimates the time to the owner's next reuse (in seconds) from the owner's phase and two running averages:
-\begin{align}
-  \text{ETA}(\texttt{THINKING}, i) &= \max\!\big(0.05,\; W_q \cdot f_{\text{th}}(\tau_i) - \Delta t_i\big), \nonumber\\
-  \text{ETA}(\texttt{ACTING}, i) &= \max\!\big(0.05,\; \hat{t}_i - \Delta t_i\big) + W_q \cdot f_{\text{act}}(\tau_i),
-  \label{eq:belady}
-\end{align}
-where $\Delta t_i$ is elapsed time since entering the current phase, $\hat{t}_i$ is agent $i$'s observed tool-duration EWMA, and when priority scheduling is enabled,
-\begin{gather*}
-  f_{\text{th}}(\tau_i) = \text{clamp}\!\left(\tfrac{\tau_i}{4096},\, 0.25,\, 2.0\right), \\
-  f_{\text{act}}(\tau_i) = \text{clamp}\!\left(\tfrac{\tau_i}{6144},\, 0.15,\, 1.5\right),
-\end{gather*}
-(both equal $1.0$ under FCFS). The policy quantizes ETA into four buckets ($\ge 12\text{ s}\!\to\!2$, $[4, 12)\text{ s}\!\to\!3$, $[1.2, 4)\text{ s}\!\to\!4$, $< 1.2\text{ s}\!\to\!5$, lower bucket evicted first) and sorts candidates by $(\text{retained\_rank},\, \text{bucket},\, -\text{round}(\text{ETA}, 1),\, \text{lru\_pos})$, preserving \texttt{vLLM}'s preference to evict unretained chunks first and breaking ties by LRU.
-% src: code:copack_agents/vllm_phase_policy.py :: 1; 2; 100; 0; 0.05; 4096; 0.25; 2.0; 6144; 0.15; 1.5; 1.0; 12; 4; 3; 1.2; 5
+\textbf{Eviction order.} vLLM documents a hook for an eviction policy of its CPU tier that lives outside its source tree~\cite{vllm2026kvoffloading}. Our policy uses it and keeps vLLM's own rule that unretained blocks go first. Within that rule it evicts the blocks of closed agents first, then of idle agents, then of agents in a tool call or in the queue, ordered by an estimate of the time to the agent's next request; blocks that several live agents share go last. The estimate comes from the agent's phase and the two averages of the phase table. The order is inspired by B\'el\'ady's rule~\cite{belady1966study} of evicting the block whose next use is furthest away, but it predicts for an agent and not for a block, and it makes no optimality claim. \pendingnote{C-KV-2; E-KV-4}{its gap to the offline optimum is not measured yet.} A configuration check also refuses a CPU tier smaller than \pending{I2; E-KV-3}{$1.25$ times the KV of one prompt}, a margin we chose. The general result is known: offload pays off only when the host tier holds the pool's reuse working set~\cite{shao2026efficientagent}.
 
-\subsection{Deadline Priority with a Capped Size Term and Per-Agent Cache Salting}
-\label{sec:design-vft}
-
-To keep short turns fast without starving Turn-0 requests inside \texttt{vLLM}'s static priority queue, \texttt{PrioritySchedulerHelper} gives each request a deadline: its arrival time plus a size term that is capped, minus two bounded bonuses. \texttt{vLLM} then serves the earliest deadline first~\cite{liu1973edf}. This is a deadline rule, not a virtual finish time: unlike fair queueing~\cite{demers1989wfq,parekh1993gps}, it keeps no per-agent account of service received and no system virtual time, so it gives no fairness guarantee among agents. Agent-aware scheduling with a rule against starvation also exists in earlier engines (Section~\ref{sec:related}). A linear key of arrival time and weighted remaining prefill is known~\cite{liu2026agingcp}; there it changes when a request receives a chunk. Ours is computed once at submission and adds the cap and the bound below. The figures and the arm labels of earlier versions call it ``VFT''. Using monotonic milliseconds since startup $e(t) = 1000(t - t_0)$, the integer priority sent to \texttt{vLLM} (smaller runs earlier) is:
-\begin{align}
-  P(i, t) = \text{round}\Big( & e(t) + \min\!\big(S_{\max},\, \tfrac{\tau_i}{1000}\cdot w_{\text{srpf}}\big) \nonumber\\
-  & - B_{\text{warm}} \cdot \mathbb{1}[\text{turn}_i > 0] - A(i) \Big),
-  \label{eq:vft}
-\end{align}
-with defaults $w_{\text{srpf}} = 2000\text{ ms/1k tok}$, $S_{\max} = 20{,}000\text{ ms}$, $B_{\text{warm}} = 5000\text{ ms}$, and prior-deferral credit $A(i) \le 25{,}000\text{ ms}$. Because $e(t)$ increases at $1000\text{ units/s}$ while a queued request's priority stays fixed ($\le e(t_r) + S_{\max}$), any new arrival $r'$ satisfies $P(r', t') \ge e(t') - B_{\text{warm}} - A_{\max}$; \pending{I15; E-KV-1, E-KV-8}{thus no request arriving more than $(S_{\max} + B_{\text{warm}} + A_{\max})/1000 = 50\text{ s}$ later can receive a smaller priority integer. This caps the arrival cut-in window without requiring in-queue re-aging inside \texttt{vLLM}} (note that total wait time still depends on the work already queued ahead). \pendingnote{I15}{the bound limits who may be ordered ahead, not how long a request waits, and it holds only when one helper instance stamps every request once; nothing enforces that yet. The warm term in Eq.~(\ref{eq:vft}) is a caller flag that only the mixed-fleet harness sets. Experiment: a queue-order test of the window at full deferral credit, and the mixed-fleet run with a static shortest-prefill-first arm to show whether the starvation it prevents occurs.}
-% src: code:copack_agents/priority_proxy.py :: 1000; 0; 2000; 1; 20000; 5000; 25000
-% src: derived ((20,000 + 5,000 + 25,000) / 1,000) :: 50
-
-To stop prefix-cache reuse across agents, \texttt{CacheSaltRegistry} derives a per-agent salt, $\text{HMAC-SHA256}(K_{\text{master}}, \text{agent\_id})[:16]$, which can replace any caller-supplied \texttt{cache\_salt} before a request is dispatched to \texttt{vLLM}. Per-agent cache salting is a mitigation, not an isolation boundary~\cite{vllm2026security}: it removes one channel, prefix reuse across agents, and nothing else that agents share in one engine process (Section~\ref{sec:limits}). The replacement is a library call; the benchmark harnesses set the salt themselves, and no gateway in front of \texttt{vLLM} enforces it yet.
-% src: code:copack_agents/priority_proxy.py :: 16
-
-\subsection{Shared NVMe Coordination and Configuration Guard}
-\label{sec:design-io}
-
-\texttt{NVMeIOGate} exposes a $64\text{-byte}$ shared-memory atomic counter (\texttt{active\_kv\_reads}) held from request submission until first token; \texttt{merge\_diff}, \texttt{uffd\_daemon} prefetching, and the OS-process delta daemon yield briefly while live KV reads are in flight. \texttt{NVMeKVGarbageCollector} sweeps oldest block files by \texttt{st\_mtime} whenever NVMe usage exceeds $70\%$ (down to $55\%$, sparing files younger than $60\text{ s}$; on \texttt{-o noatime} mounts Linux freezes \texttt{st\_atime}, so operators needing read-age preservation should mount \texttt{-o relatime}). In our experiments NVMe disk usage peaked at $23.9\%$, so the GC recorded $0$ deletions. Finally, \texttt{copack-agents gen-vllm-config} statically rejects CPU KV buffers below $1.25\times$ single-prompt KV size (a heuristic margin, not a measured threshold), and \texttt{copack-agents doctor} checks KVM, cgroup~v2, sysctls, stale \texttt{/dev/shm} files, and XFS \texttt{-o discard} mounts.
-% src: code:copack_agents/io_gate.py :: 64
-% src: code:copack_agents/nvme_kv_gc.py :: 70; 55; 60
-% src: results/messy_real_world_stress.csv :: 23.9; 0
-% src: code:copack_agents/config.py :: 1.25
+\textbf{Deadline key.} vLLM orders its queue by one integer for each request, fixed at submission. A client-side helper sets it to the arrival time plus a term that grows with the prompt and is capped, minus two bounded bonuses for a warm session and for earlier delays. The server then serves the earliest deadline first~\cite{liu1973edf}. This is not a virtual finish time: unlike fair queueing~\cite{demers1989wfq,parekh1993gps}, it keeps no account of the service an agent has received, so it gives no fairness among agents. A linear key of arrival time and weighted remaining prefill is known~\cite{liu2026agingcp}; there it changes when a request receives a chunk, and ours is computed once. Because the size term and the bonuses are bounded, \pending{I15; E-KV-1, E-KV-8}{a request cannot be ordered behind one that arrives more than $50$\,s after it, at the default settings}. The bound limits who may go ahead, not how long a request waits, and it holds only when one helper stamps every request once. The helper also sets a per-agent cache salt, which stops prefix reuse across agents: a mitigation, not an isolation boundary~\cite{vllm2026security} (Section~\ref{sec:limits}).\arxivonly{ Appendix~\ref{app:formulas} gives the admission check, the eviction estimate and the key in full.}
