@@ -18,14 +18,15 @@ ARG TLMGR_REPO=""
 #   ieeetran                    IEEEtran.cls and IEEEtran.bst
 #   cite booktabs microtype     \usepackage lines of main.tex
 #   xcolor                      colour of the draft-status marks
+#   pgf                         TikZ, for figures/architecture.tikz (Fig. 1)
 #   psnfss times helvetic courier   Times, Helvetica and Courier, the fonts IEEEtran selects
 #   collection-fontsrecommended     the remaining base fonts (math, cm-super)
 RUN if [ -n "$TLMGR_REPO" ]; then tlmgr option repository "$TLMGR_REPO"; fi \
  && tlmgr update --self \
  && tlmgr install \
-      ieeetran cite booktabs microtype xcolor \
+      ieeetran cite booktabs microtype xcolor pgf \
       psnfss times helvetic courier \
       collection-fontsrecommended \
- && kpsewhich IEEEtran.cls IEEEtran.bst cite.sty booktabs.sty microtype.sty xcolor.sty ptmr7t.tfm
+ && kpsewhich IEEEtran.cls IEEEtran.bst cite.sty booktabs.sty microtype.sty xcolor.sty tikz.sty ptmr7t.tfm
 
 WORKDIR /w

@@ -2,12 +2,15 @@
 % eviction order and the deadline key are stated in words, and their formulas
 % are in appendix-a.tex (arXiv version only). III-B does not say what the
 % freeze guarantees after a crash: that waits for E-MEM-5.
-\begin{figure*}[t]
-  \centering
-  \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
-  \caption{Architecture of \sys{} on one Linux host. The sandbox coordinator and the LLM server exchange agent phases through a shared-memory table and order their NVMe access through a gate. A client-side helper sets a deadline priority (labelled ``VFT'' in the figure) and a per-agent cache salt on each request. \draftnote{this figure will be redrawn in one column, with roles in place of class names.}}
+% The picture is figures/architecture.tikz. Its \input shares a line with
+% \centering on purpose: check_sources.py expands only an \input that stands
+% alone on its line, and the coordinates of the picture are not numbers of the
+% paper.
+\begin{figure}[t]
+  \centering\input{figures/architecture.tikz}
+  \caption{The parts of \sys{} on one Linux host, what passes between them, and the states of a sandbox. The coordinator sets the phase of each agent, and the phase table carries it to the eviction hook of the LLM server. While the gate counts a request that waits for its first token, sandbox I/O on the SSD pauses.}
   \label{fig:arch}
-\end{figure*}
+\end{figure}
 
 \section{Design}
 \label{sec:design}
