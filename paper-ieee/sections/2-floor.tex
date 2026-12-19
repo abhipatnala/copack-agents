@@ -1,13 +1,57 @@
-\section{What Breaks on One Machine}
-\label{sec:problems}
+% Section II. The kernel-memory floor: the cost model per VM, the two ways
+% the swap baseline stops, the fields, the descriptor limit and the method.
+% Working numbers: the tables of the bare-metal swap pilot (S1: the swap
+% baseline by swap size at the descriptor limit of this section; S2 and S3:
+% the same at two other limits; T3 and T3b: memory.stat by field per VM;
+% T5 and T5b: the freeze-and-exit mode; T7 and P1: the model). They are the
+% first run at each swap size; repeats are in progress. So every number from
+% the pilot is inside a \pending mark that names its table and says "one run".
+% The model is stated in words: no formula in the 11-page text.
+\section{Idle MicroVMs Under Swap: the Kernel-Memory Floor}
 \label{sec:floor}
 
-Before presenting CoPack-Agents' design, we describe three limits that stock Linux and stock \texttt{vLLM 0.35.0} meet when they host dense fleets of stateful AI agents, each with our own measurement on this stack. The second and the third are not new observations: agent-aware engines already address them (Section~\ref{sec:related}).
+Each agent runs in a Firecracker microVM~\cite{agache2020firecracker} that starts from one golden snapshot and then writes its own pages. The plain way to pack many idle agents on one host is to keep every microVM alive inside a memory limit and to let Linux swap the idle guest memory to a local SSD. This section asks where that baseline stops, and why. The answer sets what a freeze must remove.
 
-\subsection{Kernel Memory of Idle MicroVMs Under Linux Swap}
-Firecracker microVMs~\cite{agache2020firecracker} achieve fast startup when forked from a shared golden snapshot~\cite{ustiugov2021reap}, initially sharing read-only guest kernel and runtime pages via Copy-on-Write. As agents index repositories or run test suites, private dirty pages quickly fill a tight RAM cap (such as $5.0\text{ GiB}$ inside a \texttt{cgroup v2} slice).
-% src: code:copack_agents/config.py :: 5.0
+\textbf{Cost model.} A live idle VM costs its cgroup two kinds of memory. The first is the guest memory that the VM has written, which is anonymous memory of the VM process. Swap can take it: \pending{C-MEM-1; E-MEM-1; table T3b, one run}{in our runs RAM and swap together grew by about 39\,MiB for each VM}, close to the $36.5$\,MiB that the test guest dirties. The second is host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges to the same limit: the page tables of the VM process, the second-stage page tables that KVM keeps for the guest, slab objects, kernel stacks, per-CPU data and \texttt{vmalloc} areas. \pending{C-MEM-3; E-MEM-6; table T3, one run}{It was about 3.2\,MiB for each live VM in every run at our setting, with or without swap.}
+% src: code:benchmarks/density_stress.py :: 36.5
 
-Linux NVMe swap can page out anonymous guest memory, yet every idle microVM remains a live host process holding open file descriptors, KVM MMU shadow structures, host page tables (\texttt{pagetables}), and VFS/slab caches (\texttt{slab}). \pending{P13; E-MEM-6}{None of that kernel metadata is swappable}, and cgroup~v2 charges all of it to \texttt{memory.current}. \pendingnote{P13}{the slab share includes reclaimable slab, and the KVM MMU share (\texttt{sec\_pagetables}) was not recorded. Experiment: the full \texttt{memory.stat} breakdown per VM.} In our calibrated Firecracker density sweep of the earlier draft, kernel memory grows linearly at roughly $3.18\text{ MiB}$ per live VM. \pending{M1; E-MEM-1}{Even with $32\text{ GiB}$ of fast NVMe swap, kernel metadata reaches $2.81\text{ GiB}$ ($56.1\%$ of the $5.0\text{ GiB}$ cap) by $N=905$, leaving too little room for active working sets and triggering OOM kills.} \pendingnote{M1}{at both swap OOM points the recorded swap peak equals the full swap size, so swap space, not kernel metadata, may have ended these runs. Experiment: the same swap baseline with 48, 64 and 96 GiB of swap and a target of N = 2,048, recording swap peak and kernel memory at the OOM.}
-% src: results/density_c_1024.summary.json :: 3.18; 32; 2.81; 56.1; 905
-% src: code:copack_agents/config.py :: 5.0
+The model follows from these two costs. While swap has room, every VM needs its full cost in RAM or in swap, so the baseline holds about as many VMs as the memory limit plus the swap size can pay for. This is the \emph{swap-full} stop: one more VM finds no place for its guest pages. But the kernel part of each VM stays in RAM. Once the kernel memory of all live VMs equals the memory limit, no swap size helps, because no RAM is left for a page that runs. This is the \emph{kernel-memory floor}. The baseline stops at whichever comes first, and more swap moves the stop from the first to the second.
+
+\textbf{What the runs show.} We ran the baseline with a memory limit of $5$\,GiB at several swap sizes, and added VMs until the first OOM kill. \pending{C-MEM-1; E-MEM-1; table S1, one run}{The swap sizes went from 8 to 128\,GiB. With 8, 32 and 48\,GiB of swap, the first kill came with swap full, at 304, 904 and 1,280 live VMs. With 64, 96 and 128\,GiB it came with swap not full, at 1,576, 1,576 and 1,568 live VMs: about 60\,GiB of swap was in use, and kernel memory was 99.2\%, 99.2\% and 98.7\% of the limit.} \pending{C-MEM-1; E-MEM-1; tables T7 and P1, one run}{The model, fed with the per-VM costs, puts the floor at 1,566 live VMs and at 59.6\,GiB of swap in use.} So packing with swap works here, and it works better with more swap: \pending{C-MEM-1; E-MEM-1; table S1, one run}{the baseline held about 1,580 VMs with 64\,GiB or more, against 304 with 8\,GiB}. What the floor fixes is the point past which more swap adds no VM.
+% src: code:benchmarks/density_stress.py :: 5
+
+\draftnote{Fig. F2 comes here: live VMs at the stop against swap size, with the model line, and swap in use and the kernel share on a second axis. It waits for the repeats of E-MEM-1 and for the tuned-swap cells of E-MEM-2 and E-MEM-2b.}
+
+\begin{table}[t]
+\centering
+\caption{Host-kernel memory per live idle VM by \texttt{memory.stat} field, in MiB, at two limits on open file descriptors. \pendingnote{C-MEM-3; E-MEM-6}{working numbers of table T3, one run at each limit, on two machines; the huge-page cells are pending.}}
+\label{tab:fields}
+\footnotesize
+\pending{C-MEM-3; E-MEM-6; table T3, one run}{%
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Field & 65,536 & 1,048,576 \\
+\midrule
+\texttt{pagetables} & 1.145 & 1.145 \\
+\texttt{sec\_pagetables} & 1.105 & 1.105 \\
+\texttt{slab\_unreclaimable} & 0.402 & 0.594 \\
+\texttt{slab\_reclaimable} & 0.065 & 0.065 \\
+\texttt{kernel\_stack} & 0.047 & 0.047 \\
+\texttt{percpu} & 0.012 & 0.012 \\
+\texttt{vmalloc} & 0.379 & 8.098 \\
+other & 0.066 & 0.067 \\
+\midrule
+\texttt{kernel} (total) & 3.222 & 11.132 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Which memory it is.} Table~\ref{tab:fields} splits the per-VM figure by field. \pending{C-MEM-3; E-MEM-6; table T3, one run}{The two kinds of page tables make up about 2.25\,MiB of the 3.2\,MiB. Reclaimable slab is 0.065\,MiB, so almost none of the figure is memory that the kernel can drop under pressure.} We therefore do not say that no kernel memory can be reclaimed. We say that in these runs it stayed in RAM while guest pages went to swap.
+
+\textbf{The descriptor limit.} The figure per VM depends on the limit on open file descriptors under which the VM processes run. This section uses a limit of $65{,}536$, the value to which the harness raises a lower limit; it keeps a higher one. \pending{C-MEM-3; E-MEM-6; tables S1, S2 and S3, one run}{Kernel memory per live VM was about 2.7\,MiB at a limit of 4,096, 3.2\,MiB at 65,536 and 11.1\,MiB at 1,048,576.} \pending{C-MEM-3; E-MEM-6; table T3, one run}{The \texttt{vmalloc} field carries the step to the largest limit: about 8.1\,MiB for each VM there, against 0.4\,MiB or less at 65,536. That is the size of a table with 8 bytes for each of 1,048,576 entries; we have not confirmed that the descriptor table is the cause.} \pending{C-MEM-1; E-MEM-1; table S2, one run}{At the largest limit the floor came much earlier: the baseline stopped near 456 live VMs with swap not full for every swap size from 32\,GiB up, with about 17\,GiB of swap in use.} The runs at the largest limit used a second machine, so the comparison across limits is not yet on one host.
+% src: code:benchmarks/density_stress.py :: 65536
+
+\textbf{Method.} The limit is \texttt{memory.max} of one cgroup~v2 group that holds every VM process. The golden snapshot holds a guest with $512$\,MiB allocated, and each VM then dirties $36.5$\,MiB of its own. A sampler reads the group's \texttt{memory.stat}, its swap use and the number of VM processes once a second, and the stop is the last sample before the first OOM kill. The kernel log at the stop says whether swap was full. The swap baseline here is untuned. \pendingnote{C-MEM-2; E-MEM-2, E-MEM-2b}{swap with zswap, MGLRU and a soft limit, and proactive reclaim, have no result yet.} \pendingnote{C-MEM-3; E-MEM-6}{the same fields with guest memory on huge pages are pending.} Each stop is one run; repeats are in progress.
+% src: code:benchmarks/density_stress.py :: 512; 36.5
+
+\textbf{What exit changes.} Swap leaves each idle VM alive, and so leaves its kernel memory in the limit. A freeze that ends the VM process removes it. \pending{C-MEM-3, C-MEM-4; E-MEM-6, E-MEM-4; tables T5 and T5b, one run}{In the freeze-and-exit mode of Section~\ref{sec:design}, the same harness created and froze 1,024 VMs under the same limit with no OOM kill and no swap. At most 96 VMs were live at a time, kernel memory followed the live VMs at about 3.4\,MiB each, and it did not grow with the number of frozen VMs.} This shows where the kernel memory goes. It does not compare the two ways to pack: the cost of a freeze and of a wake, and the count of VMs that are resident at once, are in Section~\ref{sec:eval-freeze}.
