@@ -1,0 +1,22 @@
+% Section VI. Limits, each as a statement the paper stands behind. The
+% numbers behind them, and the long form of the security paragraph of the
+% earlier draft, are in appendix-c.tex (arXiv version only).
+\section{Threats to Validity and Limitations}
+\label{sec:limits}
+
+\textbf{Workload.} The harness runs a fixed script of tool calls and does not use what the model answers. The replay is closed-loop for each agent: a slow server delays that agent's later steps. \pending{C-WL; E-WL-1; review of the replay code on one day of the trace}{The replay caps each prompt at the model's context limit. The cap changes about $78$\% of the calls and keeps about $47$\% of the trace's uncached tokens.} So the workload has the tool waits and idle times of real sessions, and not the trace's context sizes. The trace is one weekday, without the sessions that ended on a later day. A tool's operation is chosen from its name.
+
+\textbf{Statistics.} A cell value on a ratio scale is a geometric mean over seeds. A gain is the change between two geometric means, from paired runs. Five seeds cannot show a slow mode that one run in five has. Failed runs are counted and listed.
+
+\textbf{Kernel memory.} The figure of Section~\ref{sec:floor} is what the kernel charges to the cgroup of the sandboxes. Host-wide kernel memory outside that cgroup is not bounded yet. The figure holds for one VM shape, with no network device and no jailer, at one descriptor limit and within one host class.
+
+\textbf{Baselines and checks.} The end-of-run sweep checks a tag and a generation for each page that the guest wrote, and not the page bodies. Our tuned-swap setting is not shown to be the densest one.
+
+\textbf{KV policy and scheduler.} \pending{C-KV-1, C-KV-2; E-KV-1, E-KV-4}{The eviction results so far come from a simulator with mock I/O. They count NVMe block reads and support no latency claim.} The offline reference is the least number of misses for one recorded stream of equal-size blocks. It bounds neither bytes nor time, nor another run. The policy of Section~\ref{sec:design-kv} can read more than LRU. The deadline key bounds who may overtake, not the wait. Under our policy the scheduler switch also changes the policy's estimate.
+
+\textbf{Crash behaviour.} \pending{M9; E-MEM-5}{The reworked commit of a freeze is tested by kill tests and by a model of power loss, not by a real power cut. Its cost for pages that an earlier freeze wrote has two measurements, and they differ.}
+
+\textbf{Comparability.} The Lambda MicroVMs reference differs in hardware, in architecture and in what a wake is. The model is small and runs on one GPU, with one engine version in eager mode. \sys{} moves no RAM between its two budgets.
+
+\textbf{Security.} All agents share one vLLM process and one golden snapshot, so each should serve one trust domain. The cache salt stops prefix reuse across agents and nothing else, and no gateway enforces it. Firecracker runs without its jailer here. The optional page fingerprint is a fast $128$-bit hash, not a cryptographic one.\arxivonly{ Appendix~\ref{app:limits} gives the numbers behind this section.}
+% src: code:csrc/merge_diff.c :: 128

@@ -1,0 +1,79 @@
+% The architecture figure: the parts of the system by role, what passes between them, and
+% the states of a sandbox. A TikZ picture for one column (8.6 cm wide).
+% Section III reads it with \input inside the figure; the \input does not
+% stand alone on its line there, so check_sources.py does not read the
+% coordinates below as numbers of the paper.
+% Needs: tikz with the library arrows.meta (loaded in main.tex).
+\begin{tikzpicture}[x=1cm,y=1cm,font=\sffamily\scriptsize,
+  part/.style={draw=black!70,rounded corners=1.5pt,align=center,inner sep=2pt,
+               minimum width=3.1cm,fill=#1},
+  part/.default=white,
+  chan/.style={draw=black!70,rounded corners=1.5pt,align=center,inner sep=2pt,
+               minimum width=1.35cm,minimum height=0.55cm,fill=green!10},
+  state/.style={draw=black!70,rounded corners=1.5pt,align=center,inner sep=2pt,
+                minimum width=1.25cm,minimum height=0.45cm,fill=#1},
+  state/.default=white,
+  lab/.style={align=left,inner sep=1pt},
+  arr/.style={-{Stealth[length=4pt,width=3.5pt]},line width=0.5pt,draw=black!80},
+  both/.style={{Stealth[length=4pt,width=3.5pt]}-{Stealth[length=4pt,width=3.5pt]},
+               line width=0.5pt,draw=black!80}]
+
+% --- the parts -------------------------------------------------------------
+\node[part,minimum height=0.8cm] (vms) at (1.7,7.0)
+  {\textbf{Agent microVMs}\\tools run here};
+\node[part,minimum height=0.8cm] (helper) at (6.9,7.0)
+  {\textbf{Client-side helper}\\stamps each request};
+\node[part=blue!8,minimum height=1.6cm] (coord) at (1.7,4.9)
+  {\textbf{Sandbox coordinator}\\reaper and admission\\under one memory limit};
+\node[part=orange!12,minimum height=1.6cm] (llm) at (6.9,4.9)
+  {\textbf{LLM server} (unmodified)\\priority queue, CPU KV tier\\with an eviction hook};
+
+% --- the two channels in shared memory -------------------------------------
+\node[chan] (gate) at (4.3,5.35) {NVMe gate};
+\node[chan] (phase) at (4.3,4.45) {Phase table};
+
+% --- the SSD ---------------------------------------------------------------
+\node[draw=black!70,rounded corners=1.5pt,fill=gray!12,minimum width=8.3cm,
+      minimum height=1.0cm] (ssd) at (4.3,2.5) {};
+\node at (4.3,2.5) {\textbf{Local NVMe SSD}};
+\node[part,minimum width=2.7cm,minimum height=0.6cm] (delta) at (1.7,2.5)
+  {deltas of frozen\\sandboxes};
+\node[part,minimum width=2.7cm,minimum height=0.6cm] (kvf) at (6.9,2.5)
+  {KV offload files};
+
+% --- what passes between the parts -----------------------------------------
+\draw[both] (vms.south) -- (coord.north);
+\node[lab,anchor=west] at (1.85,6.15) {tool calls set\\the phase};
+
+\draw[arr] ([xshift=-0.45cm]helper.south) -- ([xshift=-0.45cm]llm.north);
+\node[lab,anchor=west] at (6.57,6.15) {deadline priority\\and cache salt};
+
+\draw[arr] (helper.west) -| (gate.north);
+\node[lab,anchor=west] at (4.4,6.15) {requests before\\their first token};
+\draw[arr] (gate.west) -- (gate.west -| coord.east);
+
+\draw[arr] (phase.west -| coord.east) -- (phase.west);
+\draw[arr] (phase.east) -- (phase.east -| llm.west);
+\node[lab,align=center] at (4.3,3.95) {agent phases};
+
+\draw[both] (coord.south) -- (delta.north);
+\node[lab,anchor=west] at (1.85,3.4) {freeze: dirty pages\\wake: faulted pages};
+
+\draw[both] (llm.south) -- (kvf.north);
+\node[lab,anchor=west] at (7.05,3.4) {KV blocks};
+
+% --- the states of a sandbox -----------------------------------------------
+\node[lab,anchor=west] at (0.15,1.45) {\textbf{States of a sandbox}};
+\node[state] (cold) at (0.8,0.35) {COLD};
+\node[state=blue!8] (hot) at (2.95,0.35) {HOT};
+\node[state=blue!8] (trim) at (5.25,0.35) {TRIMMED};
+\node[state=gray!12] (frozen) at (7.75,0.35) {FROZEN};
+\draw[arr] (cold) -- node[lab,above] {start} (hot);
+\draw[arr] ([yshift=2.5pt]hot.east) -- node[lab,above] {trim} ([yshift=2.5pt]trim.west);
+\draw[arr] ([yshift=-2.5pt]trim.west) -- node[lab,below] {tool call} ([yshift=-2.5pt]hot.east);
+\draw[arr] (trim) -- node[lab,above] {freeze} (frozen);
+\draw[arr] (hot.north) to[out=35,in=145]
+  node[lab,above,pos=0.6] {freeze: the VM process exits} (frozen.north);
+\draw[arr] (frozen.south) to[out=-145,in=-35]
+  node[lab,below,pos=0.4] {wake: a pager serves the faults} (hot.south);
+\end{tikzpicture}

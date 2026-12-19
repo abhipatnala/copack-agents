@@ -1,0 +1,63 @@
+% Section II. The kernel-memory floor: the cost model per VM, the two ways
+% the swap baseline stops, the fields, the descriptor limit, the method, and
+% what an exit of the VM process changes and costs.
+% Working numbers: the tables of the bare-metal swap pilot, as rebuilt when
+% its second machine finished. R1 and S1: the swap baseline at the descriptor
+% limit of this section, every run (three runs each at 32, 64 and 96 GiB of
+% swap, one run each at 0, 8, 48 and 128 GiB). S2 and S3: the same at two
+% other limits, one run each. T3 and T3b: memory.stat by field per VM.
+% T1, T5 and T5b: the freeze-and-exit mode. TU: the wake p95 of the plain
+% 96 GiB cells. T7 and P1: a model's predictions, not measurements.
+% No results file of this repository holds these numbers yet, so each is
+% inside a \pending mark that names its table and says how many runs it has.
+% The cells with tuned swap have no result yet. The model is stated in words:
+% no formula in the 11-page text.
+\section{Idle MicroVMs Under Swap: the Kernel-Memory Floor}
+\label{sec:floor}
+
+Each agent runs in a Firecracker microVM~\cite{agache2020firecracker} that starts from one golden snapshot. The plain way to pack idle agents is to keep every microVM alive inside a memory limit. Linux then swaps idle guest memory to a local SSD. This section asks where that baseline stops, and why.
+
+\textbf{Cost model.} A live idle VM costs its cgroup two kinds of memory. The first is the guest memory that the VM has written. Swap can take it. \pending{C-MEM-1; E-MEM-1; table T3b, 12 runs}{In our runs RAM and swap together grew by about 39\,MiB for each VM.} The test guest dirties $36.5$\,MiB. The second is host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges to the same limit, such as page tables and slab objects (Table~\ref{tab:fields}). \pending{C-MEM-3; E-MEM-6; table R1, 13 runs}{It was about 3.2\,MiB for each live VM in every run at our setting, with or without swap.}
+% src: code:benchmarks/density_stress.py :: 36.5
+
+Two stops follow. While swap has room, the baseline holds about as many VMs as the memory limit plus the swap can pay for. This is the \emph{swap-full} stop. But the kernel part of each VM stays in RAM. Once the kernel memory of all live VMs equals the memory limit, no swap size helps. This is the \emph{kernel-memory floor}. More swap moves the stop from the first to the second.
+
+\textbf{What the runs show.} We ran the baseline with a memory limit of $5$\,GiB and added VMs until the first OOM kill. \pending{C-MEM-1; E-MEM-1; table R1, five runs}{With 8, 32 and 48\,GiB of swap, the first kill came with swap full. The live VMs then numbered 304 (one run), 896 to 904 (three runs) and 1,280 (one run).} \pending{C-MEM-1; E-MEM-1; table R1, seven runs}{With 64 and 96\,GiB, in three runs each, the first kill came with swap not full, at 1,576 to 1,584 live VMs. With 128\,GiB, in one run, it came at 1,568. About 60\,GiB of swap was in use then, and kernel memory was 98.7\% to 99.6\% of the limit.} \pending{C-MEM-1; E-MEM-1; tables T7 and P1, a model's prediction and not a measurement}{The model, fed with the per-VM costs, predicts the floor at 1,566 live VMs and at 59.6\,GiB of swap in use.} So packing with swap works here, and it works better with more swap. The floor fixes the point past which more swap adds no VM.
+% src: code:benchmarks/density_stress.py :: 5
+
+\draftnote{Fig. F2 comes here: live VMs at the stop against swap size, with the model line, and swap in use and the kernel share on a second axis. It waits for the tuned-swap cells of E-MEM-2 and E-MEM-2b.}
+
+\begin{table}[t]
+\centering
+\caption{Host-kernel memory per live idle VM by \texttt{memory.stat} field, in MiB, at two limits on open file descriptors. Each column is one run, at its stop. \pendingnote{C-MEM-3; E-MEM-6}{every cell is a working number of table T3, both columns with 96 GiB of swap. The first column is one of three runs at that limit and the second is the one run at the other limit, on another machine. The huge-page cells are pending.}}
+\label{tab:fields}
+\footnotesize
+\pendingblock{C-MEM-3; E-MEM-6; table T3, one run in each column}{%
+\begin{tabular}{@{}lrr@{}}
+\toprule
+Limit on descriptors & 65,536 & 1,048,576 \\
+Live VMs at the stop & 1,576 & 456 \\
+\midrule
+\texttt{pagetables} & 1.145 & 1.145 \\
+\texttt{sec\_pagetables} & 1.105 & 1.105 \\
+\texttt{slab\_unreclaimable} & 0.402 & 0.594 \\
+\texttt{slab\_reclaimable} & 0.065 & 0.065 \\
+\texttt{kernel\_stack} & 0.047 & 0.047 \\
+\texttt{percpu} & 0.012 & 0.012 \\
+\texttt{vmalloc} & 0.379 & 8.098 \\
+other & 0.066 & 0.067 \\
+\midrule
+\texttt{kernel} (total) & 3.222 & 11.132 \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Which memory it is.} Table~\ref{tab:fields} splits the per-VM figure by field. \pending{C-MEM-3; E-MEM-6; table T3, 13 runs}{The two kinds of page tables make up about 2.25\,MiB of the 3.2\,MiB. Reclaimable slab is 0.065\,MiB.} We claim only that in these runs it stayed in RAM while guest pages went to swap.
+
+\textbf{The descriptor limit.} The figure per VM depends on the limit on open file descriptors of the VM processes. This section uses $65{,}536$, the value to which the harness raises a lower limit. \pending{C-MEM-3; E-MEM-6; tables S3, R1 and S2, with one, 13 and seven runs}{Kernel memory per live VM was about 2.7\,MiB at a limit of 4,096, 3.2\,MiB at 65,536 and 11.1\,MiB at 1,048,576.} \pending{C-MEM-3; E-MEM-6; tables T3 and T6, seven and 13 runs}{The \texttt{vmalloc} field carries the step to the largest limit. It was about 8.1\,MiB for each VM there, and 0.4\,MiB or less at 65,536.} We have not confirmed the cause. \pending{C-MEM-1; E-MEM-1; table S2, five runs}{At the largest limit the baseline stopped at 448 to 456 live VMs with swap not full, for every swap size from 32\,GiB up. About 17\,GiB of swap was in use.} Those runs used a second machine, so the comparison across limits is not yet on one host.
+% src: code:benchmarks/density_stress.py :: 65536
+
+\textbf{Method.} The limit is \texttt{memory.max} of one cgroup~v2 group that holds every VM process. The golden snapshot holds a guest with $512$\,MiB allocated. The stop is the last one-second sample of the group's \texttt{memory.stat} before the first OOM kill, and the kernel log says whether swap was full. \pending{C-MEM-1; E-MEM-1; table R1}{The swap sizes of 32, 64 and 96\,GiB have three runs each, and the sizes of 0, 8, 48 and 128\,GiB have one.} The swap baseline here is untuned. \pendingnote{C-MEM-2; E-MEM-2, E-MEM-2b}{swap with zswap, MGLRU and a soft limit, and proactive reclaim, have no result yet. One tuned cell ended on a harness error before any memory limit was reached; the others are running.} \pendingnote{C-MEM-3; E-MEM-6}{the same fields with guest memory on huge pages are pending.}
+% src: code:benchmarks/density_stress.py :: 512
+
+\textbf{What exit changes, and what it costs.} Swap leaves each idle VM alive, and so leaves its kernel memory in the limit. A freeze that ends the VM process removes it. \pending{C-MEM-4; E-MEM-4; tables T1 and T5, one run}{In the freeze-and-exit mode of Section~\ref{sec:design}, the same harness created and froze 2,048 of 2,048 VMs under the same memory limit and descriptor limit. It had no OOM kill, no swap and at most 96 VMs live at a time.} \pending{C-MEM-3; E-MEM-6; tables T5 and T5b, two runs}{Kernel memory followed the live VMs, at about 3.4\,MiB each. Its slope was below 0.003\,MiB for each frozen VM, up to 1,953 frozen VMs.} The freeze pays for this on the SSD and at the wake. \pending{C-MEM-5; E-MEM-3; table T5, two runs and one run}{Disk use was about 37\,GiB when 1,024 VMs had been created, in two runs, and 77.5\,GiB at 2,048, in one run. The wake p95 of the harness was about 3.1 to 3.2\,s at both counts, and its wake p50 was about 0.40 and 0.45\,s.} \pending{C-MEM-5; E-MEM-3; tables R1 and TU, three runs}{The wake p95 of the plain baseline with 96\,GiB of swap was about 1.04 to 1.05\,s, at 1,576 to 1,584 live VMs.} These figures are at different VM counts, so we do not set them against each other. Section~\ref{sec:eval-freeze} compares the two at equal counts.

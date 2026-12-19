@@ -1,0 +1,140 @@
+% Section V. V-A states the method. V-B to V-E are a skeleton: for each, the
+% question, the setup, the float as a placeholder with its final caption, and
+% the result sentences as \pending marks with a placeholder such as [x] for
+% each number that no run has given yet. The evaluation of the earlier draft
+% (its text, Tables I to III and Figs. 2 to 5) is in the history of this
+% folder.
+\section{Evaluation}
+\label{sec:eval}
+
+\subsection{Setup and Method}
+\label{sec:eval-setup}
+
+The evaluation has three parts, and each runs where it can be isolated. The memory experiments of Sections~\ref{sec:floor} and~\ref{sec:eval-freeze} run on a bare-metal host with no GPU, because they need KVM and no model. The single-factor experiments of Section~\ref{sec:eval-kv} run on a host with one GPU. Their sandboxes are plain OS processes, because these experiments need the LLM server and no KVM. The one-host experiment of Section~\ref{sec:eval-onehost} runs Firecracker sandboxes and the LLM server together on a bare-metal host with a GPU. A number is compared only with numbers from the same host.
+
+\draftnote{Table T2 comes here: for each part, the host, the kernel, the Firecracker and vLLM versions, the model, the workload and the seeds. It waits for the provenance columns of the runs. So far only the swap pilot of Section~\ref{sec:floor} has run.}
+
+\textbf{Workload.} The agents are scripted: a tool step does not depend on what the model wrote. \pending{C-WL; E-WL-1}{The sessions replay one day of a public trace of coding-agent sessions. Tool durations and idle times come from the trace, and the idle time between user turns is divided by a stated factor. Each agent's context is capped at the model's limit. The replay therefore has the tool waits and idle times of real sessions, and not the trace's context sizes (Section~\ref{sec:limits}). We report the distance between the replayed and the source distributions, with the token sums beside it.} \pendingnote{C-WL; E-WL-2}{a cross-check with a live agent whose actions depend on model output is conditional.}
+
+\textbf{Repeats.} \pending{C-KV-1, C-COLO-1, C-MEM-4; E-KV-1, E-COLO-1, E-MEM-4}{Each comparison has five seeds at first, and five more where the 95\% interval of a difference is wider than half the difference. A cell value on a ratio scale is a geometric mean over seeds, with its 95\% interval. A gain is the change between two geometric means, from runs paired by seed. We call a difference that is still inside its interval ``no difference shown''. An OOM point has three repeats.}
+
+\textbf{Which run is shown.} Every run of every experiment is kept with its commit, host, versions and seed, and no result file is overwritten. Failed runs are counted and listed. A table or a figure shows all repeats or their geometric mean, never a chosen run. \draftnote{this rule is a proposal of this draft. The working numbers of Section~\ref{sec:floor} have one to three runs at each setting, and the text gives the range of the repeats.}
+
+\subsection{Freeze Against the Alternatives}
+\label{sec:eval-freeze}
+
+\textbf{Question.} What does the exit of the VM process buy against the other ways to park an idle sandbox? What does it cost in SSD bytes and in wake time?
+
+\textbf{Setup.} All modes run in the harness of Section~\ref{sec:floor}, with the same golden snapshot, memory limit, reaper and admission, and the same check at wake. \pending{C-MEM-5, C-MEM-4, C-MEM-2; E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4, E-MEM-2}{Each mode creates up to 2,048 sandboxes, with five seeds for each of two guest workloads. There are six modes. The first is \sys{}. Two are stock: a full snapshot followed by an exit, and a diff snapshot merged into a full one. One is a delta that keeps the VM process alive. One is teardown with a rebuild from the golden snapshot. The last is tuned swap.} At the end of a run the harness checks every sandbox against a host-side ledger, by tag and generation.
+
+\begin{figure*}[t]
+  \centering
+  \wideplaceholder{\draftnote{Fig. F3, three panels. It waits for E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4 and E-MEM-2.}}
+  \caption{Six ways to park an idle sandbox under one memory limit. (a) Sandboxes created, resident and frozen at the end of a run. (b) SSD bytes written for each freeze. (c) Wake time, split into restore, admission wait and first verified touch. \pending{C-MEM-5; E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4, E-MEM-2}{Bars are geometric means over five seeds with 95\% intervals, and points are the seeds.}}
+  \label{fig:freeze}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{Faults during a freeze: for each fault, the runs, the sandboxes that woke with the content they had before the freeze, and the sandboxes that the coordinator refused to wake.}
+\label{tab:faults}
+\footnotesize
+\pendingblock{C-MEM-6; E-MEM-5}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Fault & Runs & Restored & Refused \\
+\midrule
+Kill during the merge & [n] & [n] & [n] \\
+Power cut & [n] & [n] & [n] \\
+Crash of a gate holder & [n] & [n] & [n] \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Results.} \pending{C-MEM-4; E-MEM-4}{\sys{} kept [n] of [n] sandboxes created and frozen, with at most [r] resident (Fig.~\ref{fig:freeze}a). It had [n] OOM kills and [n] bytes of swap, and [n] sandboxes failed the final check.} \pending{C-MEM-5; E-MEM-3, E-MEM-3c, E-MEM-3d}{Against the stock full snapshot with exit, \sys{} wrote [k] times fewer SSD bytes for each freeze and woke in [t]\,ms against [t]\,ms. Against the keep-alive delta its density was [d] against [d] at a wake time of [t]\,ms against [t]\,ms. Teardown woke in [t]\,ms and lost the sandbox state.} \pending{C-MEM-2; E-MEM-2, E-MEM-2b}{Tuned swap reached [n] live VMs at a wake p95 of [t]\,ms.} \pending{C-MEM-6; E-MEM-5}{Table~\ref{tab:faults} gives the outcome of [n] injected faults: [n] sandboxes woke with their content, [n] were refused, and [n] woke with content of two generations.}
+
+\subsection{One Host on AWS}
+\label{sec:eval-onehost}
+
+\textbf{Question.} Firecracker sandboxes and the LLM server share one host, one RAM budget and one SSD. What do the freeze, the phase signal and the gate each change there?
+
+\textbf{Setup.} \pending{C-COLO-1, C-COLO-2, C-COLO-4; E-COLO-0, E-COLO-1}{One bare-metal GPU host runs 96 agents on the replay of Section~\ref{sec:eval-setup}. One parent cgroup of 6\,GiB holds the sandboxes and the CPU KV tier, split 3 and 3. One NVMe drive holds the deltas, the KV offload files and, where used, the swap. Each cell has five seeds.} Cells~A and~B are stock stacks: live VMs under swap, or a stock snapshot with exit, each with stock vLLM. Cell~C is \sys{}. Cell~D is C with the gate off, and cell~I is C with LRU eviction, so without the phase signal. Cell~J keeps every VM in DRAM with no sandbox limit, as the reference. Cells~K and~L replace the freeze of C by tuned swap and by the keep-alive delta. So A and B compare whole stacks, and J, K and L hold the LLM side fixed. The \emph{next-command slowdown} is a ratio for each tool command. Its numerator is the time from the arrival of the command's turn to the command's end, with any wake included. Its denominator is the time of the same command in cell~J.
+
+\begin{figure*}[t]
+  \centering
+  \wideplaceholder{\draftnote{Fig. F5, four panels. It waits for E-COLO-0 and E-COLO-1.}}
+  \caption{One host, cells A to D and I to L: makespan, time to first token at p50 and p95, and next-command slowdown. \pending{C-COLO-1, C-COLO-4; E-COLO-1}{Bars are geometric means over five seeds with 95\% intervals, and points are the seeds.}}
+  \label{fig:onehost}
+\end{figure*}
+
+\begin{table}[t]
+\centering
+\caption{The NVMe gate on one host: gate on (cell C), gate off (cell D) and the engine core of the server pinned (cell M).}
+\label{tab:gate}
+\footnotesize
+\pendingblock{C-COLO-2; E-COLO-1}{%
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+ & C & D & M \\
+\midrule
+KV reload time (ms) & [t] & [t] & [t] \\
+Delta write time (ms) & [t] & [t] & [t] \\
+Wake p95 (ms) & [t] & [t] & [t] \\
+TTFT p95 (ms) & [t] & [t] & [t] \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Results.} \pending{C-COLO-1; E-COLO-1}{Against the stock stacks A and B, \sys{} changed makespan by [x]\% and TTFT p50 by [x]\% (Fig.~\ref{fig:onehost}). The phase signal alone, C against I, changed them by [y]\%.} \pending{C-COLO-2; E-COLO-1}{With the gate off, TTFT p95 changed by [x]\%, the KV reload time by [x]\% and the wake p95 by [x]\% (Table~\ref{tab:gate}). With the engine core pinned, [z]\% of the TTFT rise remained.} \pending{C-COLO-4; E-COLO-1}{The next-command slowdown against all-in-DRAM was [x] for \sys{}, [y] for tuned swap and [z] for the keep-alive delta.} \pendingnote{C-COLO-3; E-COLO-1}{the cells with other static splits of the RAM budget have three seeds and give one sentence here.}
+
+\subsection{Lambda MicroVMs Baseline}
+\label{sec:eval-lambda}
+
+\textbf{Question.} How do the wake time, the bytes and the price of \sys{} stand beside a managed service that suspends and resumes microVMs?
+
+\textbf{Setup.} \pending{C-LAM; E-LAMBDA-1, E-MEM-7; pilot, 10 resumes in each cell}{On AWS Lambda MicroVMs we ran, suspended and resumed a function on ARM64. Its heap was 0 to 1,024\,MiB, and its idle gap was 10\,s to 60\,min. On the bare-metal host, one \sys{} sandbox builds the same heap at 0, 256 and 1,024\,MiB and is frozen and woken 10 times at each size.} The two sides differ in hardware, in architecture and in what a wake is, so this is a reference and not a like-for-like comparison.
+
+\begin{figure}[t]
+  \centering
+  \colplaceholder{\draftnote{Fig. F4. It waits for E-MEM-7 and for the extension of E-LAMBDA-1.}}
+  \caption{CDF of the wake time of \sys{} at three heap sizes, and of the resume time of Lambda MicroVMs at the same sizes. The two sides differ in hardware, in architecture and in what a wake is.}
+  \label{fig:lambda}
+\end{figure}
+
+\begin{table}[t]
+\centering
+\caption{Lambda MicroVMs beside \sys{}: resume or wake time by heap size, bytes for each freeze and each wake, and price for each agent-hour.}
+\label{tab:lambda}
+\footnotesize
+\pendingblock{C-LAM; E-LAMBDA-1, E-MEM-7}{%
+\begin{tabular}{@{}lrr@{}}
+\toprule
+ & Lambda MicroVMs & \sys{} \\
+\midrule
+Resume or wake p50, small heap (s) & [t] & [t] \\
+Resume or wake p50, large heap (s) & [t] & [t] \\
+Bytes for each freeze (MiB) & [b] & [b] \\
+Bytes for each wake (MiB) & [b] & [b] \\
+Price for each agent-hour (USD) & [p] & [p] \\
+\bottomrule
+\end{tabular}}
+\end{table}
+
+\textbf{Results.} \pending{C-LAM; E-LAMBDA-1; pilot, 10 resumes in each cell}{A suspended Lambda MicroVM resumed in about 0.6\,s, and the time did not grow with the heap size or with the idle gap.} \pending{C-LAM; E-MEM-7}{\sys{} woke the same heaps in [t]\,ms at p50 (Fig.~\ref{fig:lambda}), and wrote [b]\,MiB for each freeze. At [n] agents on one host its price for each agent-hour was [p] against [p] (Table~\ref{tab:lambda}).}
+
+\subsection{KV Policy and Scheduler, Single Factors}
+\label{sec:eval-kv}
+
+\textbf{Question.} What does the eviction order change under one scheduler? What does the deadline key change under one eviction order? How far is the eviction order from the offline reference?
+
+\textbf{Setup.} \pending{C-KV-1, C-KV-3, C-KV-4; E-KV-1, E-KV-2, E-KV-8}{The replay runs with 48 and 96 agents and five seeds, with a fresh server for each cell. The cells cross the eviction orders (LRU, ARC and ours) with three schedulers (arrival order, shortest prompt first, and the deadline key). Further cells change one factor of the full configuration: the gate, the admission order, the offload, or the eviction order to LRU with closed sessions first.} For the offline reference, the server logs each access to a block of the CPU tier, and a simulator replays that stream (Section~\ref{sec:limits}). The slowdown of an agent is its turn time over the time of the same turn when the agent runs alone. \draftnote{the order under test is a revised estimate of the one in Section~\ref{sec:design-kv}, and the cells also hold the unrevised one. That section will describe the order that runs.}
+
+\begin{figure}[t]
+  \centering
+  \colplaceholder{\draftnote{Fig. F6. It waits for E-KV-1, E-KV-2 and E-KV-4.}}
+  \caption{Eviction order crossed with scheduler on the replay: NVMe block reads and makespan, and the share of the miss gap between LRU and the offline reference that our order closes. \pending{C-KV-1, C-KV-2; E-KV-1, E-KV-4}{Bars are geometric means over five seeds with 95\% intervals.}}
+  \label{fig:kv}
+\end{figure}
+
+\textbf{Results.} \pending{C-KV-1; E-KV-1; review of the policy code, simulator only, 10 seeds}{So far only a simulator with mock I/O has run. There, without the closed-session signal, our order read 42.5\% fewer NVMe blocks than LRU under arrival order and 30.0\% fewer under priority scheduling. It closed 43\% to 68\% of the miss gap between LRU and the offline reference on the base trace, and less on other traces.} \pending{C-KV-1; E-KV-1, E-KV-2}{On the GPU host, our order changed NVMe reads by [x]\% and makespan by [x]\% against LRU under each scheduler (Fig.~\ref{fig:kv}), and by [x]\% against LRU with closed sessions first.} \pending{C-KV-2; E-KV-4}{On the recorded streams it closed [y]\% of the miss gap to the offline reference.} \pending{C-KV-3; E-KV-1, E-KV-8}{The largest arrival gap that a request overtook was [t]\,s. Shortest prompt first timed out [n] requests of the largest class, and the deadline key [n]. The slowdown of an agent against its solo run was [s].} \pending{C-KV-4; E-KV-2}{Of the gain of the full configuration, the gate gave [a]\%, the admission order [b]\% and the eviction order [c]\%.} \pending{C-KV-5; E-KV-3}{A reload beat a cold prefill only when the CPU tier held at least [k] times the KV of one prompt.} \pending{C-ADM; E-KV-6}{With hard admission, a ramp to [n] agents had [n] OOM kills.}
+

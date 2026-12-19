@@ -1,0 +1,132 @@
+\documentclass[conference]{IEEEtran}
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{microtype}
+\usepackage{xcolor}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta}
+\usepackage{hyperref}
+
+% --- Build variants -------------------------------------------------------
+% One source, three builds (see BUILD.md and build.sh):
+%   icdcs  the 11-page text with the author block           (the default)
+%   anon   the 11-page text for double-blind review: no author block and no
+%          repository link
+%   arxiv  the longer version: the 11-page text plus the appendices
+% build.sh passes the variant as \buildvariant on the pdflatex command line.
+\providecommand{\buildvariant}{icdcs}
+\newif\ifarxiv
+\newif\ifanon
+\edef\thevariant{\buildvariant}
+\def\variantarxiv{arxiv}
+\def\variantanon{anon}
+\ifx\thevariant\variantarxiv \arxivtrue \fi
+\ifx\thevariant\variantanon \anontrue \fi
+% \arxivonly{<text>} prints <text> in the arXiv version only.
+\ifarxiv \newcommand{\arxivonly}[1]{#1}\else \newcommand{\arxivonly}[1]{}\fi
+% \repolink prints where the artifact is. The anonymous build names no repository.
+\ifanon
+  \newcommand{\repolink}{an anonymous link given to the reviewers}
+\else
+  \newcommand{\repolink}{\url{https://github.com/abhipatnala/copack-agents}}
+\fi
+
+% --- Title ----------------------------------------------------------------
+% The working title, in one place. The owner may change it.
+\newcommand{\papertitle}{Freeze and Exit: Sharing One Memory Budget Between Agent MicroVMs and a Local LLM Server}
+% The short name of the system, in one place. Sections written before the
+% restructure spell out CoPack-Agents; Related Work spells out CoPack.
+\newcommand{\sys}{CoPack}
+
+% --- Draft status marks -------------------------------------------------
+% \pending{<id>}{<text>} prints <text> in colour, followed by the id in
+% brackets. It marks a number or a claim that no results file backs today.
+% <id> is "<claim id>", or "<claim id>; <experiment ids>", or
+% "<claim id>; <experiment ids>; <basis>". Claim ids: M<n> and I<n> are rows
+% of the claims tables of the memory-side and inference-side audits of this
+% draft; P<n> is item n of the must-not-claim list of the positioning memo;
+% C-<name> is a row of the claims table of the experiment plan; RW<n> is an
+% open statement of Related Work. Experiment ids (E-...) are those of the
+% experiment plan. <basis> says what a working number rests on today, for
+% example "table S1, one run".
+% \pendingnote{<claim id>}{<note>} prints a one-line note in the same colour
+% that names the experiment that settles the claim.
+% \draftnote{<text>} prints a one-line note in the same colour about the state
+% of a whole section, for example what it waits for.
+% Every other number is followed, at the end of its block, by a comment
+%   % src: <results file | code:<file> | derived | cited:<key>> :: <values>
+% and check_sources.py counts both kinds. Remove the marks, the legend and
+% this block when no \pending is left.
+\definecolor{pendingcolor}{RGB}{190,50,0}
+\DeclareRobustCommand{\pending}[2]{{\color{pendingcolor}#2\,{\footnotesize\textsf{[#1]}}}}
+% \pendingblock{<id>}{<block>} colours a whole block, such as the body of a
+% table, and prints no id beside it; the caption of the block names the id.
+% check_sources.py reads it as a \pending mark.
+\DeclareRobustCommand{\pendingblock}[2]{{\color{pendingcolor}#2}}
+\DeclareRobustCommand{\pendingnote}[2]{{\color{pendingcolor}\footnotesize\textsf{[Open, #1: #2]}}}
+\DeclareRobustCommand{\draftnote}[1]{{\color{pendingcolor}\footnotesize\textsf{[Draft: #1]}}}
+% \floatplaceholder{<height>}{<note>} draws a frame of the planned height in
+% place of a figure that waits for its data. <note> is a \draftnote.
+% \wideplaceholder and \colplaceholder have the planned height of a figure
+% at full width and of one in one column.
+\newcommand{\wideplaceholder}[1]{\floatplaceholder{1.7in}{#1}}
+\newcommand{\colplaceholder}[1]{\floatplaceholder{1.4in}{#1}}
+\newcommand{\floatplaceholder}[2]{{\color{pendingcolor}\setlength{\fboxsep}{2pt}\fbox{\parbox[c][#1][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\centering #2}}}}
+\newcommand{\pendinglegend}{\par\smallskip\noindent{\color{pendingcolor}\footnotesize\textsf{Draft status: text in this colour is not yet backed by a results file or is known to be wrong as written. The bracketed id names the open claim, then the experiment that settles it, then what a working number rests on today. A placeholder such as [x] stands for a number that no run has given yet.}}}
+% -------------------------------------------------------------------------
+
+\begin{document}
+
+\title{\papertitle}
+
+\ifanon
+\author{\IEEEauthorblockN{Anonymous Author(s)}
+\IEEEauthorblockA{Submission under double-blind review}}
+\else
+\author{\IEEEauthorblockN{Avinash Patnala, Sai Srinivas Somarouthu and Reetu Singh}
+\IEEEauthorblockA{Independent Researchers\\
+\texttt{copack-agents@users.noreply.github.com}}}
+\fi
+
+\maketitle
+
+% Each section is one file under sections/. Each \input stands alone on its
+% line, so that check_sources.py and make_bib.py can follow it.
+\input{sections/0-abstract}
+
+\input{sections/1-introduction}
+
+\input{sections/2-floor}
+
+\input{sections/3-design}
+
+\input{sections/4-implementation}
+
+\input{sections/5-evaluation}
+
+\input{sections/6-threats}
+
+\input{sections/7-related-work}
+
+\input{sections/8-conclusion}
+
+\input{sections/9-ai-disclosure}
+
+% The appendices are part of the arXiv version only. They stand before the
+% references, so that check_sources.py checks their numbers too.
+\ifarxiv
+\appendices
+\input{sections/appendix-a}
+
+\input{sections/appendix-b}
+
+\input{sections/appendix-c}
+\fi
+
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
