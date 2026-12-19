@@ -1,4 +1,4 @@
-% --- AI-use disclosure: DRAFT ---------------------------------------------
+% --- AI-use disclosure: DRAFT of the owner's statement ---------------------
 % Venue rules, as read for this draft:
 %   - IEEE general rule: disclose AI-generated content (text, figures, images,
 %     code) in the acknowledgments; name the system, the sections that use
@@ -8,11 +8,15 @@
 %   - arXiv: report significant use of generative AI in the work itself; a
 %     tool is never an author.
 % Move the text to Acknowledgments if the target venue follows the general
-% rule. Note for the authors: the draft-status marks, the source comments and
-% the wording changes of this revision were prepared with an AI assistant and
-% belong in this list.
+% rule.
+% This is the owner's statement. Each sentence is a plain statement of fact
+% for the owner to confirm or correct; nothing here is final until then. The
+% sentences on the text, on the build and check scripts and on Fig. 1 describe
+% this folder. The sentences on the artifact code, on the runs and on the
+% source check describe work outside this folder, as its hand-overs report it.
+% The one bracket is the name of the AI system, which the owner sets.
 \section*{Use of AI Disclosure}
-{\color{pendingcolor}\textsf{[Draft, for the authors to complete and confirm before any submission. Each bracket must name the real tool, sections and figures. Delete what does not apply.]}}
+{\color{pendingcolor}\textsf{[Draft of the owner's statement. The authors confirm or correct each sentence before any submission.]}}
 
-We used [AI system, vendor and version] to [draft / edit] the text of Sections [list], to write the scripts that draw Figures [list] from our measured data, and to [other use, for example code in the artifact, or the check of the numbers against the results files]. [Confirm or correct: The authors designed the experiments and ran every measurement. No AI system generated data, results or references. The authors checked every number against the results files and every reference against its source, and edited all generated text.] The authors take full responsibility for the content of this paper.
+{\color{pendingcolor}The authors used AI agents built on [AI system, vendor and version] in most parts of this work, and directed and checked them. AI agents drafted and edited the text of every section, under the authors' direction on what to claim. They wrote the scripts that build this paper and check its numbers and its reference list, and the source of Fig.~\ref{fig:arch}. They wrote and reviewed code of the artifact, among it the benchmark harnesses and the analysis scripts. They started benchmark runs on hosts that the authors provided, and collected the result files. They surveyed related work and compared each statement about another work with its cited source. No AI system produced a measured value: every number comes from a result file of a run or from a cited source. The authors chose the questions, the design and the experiments, decided what the paper claims, and checked the results and the text. The authors take full responsibility for the content of this paper.}
 % ---------------------------------------------------------------------------
