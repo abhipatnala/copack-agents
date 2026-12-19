@@ -23,13 +23,13 @@ Ambar~\cite{can2026ambar} moves the memory of idle sandboxes to CXL memory, comp
 % src: lit/a-snapshot-restore.md:16-17; lit/e-agent-serving.md:860
 It writes only dirty and new pages as a delta to each sandbox's snapshot, restores hot pages before the next tool, and admits $5.9\times$ more agents per server.
 % src: lit/a-snapshot-restore.md:17, :19; lit/b-memory-overcommit.md:48
-Mooring~\cite{kim2026mooring} keeps waiting Firecracker sandboxes' pages in CXL memory, where the next command reads them in place,
+Mooring~\cite{kim2026mooring} moves the pages of the longest-waiting Firecracker sandboxes to CXL memory under memory pressure, where the next command reads them in place,
 % src: lit/a-snapshot-restore.md:42; lit/b-memory-overcommit.md:55
-and TenonAgent~\cite{zhang2026tenonagent} tears an idle sandbox down and rebuilds it, keeping the workspace but not process memory.
+and TenonAgent~\cite{zhang2026tenonagent}, under memory pressure, tears an idle sandbox down at a restart-safe boundary and rebuilds it later, keeping the workspace but not process memory.
 % src: lit/b-memory-overcommit.md:75
 REAP~\cite{ustiugov2021reap} prefetches a recorded working set on snapshot restore,
 % src: lit/a-snapshot-restore.md:69, :71
-and TrEnv-X~\cite{huang2026trenvx} shares a read-only base across agent VMs, with kernel changes.
+and TrEnv-X~\cite{huang2026trenvx} shares a read-only base across agent VMs (Cloud Hypervisor), with kernel changes.
 % src: lit/a-snapshot-restore.md:78, :81-82
 CoPack \pending{RW5; E-MEM-3}{also writes only dirty pages}, from Firecracker diff snapshots~\cite{firecracker2026snapshotdoc}, but takes each agent's delta against one golden snapshot shared by all agents and exits the VMM process while the agent is frozen, on stock Linux without CXL.
 % src: lit/a-snapshot-restore.md:27, :88
@@ -40,7 +40,7 @@ CoPack \pending{RW5; E-MEM-3}{also writes only dirty pages}, from Firecracker di
 AWS Lambda MicroVMs~\cite{aws2026lambdamicrovms} ships suspend and resume for agent sandboxes: it preserves the memory and disk state of an idle Firecracker microVM and restores it when traffic arrives;
 % src: lit/f-sandboxes-colocation.md:270
 % src: lit/a-snapshot-restore.md:52, :55, :61
-its documentation gives resume time only as ``sub-second to single-digit seconds'' and does not say whether a suspend writes a delta or a full image.
+its documentation gives a time only as ``sub-second to single-digit seconds'', in a row on snapshot-based boot that may describe launch rather than resume, and does not say whether a suspend writes a delta or a full image.
 % src: lit/f-sandboxes-colocation.md:42, :46; lit/a-snapshot-restore.md:59
 E2B~\cite{e2b2026persistence} documents about 4\,s per GiB of RAM to pause a sandbox and about 1\,s to resume it.
 % src: lit/a-snapshot-restore.md:94
@@ -49,7 +49,7 @@ CoPack does not present suspend and resume as new: it freezes on memory pressure
 % src: cited:e2b2026persistence :: 4; 1
 
 \textbf{Swap and overcommit.}
-TideSand~\cite{li2026tidesand} reclaims 80\% of a waiting container sandbox's resident memory to swap without stopping its processes, at 3.8--10$\times$ the throughput of strict reservation.
+TideSand~\cite{li2026tidesand} reclaims 80\% of a waiting container sandbox's resident memory to swap without stopping its processes; the whole system, with its scheduling and rollback, reaches 3.8--10$\times$ the throughput of strict reservation.
 % src: lit/b-memory-overcommit.md:68-69
 TMO~\cite{weiner2022tmo} drives offload to zswap~\cite{linux_zswap} or SSD from pressure stall information.
 % src: lit/b-memory-overcommit.md:113, :116
@@ -63,7 +63,7 @@ CoPack does not claim that swap-based packing fails; it adds a measurement we di
 % src: cited:can2026ambar :: 29; 78
 
 \textbf{KV-cache management.}
-vLLM~\cite{kwon2023pagedattention} offloads KV blocks to a CPU tier backed by files and documents a hook for out-of-tree eviction policies there~\cite{vllm2026kvoffloading}.
+vLLM~\cite{kwon2023pagedattention} offloads KV blocks to a CPU host-memory tier with optional file tiers behind it and documents a hook for out-of-tree eviction policies there~\cite{vllm2026kvoffloading}.
 % src: lit/c-kv-cache.md:16, :92
 Earlier systems keep, swap or evict a paused agent's KV by memory waste, workflow position or predicted tool return~\cite{abhyankar2024infercept,pan2025kvflow,bian2026tokencake}.
 % src: lit/c-kv-cache.md:69, :60, :70
@@ -99,7 +99,7 @@ The sandbox-memory systems above run the model elsewhere or replay its latency (
 % src: lit/b-memory-overcommit.md:148; lit/e-agent-serving.md:2337
 AgentSysBench~\cite{chang2026llminferenceagenticworkloads} runs its Mini-SWE agent's sandboxes beside a self-hosted SGLang model on one GPU server and offloads the idle sandbox during LLM calls; its other workflows call a hosted model API, and it builds no KV policy.
 % src: lit/e-agent-serving.md:939, :943
-NVIDIA's OpenShell playbook~\cite{nvidia2026openshell} runs a sandboxed agent beside a local vLLM on one DGX Spark.
+NVIDIA's OpenShell playbook~\cite{nvidia2026openshell} runs a sandboxed agent beside a local vLLM on one DGX Spark or DGX Station.
 % src: lit/f-sandboxes-colocation.md:184, :186
 None of the works we surveyed manages sandbox memory, a KV tier and NVMe I/O under one policy.
 % src: lit/e-agent-serving.md:22, :2337
@@ -110,7 +110,7 @@ None of the works we surveyed manages sandbox memory, a KV tier and NVMe I/O und
 % No dash cell is left: the check filled them from the papers (check part 4). "n/a" means that the system
 % has no such part. Sources for each row follow the table.
 \begin{table*}[t]
-\caption{Closest systems against CoPack. n/a marks a part the system does not have.}
+\caption{Closest systems against CoPack. n/a marks a part the system does not have. Ambar restores pages on access into the live sandbox; it does not name the VMM process.}
 \label{tab:related}
 \centering
 \footnotesize
@@ -132,7 +132,7 @@ Mooring~\cite{kim2026mooring}
   & \raggedright 1,540 sessions, 60\,min, two servers \tabularnewline
 TenonAgent~\cite{zhang2026tenonagent}
   & \raggedright Sandbox memory
-  & \raggedright Exits; process memory dropped
+  & \raggedright Exits under pressure at restart-safe boundaries; process memory dropped
   & \raggedright Mostly replayed waits; hosted API in online runs
   & \raggedright n/a
   & \raggedright Bursts to $8.6\times$ memory oversubscription over 10\,s; host VMs of 8--16\,GiB in other runs \tabularnewline
