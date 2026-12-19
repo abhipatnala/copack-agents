@@ -1,4 +1,4 @@
-# LaTeX build output (figures/*.pdf are sources and stay tracked)
+# LaTeX build output (files under figures/ are sources and stay tracked)
 /main.pdf
 /main-anon.pdf
 /main-arxiv.pdf

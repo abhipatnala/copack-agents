@@ -30,9 +30,13 @@ file under `sections/`. `build.sh` passes the variant to LaTeX as
 Sections: `0-abstract`, `1-introduction`, `2-floor` (the kernel-memory
 floor), `3-design`, `4-implementation`, `5-evaluation`, `6-threats`,
 `7-related-work`, `8-conclusion`, `9-ai-disclosure`, and for the arXiv version
-`appendix-a` (formulas) and `appendix-b` (the related-work comparison table).
+`appendix-a` (formulas), `appendix-b` (the related-work comparison table) and
+`appendix-c` (the limits of Section VI in detail).
 A section that waits for a run carries a `\draftnote` that names the
-experiment. The evaluation of the earlier draft, with its tables and figures 2
+experiment. Sections V-B to V-E are a skeleton: each has its question, its
+setup, its figure or table as a placeholder (`\wideplaceholder`,
+`\colplaceholder`) with the final caption, and its result sentences as
+`\pending` marks with a placeholder for each number. The evaluation of the earlier draft, with its tables and figures 2
 to 5, is not in these builds; it is in the history of this folder.
 
 The script:
@@ -93,7 +97,8 @@ Limits of the pin, stated plainly:
 
 ### What is tracked
 
-`main.tex`, `sections/*.tex`, `references.bib`, `figures/*.pdf`,
+`main.tex`, `sections/*.tex`, `references.bib`, `figures/architecture.tikz`
+(the source of Fig. 1, a TikZ picture that `sections/3-design.tex` reads),
 `Dockerfile`, `build.sh`, `check_sources.py`, `make_bib.py`, `bibkeys.py`,
 `test_bib_tools.py`, `BUILD.md` and `.gitignore`. Build outputs (`main*.pdf`,
 `*.aux`, `*.bbl`, `*.blg`, `*.log`, `*.out`) are in `.gitignore` and are never
@@ -116,8 +121,9 @@ The draft says which of its numbers are open:
   as `<claim id>; <experiment ids>`. `RW<n>` are
   the open statements of the Related Work draft; they are written
   `RW<n>; <experiment ids>`, with the ids of the experiment plan.
-- `\draftnote{<text>}` prints a one-line note about a whole section. No
-  section uses it now. Related Work was checked against the cited papers; a
+- `\draftnote{<text>}` prints a one-line note about a whole section or a
+  float that waits for its data. Related Work was checked against the cited
+  papers and then cut by whole sentences; a
   `% check: S<n>` comment beside each statement names its row in that check.
 - `\pendingnote{<claim id>}{<note>}` prints a one-line note that names the
   experiment that settles the claim.
@@ -162,15 +168,16 @@ Text (after the port; `git log -- paper-ieee/main.tex` has one commit for each):
 |---|---|
 | Numbers | Six values corrected against the results files; numbers with no results file cut or marked `\pending`; a `% src:` comment for every other number |
 | Claims | Claims that the code or the results do not support as written are marked `\pending`, each with a note that names the experiment |
-| Names | The priority rule is a deadline rule with a capped size term (the figures still say "VFT"); `auto_belady` is a phase-conditioned next-use heuristic; `cache_salt` is per-agent cache salting, a mitigation |
+| Names | The priority rule is a deadline rule with a capped size term (Fig. 1 now says "deadline priority"); `auto_belady` is a phase-conditioned next-use heuristic; `cache_salt` is per-agent cache salting, a mitigation |
 | Limitations | A paragraph on the shared engine process and what the salt does not cover |
 | AI use | A "Use of AI Disclosure" section, as a draft for the authors to complete |
 | Bibliography | New keys; `references.bib` is the cited subset of the merged, source-checked bibliography (all 17 upstream entries changed) |
 | Related Work | Replaced by `sections/7-related-work.tex`, written from literature surveys, then corrected against the cited papers. Its comparison table is `sections/appendix-b.tex` |
 | Structure | One file per section, three builds, a new section order; the earlier evaluation and its floats removed until the new runs land |
 
-Not changed: the title, the thesis of the abstract, the framing of the
-introduction, and the figure files, which are byte copies of `paper/figures/`.
+Fig. 1 is redrawn for one column from `figures/architecture.tikz`, with
+roles in place of class names. The earlier `figures/fig1_architecture.pdf` is
+in the history of this folder.
 
 The paper carries no copyright notice, no conference name and nothing that
 claims publication.
@@ -178,11 +185,13 @@ claims publication.
 ## Known issues
 
 - There is no `IEEEkeywords` block.
-- The page count of the 11-page builds is below 11 today, because the
-  evaluation and the conclusion are notes that wait for runs. The draft marks
-  and notes add length that will go.
-- Figure 1 is the figure of the earlier draft at full width. It names classes
-  and labels the priority rule "VFT". It will be redrawn in one column.
+- The page count of the 11-page builds is below 11 today. Two floats of
+  the outline are not in the text yet (Fig. F2 and Table T2 are draft notes),
+  and the figures of Section V are frames of the planned height. The draft
+  marks and notes add length that will go.
+- The "Use of AI Disclosure" section is a draft of the owner's statement. It
+  prints in the draft colour until the owner confirms each sentence and names
+  the AI system.
 - Related Work spells out "CoPack"; the new sections use the macro `\sys`,
   which prints the same name.
 - The anonymous build removes the author block and the repository link. The
