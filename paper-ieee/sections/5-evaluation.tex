@@ -9,7 +9,15 @@
 \subsection{Setup and Method}
 \label{sec:eval-setup}
 
-\draftnote{waits for the provenance columns of every run (hosts, kernel, Firecracker and vLLM versions, model, seeds), and for E-WL-1 (the distance of the trace replay to its source) and E-WL-2 (the live-agent check, if it runs).}
+The evaluation has three parts, and each runs where it can be isolated. The memory experiments of Sections~\ref{sec:floor} and~\ref{sec:eval-freeze} run on a bare-metal host with no GPU, because they need KVM and no model. The single-factor experiments of Section~\ref{sec:eval-kv} run on a host with one GPU. Their sandboxes are plain OS processes, because these experiments need the LLM server and no KVM. The one-host experiment of Section~\ref{sec:eval-onehost} runs Firecracker sandboxes and the LLM server together on a bare-metal host with a GPU. A number is compared only with numbers from the same host.
+
+\draftnote{Table T2 comes here: for each part, the host, the kernel, the Firecracker and vLLM versions, the model, the workload and the seeds. It waits for the provenance columns of the runs. The three hosts above are those of the experiment plan; so far only the swap pilot of Section~\ref{sec:floor} has run.}
+
+\textbf{Workload.} The agents are scripted: a tool step does not depend on what the model wrote. \pending{C-WL; E-WL-1}{The sessions replay a public trace of coding-agent sessions. Prompt sizes, completion sizes and tool durations come from the trace, and the idle time between turns is compressed by a stated factor. We report the distance between the replayed and the source distributions.} \pendingnote{C-WL; E-WL-2}{a cross-check with a live agent whose actions depend on model output is conditional.}
+
+\textbf{Repeats.} \pending{C-KV-1, C-COLO-1, C-MEM-4; E-KV-1, E-COLO-1, E-MEM-4}{Each comparison has five seeds at first, and five more where the 95\% interval of a difference is wider than half the difference. We report means with 95\% intervals, and we call a difference that is still inside its interval ``no difference shown''. An OOM point has three repeats.}
+
+\textbf{Which run is shown.} Every run of every experiment is kept with its commit, host, versions and seed, failed runs included, and no result file is overwritten. A table or a figure shows all repeats or their mean, never a chosen run. \draftnote{this rule is a proposal of this draft. The working numbers of Section~\ref{sec:floor} do not follow it yet: each is the first run at its setting.}
 
 \subsection{Freeze Against the Alternatives}
 \label{sec:eval-freeze}
