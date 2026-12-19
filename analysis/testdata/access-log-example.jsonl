@@ -1,0 +1,9 @@
+{"t": 0.0, "req": "", "agent": "", "block": "", "tier": "none", "ev": "start", "bytes": 0, "schema": "copack-access-log/1", "start_utc": "2026-12-18T23:14:30Z", "source": "vllm", "tier_logged": "cpu", "capacity_blocks": 2, "block_bytes": 14680064}
+{"t": 1.204511, "req": "cmpl-0001", "agent": "a000", "block": "5f1c09aa3be27d40", "tier": "gpu", "ev": "insert", "bytes": 14680064}
+{"t": 1.204733, "req": "cmpl-0001", "agent": "a000", "block": "0b77e1d2c4a99f13", "tier": "gpu", "ev": "insert", "bytes": 14680064}
+{"t": 3.870102, "req": "cmpl-0002", "agent": "a000", "block": "5f1c09aa3be27d40", "tier": "cpu", "ev": "hit", "bytes": 14680064}
+{"t": 6.512894, "req": "cmpl-0003", "agent": "a001", "block": "0b77e1d2c4a99f13", "tier": "cpu", "ev": "evict", "bytes": 14680064}
+{"t": 6.513020, "req": "cmpl-0003", "agent": "a001", "block": "e3a0447b19c2d856", "tier": "gpu", "ev": "insert", "bytes": 14680064}
+{"t": 9.006417, "req": "cmpl-0004", "agent": "a000", "block": "5f1c09aa3be27d40", "tier": "cpu", "ev": "evict", "bytes": 14680064}
+{"t": 9.031775, "req": "cmpl-0004", "agent": "a000", "block": "0b77e1d2c4a99f13", "tier": "nvme", "ev": "reload", "bytes": 14680064}
+{"t": 9.940258, "req": "cmpl-0005", "agent": "a001", "block": "e3a0447b19c2d856", "tier": "cpu", "ev": "hit", "bytes": 14680064}

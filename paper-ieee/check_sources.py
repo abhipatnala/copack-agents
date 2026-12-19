@@ -12,10 +12,19 @@ Rules that the text follows:
   <where> is one of
       results/<file>   a results file in this repo (a measured number)
       code:<path>      a file in this repo (a design constant, a setting,
-                       a workload parameter or a line count; not a measurement)
+                       a workload parameter or a line count; not a measurement).
+                       A path under analysis/ is checked only in a tree that
+                       holds that folder
       derived          arithmetic on numbers that have a source in the paper
       cited:<key>      a number that another work reports, quoted with a
                        citation; <key> is an entry of references.bib
+      pilot:<file>     a setting or a label of the rows of a pilot run (a swap
+                       size, a limit, a count that the run was given), in
+                       results/aws-pilots/<file>. Never a measured value: the
+                       text prints each of those as a macro of the pilots'
+                       numbers file, \\pv{<name>}, and so holds no digit for
+                       it. The file is checked in a tree that holds
+                       results/aws-pilots/.
 * A number with no source is wrapped in \\pending{<id>}{<text>}. <id> is a
   claim id, or "<claim ids>; <experiment ids>", or "<claim ids>; <experiment
   ids>; <basis>", where <basis> says what a working number rests on today
@@ -222,9 +231,20 @@ def main():
                     if key not in bib:
                         bad.append((name, no, "cited:%s is not an entry of references.bib" % key))
                         continue
+                elif where.startswith("pilot:"):
+                    cat, path = "pilot", None
+                    pfile = os.path.join("results", "aws-pilots", where[6:].split()[0])
+                    if (os.path.isdir(os.path.join(REPO, "results", "aws-pilots"))
+                            and not os.path.exists(os.path.join(REPO, pfile))):
+                        missing.add(pfile)
                 else:
                     bad.append((name, no, "unknown source kind: " + where))
                     continue
+                # The analysis is not on every branch that holds the paper. A
+                # source under analysis/ is checked in a tree that holds it.
+                if (path and path.startswith("analysis/")
+                        and not os.path.isdir(os.path.join(REPO, "analysis"))):
+                    path = None
                 if path and not os.path.exists(os.path.join(REPO, path)):
                     missing.add(path)
                 src.append((cat, path, set(vals)))
@@ -264,6 +284,7 @@ def main():
     print("  code (constant, setting):      %d" % counts["code"])
     print("  derived (arithmetic):          %d" % counts["derived"])
     print("  cited work (quoted, not ours): %d" % counts["cited"])
+    print("  pilot rows (setting, label):   %d" % counts["pilot"])
     print("pending marks:                   %d" % pend_total)
     print("  numbers inside pending marks:  %d" % pend_nums)
     print("  claim ids: " + ", ".join(

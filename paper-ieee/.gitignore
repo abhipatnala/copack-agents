@@ -2,6 +2,10 @@
 /main.pdf
 /main-anon.pdf
 /main-arxiv.pdf
+/main-final.pdf
+/main-anon-final.pdf
+/main-arxiv-final.pdf
+/main*-allslots.pdf
 *.aux
 *.bbl
 *.blg
@@ -11,3 +15,7 @@
 *.fls
 *.fdb_latexmk
 *.synctex.gz
+# The pilots' numbers file that build.sh makes in a tree with results/aws-pilots/
+/pilots-out/
+# The same for the simulator's numbers file (results/kv-sim-study46/)
+/sim-out/

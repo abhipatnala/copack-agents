@@ -16,6 +16,24 @@ recipe for the TeX image is `Dockerfile` in this folder.
 ./build.sh all        # all three
 ```
 
+**What the tree as committed builds.** No planned AWS run has happened, so
+the switch `NoAws` of `experiments.tex` is on. The plain commands
+`DRAFT=off ./build.sh icdcs` and `DRAFT=off ./build.sh arxiv`, with no
+numbers file, build the paper that stands on its pilots alone. They print no
+placeholder of a planned run. The pilots' and the simulator's values come
+from the tree's own result folders, or from `PILOTS` and `SIM` in a tree
+that does not hold them (see their sections). With neither, the build prints
+`[p]` and `[s]` in their place and says so. The same commands without
+`DRAFT=off` build that form with its draft marks.
+
+**How the forms with runs are built.** Give the numbers file of the runs:
+`NUMBERS=<path>/numbers.tex DRAFT=off ./build.sh icdcs`. The file then says
+which experiments and cells ran, and `NoAws` counts for nothing. Turn a
+group of the second kit on in `experiments.tex` when its rows are back, or
+give `SLOTS=all` for every group. To see the slots of the planned runs as
+placeholders with no numbers file, set `NoAws` to `off`. The sections below
+have the details.
+
 There is one source and three builds. `main.tex` holds the preamble, the
 title macro `\papertitle`, the author block and one `\input` line for each
 file under `sections/`. `build.sh` passes the variant to LaTeX as
@@ -27,17 +45,376 @@ file under `sections/`. `build.sh` passes the variant to LaTeX as
 | `anon` | `main-anon.pdf` | no author block; `\repolink` prints no repository |
 | `arxiv` | `main-arxiv.pdf` | adds `sections/appendix-*.tex` and the text inside `\arxivonly{...}` |
 
+`DRAFT=off ./build.sh <variant>` builds the same variant without the draft
+marks and writes `<name>-final.pdf`. A mark then prints its text alone, in
+black, and the notes, the legend and the draft header of the AI-use section
+print nothing. A placeholder such as `[x]` stays, because no run has given
+its number. Use this form to check what a submitted PDF would show.
+
+The design section is written from the code at fixed commits. A `% at:`
+comment after each paragraph of `sections/3-design.tex` names the commit,
+the file and the lines. The commit ids in source comments (`7a2bba2`,
+`d1e44bc`, `425a802`) name development commits of the code. The work
+between two published commits is published as one commit, so these ids are
+not in the history of this repository.
+
 Sections: `0-abstract`, `1-introduction`, `2-floor` (the kernel-memory
 floor), `3-design`, `4-implementation`, `5-evaluation`, `6-threats`,
 `7-related-work`, `8-conclusion`, `9-ai-disclosure`, and for the arXiv version
-`appendix-a` (formulas), `appendix-b` (the related-work comparison table) and
-`appendix-c` (the limits of Section VI in detail).
-A section that waits for a run carries a `\draftnote` that names the
-experiment. Sections V-B to V-E are a skeleton: each has its question, its
-setup, its figure or table as a placeholder (`\wideplaceholder`,
-`\colplaceholder`) with the final caption, and its result sentences as
-`\pending` marks with a placeholder for each number. The evaluation of the earlier draft, with its tables and figures 2
-to 5, is not in these builds; it is in the history of this folder.
+`appendix-a` (formulas), `appendix-b` (the related-work comparison table),
+`appendix-c` (the limits of Section VI in detail) and `appendix-earlier`
+(earlier single runs, made before the experiments of this paper on another
+host type; context only, and Section V-A points to it). By default
+`appendix-earlier` prints one table, the idle microVMs on a second host
+type. Its two other tables (earlier reload probes; agents as OS processes)
+and its paragraph "Not printed" are behind the switch `\ifearlierall` of
+`experiments.tex`, which is off: take the comment sign off the line
+`%\earlieralltrue` to print them. `SLOTS=all` does not turn it on.
+Every experiment of the plan has a table. Until the rows of its run are
+back, the table prints the pilot's values, each as a macro of the pilots'
+numbers file (see "The numbers of the pilots" below), or a placeholder such
+as `[n]` where no pilot has a value. Each caption names the host type, the
+runs or seeds and the vLLM version. The evaluation of the
+earlier draft with its tables and figures 2 to 5 is not in these builds; it
+is in the history of this folder.
+
+### Which experiments are back: `experiments.tex`
+
+The experiments of the first kit are certain, and their four tables always
+print. Each experiment of the second kit is one group that `experiments.tex`
+switches with one line, `\ranset{<Group>}{on|off}{<experiment id>}`. Turn a
+group on when its rows are back and its code was read. Its table, row or
+sentences then print and read the macros of the numbers file. A group that
+is off prints its limit sentence instead.
+
+| Group | Experiment | Form in the paper |
+|---|---|---|
+| `Tuned` | E-MEM-2 | one row of the swap-settings table, and sentences with the nine screening runs |
+| `Reclaim` | E-MEM-2b | one row of the swap-settings table, one sentence |
+| `AgentSwap` | E-MEM-2c | two rows of the swap-settings table, sentences with the read-back time and the wait inside it |
+| `Shapes` | E-MEM-6 beyond the limit cells | sentences, seven cells |
+| `Exit` | E-MEM-8 | sentences, four cells |
+| `Cycles` | E-MEM-10 | sentences |
+| `Stop` | E-MEM-4b | one sentence |
+| `Faults` | E-MEM-5 | a table (the control and three kinds, four counts and the mixed states) and a paragraph |
+| `Loss` | E-MEM-5b | sentences: the time from the kill to the durable commit |
+| `Wakecost` | E-MEM-7 | sentences: the wake time for three heap sizes on three restore paths |
+| `Burst` | E-MEM-7b | sentences: 1 to 96 wakes at once, with the admission reserve on and off |
+| `Map` | E-MEM-9 | a table (three ways to park by six cells) and a paragraph |
+| `Onehost` | E-COLO-1 | a table (six cells) and a paragraph |
+| `Kvorder` | E-KV-1b | a table (seven orders by two schedulers) and a paragraph |
+| `Gap` | E-KV-4 | one sentence |
+| `Key` | E-KV-1d | sentences, six keys |
+| `Kvparts` | E-KV-2 | sentences: the factorial and two single factors |
+| `Fit` | E-WL-3 | sentences |
+| `Replay` | E-WL-1 | one sentence |
+
+An experiment that is not built has no group: its limit sentence prints in
+every build (the list is at the top of `experiments.tex`).
+
+| In the text | A group that is on | A group that is off |
+|---|---|---|
+| `\condslot{Group}{table}` | prints the table | prints nothing (a draft build shows it, tagged as conditional) |
+| `\cond{Group}{with}{without}` | prints the claim with the experiment | prints the narrower claim (a draft build adds the other form in brackets) |
+| `\notran{Group}{sentence}` | prints nothing | prints the sentence; the limits paragraph of Section VI is built from these |
+| `\condrowdef{\rows}{Group}{rows}` | defines rows for a table of another group | defines them as empty (a draft build keeps them) |
+
+A narrower claim never names a conditional table, so no reference is
+undefined in any state. Twelve switches are not experiments. One of them,
+`NoAws`, is for the case that no planned AWS run happened and no numbers
+file says so. It is on today, with every group off, so the build of the text
+alone is the paper that stands on its pilots (see the section on the first
+kit's numbers). Three of them
+follow from the groups, so nobody sets them: `SwapModes` is on when any of
+`Tuned`, `Reclaim` or `AgentSwap` is on, and prints the swap-settings
+table, which then holds the untuned control and the rows of the groups that
+are on. `Aswap` is on when `AgentSwap` or `Map` is on, and prints the
+paragraph that names the swap baseline that follows the agent's phase and
+says how it differs from its source. `Fleet` is on when any experiment on
+the replay is on. Two more states follow in the same way and have no line
+in `experiments.tex`: `GpuFleet` (a group with fleet cells on a GPU is on)
+and `CutFleet` (the GPU cells or the one host, whose fleet files are cut to
+each agent's first calls). Turn `MapTuned` on with `Map` if the map ran its
+cells of swap with all nine screening settings on: the map's table then has
+their row, and off the text says that they did not run. Turn `AswapSignals`
+on with `Map` only when the swap baseline of the fleet runtime gets the
+same four phase signals as CoPack and starts no read-back at an agent's
+last answer: the paragraph on the baseline then says so. `CFirst` follows
+from the numbers file: it is on if the count of seeds that ran cell C before
+cell A (`SeedsCFirst` of the one host) is above 0, and the text then gives
+the count. With a count of 0 the text says that every seed ran the cells in
+one order. Its line in `experiments.tex` counts only while no numbers file
+holds the macro.
+`HoldOne`, `HoldEight`, `HoldThirtyTwo` and `HoldNinetySix` belong to the
+wakes at once (group `Burst`), one for each count of wakes. Turn one on only
+if, at that count, the cell with the admission reserve off ended with a
+kill or reached the limit in the same launch, and the cell with the reserve
+on had no kill in its burst. The text then says that the reserve held the
+limit at that count. With the switch off it says that the reserve had
+nothing to hold. `Tight` is described below.
+
+Six settings of the second kit's runs are in no macro of the numbers
+file: the host type and the GPU of the fleet cells (`\fleethosttype`,
+`\fleetgpu`), the host type of the one host (`\onehosttype`), and the count
+of first calls that each agent keeps in a cut fleet file, one for each
+family of files (`\fleetfirstcalls`, `\fitfirstcalls`, `\idletenfirstcalls`).
+`experiments.tex` defines each once as `\kunset{label}`. Set each from the
+launch report when the rows are down. The bound within which the wake calls
+of a burst must start (`\burstatoncems`) is a slot: it reads the macro
+`BurstAtOnceMs` of the experiment, and nobody sets it.
+While a setting is `\kunset` it prints its label in brackets, and a build
+with a numbers file stops if a group that is on prints it: "A text setting
+of experiments.tex is still its placeholder". The numbers of the same kind
+are slots: the seeds of each row of a table (the row's own `<cell>Seeds`;
+the caption of such a table gives no count), the horizon of a fleet file, the server's KV memory on the
+GPU and the size of the CPU tier. The agent count of the GPU cells is one
+setting of `k2-slots.tex` (`\kgpuagents`, with its spelling in a macro
+name, `\kgpuagentsname`): the text prints it, and every alias of a GPU cell
+ends with it, so no slot reads a cell of another count.
+
+`SLOTS=all ./build.sh <variant>` turns every group on and writes
+`<name>-allslots.pdf`. With `DRAFT=off` it is the version with every table
+printed, which is the one that must fit the page limit:
+
+```
+DRAFT=off ./build.sh icdcs             # today's text: the groups as experiments.tex sets them
+DRAFT=off SLOTS=all ./build.sh icdcs   # every group on, for the page count
+```
+
+### The numbers of the pilots: `PILOTS`
+
+Every value of a pilot run that the paper prints is a macro of the pilots'
+numbers file, `numbers_pilots.tex`. The analysis builds that file from the
+pilots' result tables:
+
+```
+python -m analysis.pilots --results results --out <folder>
+```
+
+It reads `results/aws-pilots/` and writes `numbers_pilots.tex` and
+`numbers_pilots.csv` (each macro with its file, rows, column and formula)
+into the folder. No value of a pilot run is typed into the paper. The text
+names a macro without its prefix: `\pv{KernelPerVm}` prints
+`\NumPilotKernelPerVm`. `\pvw` prints a count as a word, `\pvruns` a count
+of runs ("three runs"), `\pvrange{Stem}` the smallest and the largest run
+from `<Stem>Min` and `<Stem>Max` (`\pvto` in a sentence: "a to b", or one value
+if the two are equal), and `\pvnext` a count plus one. The rows
+of the pilot's tables are `\pswaprow`, `\plimitrow` and `\preloadrow` in
+`main.tex`.
+
+How the build finds the file:
+
+| Tree | What `build.sh` does |
+|---|---|
+| The tree holds `results/aws-pilots/` and `analysis/pilots.py` | it runs the command above on the tree's own `results/aws-pilots/`, into the ignored folder `pilots-out/`, and reads the file from there |
+| A tree with `paper-ieee/` alone, which holds neither | `PILOTS=<numbers_pilots.tex, or the folder that holds it> ./build.sh` reads the file from where it lies, as `NUMBERS` does for the kits |
+| Neither, and no `PILOTS` | the build goes on. Each pilot value prints as `[p]`, and the build says "PILOT VALUES MISSING: n print as [p] in ..." for each PDF |
+
+With a pilots' file, a name that the file does not hold stops the build:
+"The pilots' numbers file has no macro NumPilot...". `PILOTS` wins over the
+tree's own folder. Every build needs the file: with the numbers of both
+kits in, the abstract and Section V still print the Lambda pilot.
+
+A setting or a label of a pilot's rows (a swap size, a limit on open files,
+a prompt length) is typed, and its block names the table:
+`% src: pilot:kvm_cells.csv :: 8; 32; 48`. `check_sources.py` counts these
+apart from measured values, and in a tree that holds `results/aws-pilots/`
+it checks that the named table is there.
+
+The table of the pilots' settings (`tab:method`, Section II) and the table
+of the freeze runs (`tab:freeze`, one run in each column, from the macros
+`\NumPilotCopackRun<Run><Field>`) print while a pilot's text prints, in the
+builds that have room for them (`\ifkmethod`): the arXiv version, the form
+in which no run happened, and a mixed form. With no numbers file and `NoAws`
+off, and with a first set that did not run beside groups of the second set
+that are on, they do not print, and the text gives the main values.
+
+One value is derived from the pilots' macros at build time and is no run's
+value: `\pvjailer`, the kernel memory for each live VM at the jailer's
+default limit of 2,048 open files. The sentence that prints it gives its
+formula. The plot (`figures/swap-plot.tikz`, behind `\ifkswapplot`) draws
+the two lines of the cost model from the model's own inputs, the macros
+`ModelSwappablePerVm` and `ModelKernelPerVm`, as the text does.
+
+A range in the text that cites the table of the freeze runs is the range of
+that table's row: `\pvfreezeto{<Field>}` prints the smallest and the largest
+value of a field over the four runs, from the same macros as the row.
+
+Four macros follow from the form, so nobody sets them. `\freezesec` names
+the section on the freeze by its number, or in words in the form in which no
+run happened, where that section is folded away. `\ifkoffline` prints the
+definition and the limit of the offline reference only where a result uses
+it: in the arXiv version and with the group `Gap` on. `\roomy` text does not
+print in a conference form with the group `Tight` on. In the form in which no run happened,
+`\knoaws` folds away four paragraphs of the appendix on limits ("Workload",
+"KV policy and scheduler", "Crash behaviour" and "Second reads"), which
+speak of runs that have no result file in the tree.
+
+### The numbers of the simulator: `SIM`
+
+The values of the simulator's table (Section V-C) and of the sentences on
+it are macros of a second file, `numbers_sim.tex`:
+
+```
+python3 -m analysis.simstudy --results results --out <folder>
+```
+
+It reads `results/kv-sim-study46/rows.csv`. The text names a macro without
+its prefix: `\sv{Settings}` prints `\NumSimSettings`, and `\simrow` in
+`main.tex` is a row of the table. The build finds the file as it finds the
+pilots' file: `SIM=<numbers_sim.tex, or its folder> ./build.sh`, or, in a
+tree that holds `results/kv-sim-study46/` and `analysis/simstudy.py`, by
+running the command itself into the ignored folder `sim-out/`. With no file
+each value prints as `[s]`, and the build says "SIM VALUES MISSING: n print
+as [s] in ...". With a file, a missing name stops the build. The level of
+the bootstrap interval in the table's caption is a setting of the analysis
+and has no macro: its source line names `analysis/simstudy.py`.
+
+### The numbers of the first kit: `k1-slots.tex` and `NUMBERS`
+
+The analysis writes one macro for each number of a run into `numbers.tex`.
+`k1-slots.tex` is the one file that ties the paper to those names: each line
+gives a slot of the paper and the stem of the analysis's macro names for
+that cell, `\kalias{Copack}{NumDenCopackToModeVTwoUffdNoswap}`. The text
+names the slot and the metric: `\kv{Copack}{Vms}` prints the macro
+`\NumDenCopackToModeVTwoUffdNoswapVms`, `\kmm{Copack}{Vms}` prints the mean
+with the smallest and the largest value, and `\kci{Copack}{Kernel}` prints
+the mean with its interval. If the kit ran a cell under another name (for
+example another limit on open files), change its line in `k1-slots.tex`.
+`\kvopt` and `\kciopt` do the same in a table cell, and print a dash when the
+analysis made no macro for that cell (a mode with no re-wake, a field with a
+poor fit). `\kifdef{Slot}{Suffix}{yes}{no}` prints a row or a sentence only
+if the macro exists.
+
+```
+NUMBERS=<path>/numbers.tex ./build.sh icdcs
+```
+
+With `NUMBERS`, each table of the first kit and each sentence with one of its
+numbers prints the form that reads the macros. A slot whose macro the file
+does not hold stops the build with "Slot ... has no macro in the numbers
+file". The file is read from where it lies and is not copied into this
+folder. Without `NUMBERS` the paper prints the pilot's values, from the
+pilots' numbers file, and the committed text holds no value of a run.
+
+The first kit has four experiments, and each chooses its form alone: `Swap`
+(E-MEM-1), `Limit` (the limit cells of E-MEM-6), `Park` (E-MEM-3, 3c, 3d and
+E-MEM-4) and `Reload` (E-KV-3). `\kformof{Park}{with}{pilot}` prints the
+first form if that experiment ran. A planned cell of the first kit that did
+not run has the value `NOTRUN`, by the rules of the section on `NOTRUN`
+below:
+
+| Case | What prints |
+|---|---|
+| One cell of an experiment did not run | its table row is left out and named under the table (`\kswaprow`, `\kparkrow`, `\kreloadrow`); a column of the fields table says "(not run)" |
+| A sentence that reads that cell | `\kformneeds{Entry}{Slot,...}{Suffix}{with}{pilot}` prints the pilot's sentence; `\kformsome{...}{with}{partly}{pilot}` prints a shorter form or nothing. No sentence prints "(not run)". |
+| Every cell of an experiment did not run (`\kentryprobe`, at the end of `k1-slots.tex`) | the pilot's table and text for that experiment, with no placeholder (`\kpilot`), and a row in the table of Section VI that names what is not measured (`\limentry`) |
+| All four did not run | the pilot's text everywhere, and the four rows in the table of Section VI |
+| No numbers file, and the switch `NoAws` of `experiments.tex` on | as if a numbers file gave every cell of the four experiments the value `NOTRUN`: the build of the committed text is then the paper for the case that no planned run happened |
+| All four did not run, and no group of the second kit is on (`\knoaws{form}{else}`) | the paper stands on its pilots alone: Section V-A, the statistics paragraph of Section VI and the introduction speak of pilots and of no seeds; the freeze pilot is reported once, in Section II, and Section V-B does not print; the simulator's results are a table. No form speaks of a plan: a thing that did not run is a row of "not measured" in Section VI |
+| The arXiv version, and the form above (`\ifkspare`) | prints what the 11-page text with every group on has no line for: the simulator's results as a table (if the eviction order did not run on a GPU); the plot of the pilot's swap table with the two lines of the cost model (`figures/swap-plot.tikz`, drawn from the pilots' macros, so only with a pilots' file); the limits rows on the time of a freeze and on the developer-preview state of snapshots; one sentence each on Medes, on Ambar's latency bound, on Mooring's finding on restores, on Fly Machines and E2B, and on why swap leaves page tables |
+| The arXiv version only (`\sparetext{...}`) | the Related Work sentences on FaaSnap, on the stock restore and on the balloon device, and the second sentence on Medes |
+| The experiment `Park` did not run, by the numbers file, and a group of the second kit is on | Section V-B keeps its heading for that group's paragraphs, and one sentence points to Section II in place of the question, the setup, the table and the results (`\kpilot{Park}{...}{...}` around them) |
+| A pilot's claim prints while another cell or experiment of the first kit has numbers (`\kmixed{words}` inside the pilot form) | the claim names the pilot's setting, a limit of 65,536 open files, because the kit runs at a lower limit |
+| A seed that is left out of an experiment | the caption's count, from the experiment's `Blocks` and `LeftOut` |
+
+### The numbers of the second kit: `k2-slots.tex`
+
+`k2-slots.tex` does for the second kit what `k1-slots.tex` does for the
+first. Its first part holds the names that the analysis has written in a
+build. Its second part holds names of its own for experiments that the
+analysis has not built (the one host, the keys, the cost of a wake, the
+wakes at once, the loss window, the workload checks and the miss gap, and
+the slowdown of the map): set each line to the analysis's name
+before its group is turned on. The suffix of a metric of the second kit is a
+macro of that file (`\ksufKvReadGb` and so on), so a renamed metric also
+changes there only.
+
+The text reads a slot with `\kq{Slot}{Suffix}`, `\kqmm` (mean with the
+smallest and the largest value) or `\kqci` (mean with its interval):
+
+| Build | A slot whose macro exists | A slot with no macro |
+|---|---|---|
+| no `NUMBERS` | (no macro exists) | prints `[n]` |
+| `NUMBERS`, the slot's group on | prints the macro | stops the build: "Slot ... has no macro in the numbers file, and its group is on" |
+| `NUMBERS`, the group off, draft build | prints the macro | prints `[n]` in the draft colour |
+
+So no group can be on without its numbers once a numbers file is given.
+`\kqopt{Slot}{Suffix}{sentence}` is for a sentence on a value that the
+analysis reports but may not write as a macro: with a numbers file the
+sentence prints only if the macro exists. `\kqlacks{Slot}{Suffix}{sentence}`
+is its other side: a limit sentence that prints if the file lacks the macro.
+Two sentences have both. The first gives the gap of logged LRU and of our
+order to the offline reference, each on its own request sequence (group
+`Gap`, the metric `MissGapPerThousand` of the two cells). The share between
+the two gaps is not in the text: the page has room for the two gaps only.
+The second gives the cached share of the replay and of its trace (group
+`Replay`), which the analysis does not write today. `\kqci` prints the mean alone if the file has no interval
+for it. `\fitcol{tabular}` makes a table
+of the second kit smaller only if its numbers make it wider than the column.
+
+### A planned cell that did not run: the value `NOTRUN`
+
+A line of a plan can be passed over, so a planned cell can have no row. For
+such a cell the numbers file defines every name of the cell with the value
+`NOTRUN`. That value stops no build and never prints as a number. A name
+that is neither a number nor `NOTRUN` is still missing, and stops the build
+as before.
+
+| Where the slot stands | What prints |
+|---|---|
+| A table cell (`\kq`, `\kqmm`, `\kqci`) | "(not run)" |
+| A table row of which no cell ran (`\krow`, inside the row macros `\swaprow`, `\faultrow`, `\maprow`, `\onehostrow`, `\kvorderrow`) | no row; a line under the table names the rows that are left out: "Not run on any seed: ..." |
+| The last column of a table row (`\kseeds`) | the row's own count of seeds: 0 for a cell that did not run, else the cell's own macro `<cell>Seeds` and no other. A cell with no such macro prints a dash, and never the count of the whole experiment. |
+| The sentences of a group that give its cells' values (`\kpartial{Slot,...}{Suffix}{form}{sentences}`) | if one of the cells did not run, the form: one short sentence for each cell that ran (`\kcell`), then "Not run:" with the names of the others |
+| A sentence on two cells or on one (`\kifanynotrun`, `\kifnotrun`) | a form for the case, for example "The two cells with CUDA graphs on did not both run.", or nothing |
+| Any sentence | never "(not run)" in the place of a value: a new sentence that reads a cell needs one of the forms above |
+| The abstract, the introduction, the conclusion (`\condneeds`) | the narrower claim, if one of the cells that the wider claim reads did not run |
+| Every cell of a group (`\kprobe`, one line for each group at the end of `k2-slots.tex`) | the group is off, whatever `experiments.tex` and `SLOTS=all` say, and prints its limit sentence |
+
+A list of slots in these macros has no space after a comma.
+
+Some detail prints in the arXiv version only (`\arxivonly{...}` or
+`\ifarxiv`): steps of the commit and of the wake, the formula of the reuse
+estimate, and seven sentences of Related Work with their eleven references.
+
+Other detail prints while there is room (`\roomy{...}` or `\ifroomy`): the
+listing of the eviction order (without it the text gives the order in
+words), the earlier form of the admission reserve, ten short sentences of
+Sections III to VI, three sentences of Related Work, and nine details of
+the second kit (the nine screening runs, the read-back of the turn-end cell
+of the swap baseline, the delta that keeps the process beside the
+kept-process control, the first command after a wake, the peaks of the
+wakes at once, the size of a woken VM after the work of a turn, the two
+single factors of the factorial, the makespan of the keys, the idle factor
+10). The same holds for one sentence on failed runs of Section V-A and,
+while `Kvorder` is on, for the simulator's comparison with closed sessions
+first. It always
+prints in the arXiv version. In the 11-page text it prints until the switch
+`Tight` of `experiments.tex` is on; `SLOTS=all` turns it on. Turn `Tight` on
+when the text with the groups that came back no longer fits the page limit.
+Since the limits of Section VI became a table and the keywords block came,
+`Tight` also moves these out of the 11-page text: the short paragraph on the
+tier size, one sentence on the busy flag and one on warm sessions (Section
+III), one sentence each of Sections I, IV, V-A and VI, two of Section II,
+one of the eviction paragraph of V-D, and three sentences of Related Work
+(CacheWise, CacheScout and APP; the vLLM request for comments; the pointer
+from the managed suspend to the pilot).
+
+The title is one line of `main.tex` (`\papertitle`). It is "Freeze and Exit:
+Parking Idle Agent MicroVMs Beside a Local LLM Server". The title before it
+was "Freeze and Exit: Sharing One Memory Budget Between Agent MicroVMs and a
+Local LLM Server"; the paper keeps two fixed budgets, so that title did not
+fit it.
+
+The state of a sandbox between the end of its VM process and the commit of
+its freeze prints as `COMMITTING` (Table "Terms", Fig. 1). The code calls it
+`ERROR`, and Section III says so once.
+
+`references.bib` has four entries more than before: Medes, FaaSnap, the
+Firecracker snapshot document at tag v1.11.0 and the Firecracker balloon
+document at a pinned commit. They are in the merged bibliography with the
+note of what was read.
 
 The script:
 
@@ -67,9 +444,13 @@ MERGED_BIB=<merged.bib> ./build.sh          # build, then the same comparison
 ```
 
 `make_bib.py` reads the `\cite` keys of `main.tex` and of every file it
-reads with `\input`, and cuts each entry out of the merged file byte for
-byte. `--verify` prints the SHA-256 of each entry in both files and fails on
-any difference. To cite a new work: add the `\cite`, then run `make_bib.py`.
+reads with `\input`, and cuts each entry out of the merged file. It leaves
+out the fields whose name starts with `x-` (`x-read`, `x-verified`, `x-note`
+and the like): they are notes of the source check, BibTeX ignores them, and
+the `.bbl` file is the same with and without them. Every other byte of an
+entry is copied. `--verify` prints the SHA-256 of each entry in both files
+and fails on any difference from the merged entry without its `x-` fields.
+`--x-fields` prints the fields that were left out. To cite a new work: add the `\cite`, then run `make_bib.py`.
 To drop one: remove the `\cite`, then run it again.
 
 `python3 -B test_bib_tools.py -v` runs the tests of the key and entry parsing.
@@ -140,7 +521,8 @@ The draft says which of its numbers are open:
 
 `python3 check_sources.py` counts the numbers of each kind and exits 1 if a
 number has neither a source nor a pending mark, or if a named file does not
-exist. Its limits: it matches a number to a source by value inside one block;
+exist. A source `code:analysis/...` is not looked up in a tree that has no
+`analysis/` folder. Its limits: it matches a number to a source by value inside one block;
 it skips text in `\texttt` (identifiers, file names, versions) and the notes;
 it does not open the results files, so it shows that each number names a
 source, not that the value is right.
@@ -184,13 +566,30 @@ claims publication.
 
 ## Known issues
 
-- There is no `IEEEkeywords` block.
-- The page count of the 11-page builds is below 11 today. Two floats of
-  the outline are not in the text yet (Fig. F2 and Table T2 are draft notes),
-  and the figures of Section V are frames of the planned height. The draft
-  marks and notes add length that will go.
-- The "Use of AI Disclosure" section is a draft of the owner's statement. It
-  prints in the draft colour until the owner confirms each sentence and names
+- Page counts today, with the pilots' numbers file and `DRAFT=off`: every
+  conference form has 11 pages with its references, which is the limit. The
+  form in which no run happened fills its eleventh page but for two lines
+  of references, and it is the tightest form. A first set that did not run
+  with every group of the second set on has three lines free. With `SLOTS=all` and
+  rehearsal numbers of both kits the last page has 13 to 29 lines free. The
+  draft build (`DRAFT=on`, no numbers file) is 15 pages. The arXiv version
+  is 15 pages in the form in which no run happened and 17 with every group
+  on. The page count moves with a few points of float height, so build the
+  forms again after a change to a table or a figure.
+- One form is not held to the page limit: `DRAFT=off SLOTS=all` with no
+  numbers file and `NoAws` set to `off`. It prints the pilot's text with a
+  placeholder for each planned value beside every group's text with
+  placeholders, so it is a count of slots and not a paper. Take the page
+  count for every group on from a build with a numbers file.
+- In a tree that holds the pilots' result tables (`results/aws-pilots/`) and
+  `analysis/pilots.py`, `build.sh` builds the pilots' numbers file itself. A
+  tree without them needs `PILOTS`, or the build prints `[p]` for each pilot
+  value and says so.
+- Sections I, II, III, V, VI and VII are over their word targets. Two floats
+  of the outline are not in the text yet (Fig. F2 and Table T2 are draft
+  notes), and the figures of Section V are frames of the planned height.
+- The "Use of AI Disclosure" section is a draft of the authors' statement. It
+  prints in the draft colour until the authors confirm each sentence and name
   the AI system.
 - Related Work spells out "CoPack"; the new sections use the macro `\sys`,
   which prints the same name.
@@ -198,9 +597,14 @@ claims publication.
   system name and the file names in the text stay, and the public repository
   carries that name. The authors must decide whether that is enough for a
   double-blind review.
-- The working numbers of Section II come from a pilot whose tables are not in
-  this repository. Each is a `\pending` mark that names the table and the
-  number of runs. They become `% src:` lines when the result files land.
+- In a tree that holds the simulator's result table
+  (`results/kv-sim-study46/`) and `analysis/simstudy.py`, `build.sh` builds
+  the simulator's numbers file itself. A tree without them needs `SIM`, or
+  the build prints `[s]` for each value of the simulator and says so. The
+  share of the miss gap that the order
+  closes prints in the arXiv version only.
+- The abstract's longest form (a mixed first kit with every group on) is
+  15 characters under its limit of 1,920, counted on the text of the PDF.
 - Appendix A (arXiv build) holds the formulas in the wording of the earlier
   draft. One overfull line of 4.7 pt is in it (the paragraph that starts
   "Inside vLLM 0.35.0"), and `\mathbb{1}` in its last equation uses a font

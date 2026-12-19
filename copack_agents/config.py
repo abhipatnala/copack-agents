@@ -130,6 +130,14 @@ class CoordinatorConfig:
     merge_in_cgroup: bool = False
     merge_direct_io: bool = False
     enable_io_gate: bool = True
+    # Admission reserve. The coordinator reads these three when its caller gives no keyword.
+    #   admission_reserve: an admitted VM counts at the size it is expected to reach.
+    #   admission_burst_mb: the margin for a tool burst of a busy VM.
+    #   fresh_vm_mb: the size that a fresh VM reaches in its first turn, as the harness
+    #     declares it. 0 means not given: the coordinator then learns it from the first VM.
+    admission_reserve: bool = True
+    admission_burst_mb: float = 16.0
+    fresh_vm_mb: float = 0.0
     paths: PathsConfig = field(default_factory=PathsConfig)
 
     def apply_smart_defaults(self) -> None:
@@ -192,12 +200,23 @@ class VLLMConfig:
         single_kv = self.single_prompt_kv_bytes()
         min_cpu = int(single_kv * self.safety_margin)
         if self.cpu_bytes_to_use < min_cpu:
+            # The two ratios are measured, not derived from a constant: cold_ms / reload_ms
+            # of the 2.0G_cliff rows at 16384 and 24576 tokens in results/vllm_stage0b_14b.csv
+            # (Qwen2.5-Coder-14B-Instruct-AWQ, one probe each). At 192 KiB per token those
+            # prompts hold 3.0 and 4.5 GiB of KV, so the 2.0 GiB buffer was 0.67x and 0.44x of
+            # one prompt. The 8192-token row (1.5 GiB of KV, buffer 1.33x) reloads faster than
+            # cold prefill. No buffer between 0.67x and 1.33x was tested, so safety_margin is
+            # a heuristic.
             raise ValueError(
                 f"vLLM CPU staging-buffer cliff detected! "
                 f"Single {self.max_prompt_tokens}-tok prompt KV for {self.model} is "
                 f"{single_kv / (1024**3):.2f} GiB, requiring cpu_bytes_to_use >= "
                 f"{min_cpu / (1024**3):.2f} GiB (got {self.cpu_bytes_to_use / (1024**3):.2f} GiB). "
-                f"Below this cliff, NVMe reload thrashes to 0.77x-0.85x (slower than cold prefill)."
+                f"Below this guard, NVMe reload was slower than cold prefill in the one recorded probe "
+                f"(0.79x-0.87x of cold-prefill speed for 16384- and 24576-token prompts, with the buffer "
+                f"at 0.67x and 0.44x of one prompt's KV; vLLM 0.35.0, Qwen2.5-Coder-14B-AWQ, one L4). "
+                f"The {self.safety_margin:.2f}x margin is a heuristic between the tested ratios "
+                f"(0.67x and 1.33x), not a measured threshold."
             )
 
     def to_kv_transfer_config(self, phase_map_path: str | None = None) -> dict[str, Any]:

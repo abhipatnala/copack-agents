@@ -1,0 +1,97 @@
+pilot,machine,key,value
+kvm,m1,instance_type,c5d.metal
+kvm,m1,kernel,7.0.0-1021-aws
+kvm,m1,os,Ubuntu 26.04.1 LTS
+kvm,m1,guest_kernel,vmlinux-6.1.102
+kvm,m1,firecracker_version,Firecracker v1.11.0
+kvm,m1,commit,df43d56833c6888fa08ed88415686c9242996a54
+kvm,m1,cpus,96
+kvm,m1,mem_total_kb,197653144
+kvm,m1,cgroup_fs,cgroup2fs
+kvm,m1,ksm_run,0
+kvm,m1,lru_gen_enabled,0x0007
+kvm,m1,thp_enabled,always [madvise] never
+kvm,m1,thp_defrag,always defer defer+madvise [madvise] never
+kvm,m1,nvme_models,4 Amazon EC2 NVMe Instance Storage 1 Amazon Elastic Block Store
+kvm,m1,vm.swappiness,60
+kvm,m1,vm.page-cluster,3
+kvm,m1,vm.overcommit_memory,0
+kvm,m1,vm.max_map_count,524288
+kvm,m1,vm.min_free_kbytes,90112
+kvm,m1,vm.watermark_scale_factor,10
+kvm,m1,fs.file-max,2097152
+kvm,m1,zswap.enabled,N
+kvm,m1,zswap.compressor,lzo
+kvm,m1,zswap.max_pool_percent,20
+kvm,m1,zswap.accept_threshold_percent,90
+kvm,m1,zswap.shrinker_enabled,Y
+kvm,m1,swap.kind,file
+kvm,m1,swap.size_gib,144.0
+kvm,m1,swap.on_data_mount,1
+kvm,m1,data_mount.raid,active raid0
+kvm,m1,data_mount.raid_members,4
+kvm,m1,data_mount.filesystem,xfs
+kvm,m2,instance_type,c5d.metal
+kvm,m2,kernel,7.0.0-1021-aws
+kvm,m2,os,Ubuntu 26.04.1 LTS
+kvm,m2,guest_kernel,vmlinux-6.1.102
+kvm,m2,firecracker_version,Firecracker v1.11.0
+kvm,m2,commit,df43d56833c6888fa08ed88415686c9242996a54
+kvm,m2,cpus,96
+kvm,m2,mem_total_kb,197653176
+kvm,m2,cgroup_fs,cgroup2fs
+kvm,m2,ksm_run,0
+kvm,m2,lru_gen_enabled,0x0007
+kvm,m2,thp_enabled,always [madvise] never
+kvm,m2,thp_defrag,always defer defer+madvise [madvise] never
+kvm,m2,nvme_models,4 Amazon EC2 NVMe Instance Storage 1 Amazon Elastic Block Store
+kvm,m2,vm.swappiness,60
+kvm,m2,vm.page-cluster,3
+kvm,m2,vm.overcommit_memory,0
+kvm,m2,vm.max_map_count,524288
+kvm,m2,vm.min_free_kbytes,90112
+kvm,m2,vm.watermark_scale_factor,10
+kvm,m2,fs.file-max,2097152
+kvm,m2,zswap.enabled,N
+kvm,m2,zswap.compressor,lzo
+kvm,m2,zswap.max_pool_percent,20
+kvm,m2,zswap.accept_threshold_percent,90
+kvm,m2,zswap.shrinker_enabled,Y
+kvm,m2,swap.kind,file
+kvm,m2,swap.size_gib,144.0
+kvm,m2,swap.on_data_mount,1
+kvm,m2,data_mount.raid,active raid0
+kvm,m2,data_mount.raid_members,4
+kvm,m2,data_mount.filesystem,xfs
+kvm,m3,instance_type,c5d.metal
+kvm,m3,kernel,7.0.0-1021-aws
+kvm,m3,os,Ubuntu 26.04.1 LTS
+kvm,m3,guest_kernel,vmlinux-6.1.102
+kvm,m3,firecracker_version,Firecracker v1.11.0
+kvm,m3,commit,df43d56833c6888fa08ed88415686c9242996a54
+kvm,m3,cpus,96
+kvm,m3,mem_total_kb,197653160
+kvm,m3,cgroup_fs,cgroup2fs
+kvm,m3,ksm_run,0
+kvm,m3,lru_gen_enabled,0x0007
+kvm,m3,thp_enabled,always [madvise] never
+kvm,m3,thp_defrag,always defer defer+madvise [madvise] never
+kvm,m3,nvme_models,4 Amazon EC2 NVMe Instance Storage 1 Amazon Elastic Block Store
+kvm,m3,vm.swappiness,60
+kvm,m3,vm.page-cluster,3
+kvm,m3,vm.overcommit_memory,0
+kvm,m3,vm.max_map_count,524288
+kvm,m3,vm.min_free_kbytes,90112
+kvm,m3,vm.watermark_scale_factor,10
+kvm,m3,fs.file-max,2097152
+kvm,m3,zswap.enabled,N
+kvm,m3,zswap.compressor,lzo
+kvm,m3,zswap.max_pool_percent,20
+kvm,m3,zswap.accept_threshold_percent,90
+kvm,m3,zswap.shrinker_enabled,Y
+kvm,m3,swap.kind,file
+kvm,m3,swap.size_gib,144.0
+kvm,m3,swap.on_data_mount,1
+kvm,m3,data_mount.raid,active raid0
+kvm,m3,data_mount.raid_members,4
+kvm,m3,data_mount.filesystem,xfs

@@ -1,0 +1,137 @@
+% experiments.tex: which groups of experiments are back.
+%
+% The rule: a number enters the paper only if its rows are back by the cut-off
+% of the day and its code had one fresh read. Each experiment of the second
+% kit is one group. Set a group to "on" when both hold for it. Its table, row
+% or sentences then print and read the macros of the numbers file through
+% k2-slots.tex. A group that stays "off" prints its limit sentence instead:
+% the narrower form of each claim, and its line in the paragraph "What was
+% not run" of Section VI. A build with a numbers file stops if a group is on
+% and one of its macros is missing.
+%
+% Certain, with no switch: E-MEM-1, the limit cells of E-MEM-6, E-MEM-3,
+% E-MEM-3c, E-MEM-3d, E-MEM-4 and E-KV-3 (the first kit, k1-slots.tex), the
+% pilots, and the simulator study E-SIM-1.
+% No group, only a limit sentence, until someone says that they run:
+% E-KV-8, E-KV-9, the long window of E-WL-3, the oracle and the reserve order
+% of E-KV-1b, five fault kinds of E-MEM-5, the keep-alive, the reserve-off
+% and the plain-swap cells of E-MEM-9, three cells of E-COLO-1, E-COLO-2,
+% E-COLO-3, E-WL-2, every GPU cell above the agent count of k2-slots.tex,
+% and the freeze order that makes the pages durable before the kill.
+%
+%        group     state  experiment
+\ranset{Tuned}    {off}  {E-MEM-2}
+\ranset{Reclaim}  {off}  {E-MEM-2b}
+\ranset{AgentSwap}{off}  {E-MEM-2c}
+\ranset{Shapes}   {off}  {E-MEM-6 beyond the limit cells}
+\ranset{Exit}     {off}  {E-MEM-8}
+\ranset{Cycles}   {off}  {E-MEM-10}
+\ranset{Stop}     {off}  {E-MEM-4b}
+\ranset{Faults}   {off}  {E-MEM-5}
+\ranset{Loss}     {off}  {E-MEM-5b}
+\ranset{Wakecost} {off}  {E-MEM-7}
+\ranset{Burst}    {off}  {E-MEM-7b}
+\ranset{Map}      {off}  {E-MEM-9}
+\ranset{Onehost}  {off}  {E-COLO-1}
+\ranset{Kvorder}  {off}  {E-KV-1b}
+\ranset{Gap}      {off}  {E-KV-4}
+\ranset{Key}      {off}  {E-KV-1d}
+\ranset{Kvparts}  {off}  {E-KV-2}
+\ranset{Fit}      {off}  {E-WL-3}
+\ranset{Replay}   {off}  {E-WL-1}
+%
+% Settings of the second kit's runs that no macro of the numbers file holds.
+% Set each from the launch report when the rows are down: replace
+% \kunset{...} by the value. While a setting is \kunset, it prints its label
+% in brackets, and a build with a numbers file stops if a group that is on
+% prints it. The numbers of the same kind (the seeds of each table, the
+% horizon of a fleet file, the server's KV memory on the GPU, the size of
+% the CPU tier) are slots of k2-slots.tex, and so is the agent count of the
+% GPU cells (\kgpuagents there).
+% The host type and the GPU of the fleet cells on a GPU, as "\texttt{<type>}"
+% and "one <name> GPU":
+\newcommand{\fleethosttype}{\kunset{host type}}
+\newcommand{\fleetgpu}{\kunset{GPU}}
+% The host type of the one-host run, as "\texttt{<type>}":
+\newcommand{\onehosttype}{\kunset{host type}}
+% The cut of the fleet files of the GPU cells and of the one host: every
+% agent keeps its first m calls. One m for each family of files: the capped
+% files, the files of sessions that fit, the files with the idle factor 10.
+\newcommand{\fleetfirstcalls}{\kunset{m}}
+\newcommand{\fitfirstcalls}{\kunset{m}}
+\newcommand{\idletenfirstcalls}{\kunset{m}}
+% The bound, in ms, within which the wake calls of a cell of E-MEM-7b must
+% start (the row's burst_at_once_ms). The analysis writes it as a macro of
+% the experiment, so it is a slot and nobody sets it here.
+\newcommand{\burstatoncems}{\kq{BurstRuns}{BurstAtOnceMs}}
+%
+% Twelve switches are not experiments. The first three follow from the
+% groups (main.tex turns each on when one of its named groups is on), so
+% leave them off here. SLOTS=all turns everything on.
+% SwapModes: any of Tuned, Reclaim, AgentSwap. It prints the table of swap
+% settings, whose rows belong to those three groups.
+\ranset{SwapModes}{off}  {a tuned or agent-aware swap cell}
+% Aswap: any of AgentSwap, Map. It prints the paragraph that names the swap
+% baseline that follows the agent's phase and says how it differs from its
+% source.
+\ranset{Aswap}    {off}  {a run of the swap baseline that follows the agent's phase}
+% Fleet: any of Map, Onehost, Kvorder, Gap, Key, Kvparts, Fit, Replay. It
+% prints the description of the replay, its measures and its limits.
+\ranset{Fleet}    {off}  {an experiment on the replay}
+% CFirst: some seeds of the one host ran cell C before cell A. It follows
+% from the numbers file when that file holds the count (main.tex), and this
+% line then counts for nothing.
+% The one-host paragraph then says so, with the count of those seeds (the
+% macro SeedsCFirst of the experiment). Off, it says that every seed ran the
+% cells in one order.
+\ranset{CFirst}   {off}  {one-host seeds with cell C before cell A}
+% HoldOne, HoldEight, HoldThirtyTwo, HoldNinetySix: one for each count of
+% wakes at once of E-MEM-7b. Turn one on only if, at that count, the cell
+% with the admission reserve off ended with a kill or reached the limit in
+% the same launch, and the cell with the reserve on had no kill in its
+% burst. The text then says for that count that the reserve held the limit.
+% Off, it says that the reserve had nothing to hold. They print only while
+% Burst is on.
+\ranset{HoldOne}      {off}  {a reserve-off cell of E-MEM-7b at 1 wake that ended with a kill or at the limit}
+\ranset{HoldEight}    {off}  {the same at 8 wakes}
+\ranset{HoldThirtyTwo}{off}  {the same at 32 wakes}
+\ranset{HoldNinetySix}{off}  {the same at 96 wakes}
+% MapTuned: turn it on with Map if the map ran its cells of swap with all
+% nine screening settings on. The map's table then has their row. Off, the
+% row is gone and the text says that these cells did not run.
+\ranset{MapTuned} {off}  {the tuned-swap cells of E-MEM-9}
+% AswapSignals: turn it on with Map only when the fleet runtime's swap
+% baseline is told of the end pause and of the pause after a tool, and
+% starts no read-back at an agent's last answer. The paragraph on the swap
+% baseline then says which signals the baseline gets in the map.
+\ranset{AswapSignals}{off}  {the phase signals of the swap baseline in the map}
+% Tight: turn it on when the text with the groups that are on no longer fits
+% the page limit. It moves the listing of the eviction order, the earlier
+% form of the admission reserve, seven short sentences of Sections III, IV
+% and VI, three more of Sections V and VI, three sentences of Related Work,
+% and nine details of the second kit (the nine screening runs of E-MEM-2,
+% the read-back of the turn-end cell of E-MEM-2c, the delta that keeps the
+% process in E-MEM-8, the first command after a wake in E-MEM-7, the peaks
+% of E-MEM-7b, the size after the work of a turn in E-MEM-10, the two single
+% factors of E-KV-2, the makespan of the keys of E-KV-1d, the idle factor 10
+% of E-WL-3) out of the 11-page text (the arXiv version keeps them). It also
+% moves one sentence on failed runs of Section V-A, and, while Kvorder is
+% on, the simulator's comparison with closed sessions first.
+\ranset{Tight}    {off}  {the page limit}
+% NoAws: on, because no planned AWS run has happened. With it and with no
+% numbers file, the tree as committed builds the paper that stands on its
+% pilots alone: the tables and sentences of the first kit print their
+% pilot forms with no placeholder, Sections I, V-A and VI speak of pilots
+% and of no seeds, and Section VI says what is not measured. Leave every
+% group above off with it. With a numbers file (NUMBERS) this line counts
+% for nothing: the file says which cells ran. Turn it off, with no numbers
+% file, only to see the slots of the planned runs as placeholders.
+% SLOTS=all does not change it.
+\ranset{NoAws}    {on}   {no planned AWS run}
+% EarlierAll: the arXiv appendix of earlier runs (appendix-earlier.tex)
+% prints its first table alone, the idle microVMs on a second host type.
+% Take the comment sign off the second line to print its two other tables
+% (earlier reload probes; agents as OS processes) and its paragraph "Not
+% printed" as well. SLOTS=all does not turn this on.
+\newif\ifearlierall
+%\earlieralltrue

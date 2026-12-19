@@ -1,0 +1,101 @@
+% Appendix (arXiv version only): earlier single runs. They were made before
+% the experiments of this paper, on other hosts and with an earlier version
+% of the code. Every number here is one that
+%   python -m analysis.earlier --results results --out <folder>
+% recomputes from the named results file; none is copied from a text. The
+% host types are from our run notes: no results file records them.
+% The "% src:" lines below are held, byte for byte, by a test of the
+% analysis. Change them only together with that test.
+% By default the appendix prints its first table alone: the swap baseline
+% and an earlier freeze on a second host type. The switch \ifearlierall of
+% experiments.tex, which is off, also prints the two other tables (earlier
+% reload probes; agents as OS processes) and the paragraph "Not printed".
+\section{Earlier Runs on a Second Host Type}
+\label{app:earlier}
+
+Before the experiments of this paper we made earlier runs, on \ifearlierall other hosts\else another host type\fi{} and with an earlier version of the code. This appendix prints \ifearlierall the part of them that the results files still support\else the runs of idle microVMs among them, as a second sample of the kernel memory of a live VM\fi, and says what that part does not show. Every row below is an \emph{earlier single run}: one run of one setting, with no seed, no repeat and no interval. No results file of these runs names a host, a kernel, a date or a commit. The host types are from our run notes. The code is a version from before the first public commit of the artifact. The artifact changed after that: a freeze now commits through a journal, and later commits reworked the admission check and the harness. So no row here measures the system of Section~\ref{sec:design}, and no claim of this paper rests on one. \ifearlierall We do not compare these rows with the numbers of Sections~\ref{sec:floor} and~\ref{sec:eval}, which come from another host type.\fi
+
+\begin{table}[t]
+\caption{Earlier single runs: idle Firecracker microVMs in one cgroup with a limit of $5{,}120$\,MiB. One run for each row. Host, from our run notes: \texttt{n2-standard-32} with nested KVM. Code: before the first public commit. ``Live'' is the count at the stop (swap rows) or at the end (freeze rows).}
+\label{tab:earlier-density}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Guest and mode & Started & Live & Swap & Kernel & Kernel/live & OOM \\
+ & (VMs) & (VMs) & (GiB) & (MiB) & (MiB) & kills \\
+\midrule
+C, no swap & 128 & 122 & 0.0 & 391 & 3.20 & 6 \\
+C, 8 GiB swap & 320 & 315 & 8.0 & 1,009 & 3.20 & 5 \\
+C, 32 GiB swap & 904 & 897 & 32.0 & 2,873 & 3.20 & 7 \\
+C, freeze and exit & 1,024 & 76 & 0.0 & 256 & 3.37 & 0 \\
+Py, 8 GiB swap & 312 & 305 & 8.0 & 527 & 1.73 & 7 \\
+Py, freeze and exit & 512 & 84 & 0.0 & 155 & 1.85 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+% src: results/density_c_1024.summary.json :: 5120; 128; 122; 0.0; 391; 3.20; 6; 320; 315; 8.0; 8; 1009; 5; 904; 897; 32.0; 32; 2873; 7; 1024; 76; 256; 3.37; 0
+% src: results/density_py.summary.json :: 312; 305; 8.0; 8; 527; 1.73; 7; 512; 84; 0.0; 155; 1.85; 0
+
+\textbf{Density on nested KVM (Table~\ref{tab:earlier-density}).} The results file names the C guest by the workload name of the test guest of Section~\ref{sec:floor}, in the code of that time. It names the second guest \texttt{py314}. It records no guest size and no limit on open files. The swap rows keep every VM alive and stop at the first OOM kill. At each of the three swap stops, the swap in use equals the size of the swap device ($8.0$, $8.0$ and $32.0$\,GiB). Divide the RAM in use plus the swap in use by the live VMs. The result is $42.3$ and $42.2$\,MiB for the C guest and $43.2$\,MiB for the Python guest. So these runs stopped because swap ran out. They do not show a limit of swap, and no run tried a larger swap device. They do show that kernel memory grew with the live VMs. It is $3.20$\,MiB for each live VM of the C guest in all three baseline rows, and $1.73$\,MiB for the Python guest. \ifearlierall\else The first value is close to the \pv{KernelPerVm}\,MiB of Section~\ref{sec:floor}, on another host type and under nested KVM. The second shows that the figure moves with the guest. It does not say with what, because the guest's size is not recorded. \fi In the freeze rows the earlier code started $1{,}024$ C VMs and $512$ Python VMs and froze idle ones to disk. At most $105$ and $84$ VMs were live at once, and $948$ and $428$ were frozen at the end. These rows record no OOM kill and no swap in use. The frozen state took $40.6$ and $24.6$\,GiB of disk. A last sample of $100$ and $64$ VMs passed a check in the guest after a wake. The runs did not check every VM. Do not read from this table that swap cannot hold $1{,}024$ VMs, that $1{,}024$ VMs were resident at once, or how long a wake takes.
+% src: results/density_c_1024.summary.json :: 8.0; 32.0; 42.3; 42.2; 3.20; 1024; 105; 948; 40.6; 100
+% src: results/density_py.summary.json :: 8.0; 43.2; 1.73; 512; 84; 428; 24.6; 64
+
+\ifearlierall
+\begin{table}[t]
+\caption{Earlier single probes: stock \texttt{vLLM} reloads a prompt's KV blocks from NVMe through its CPU buffer. 14B model, one request for each cell. Host, from our run notes: one L4 GPU. The context sizes are nominal.}
+\label{tab:earlier-reload}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Buffer & Context & Cold & Reload & Cold/ & NVMe read \\
+(GiB) & (tokens) & (s) & (s) & reload & (MiB) \\
+\midrule
+2.0 & 8,192 & 4.89 & 2.18 & 2.25 & 1,344 \\
+2.0 & 16,384 & 10.58 & 13.46 & 0.79 & 4,032 \\
+2.0 & 24,576 & 17.38 & 19.96 & 0.87 & 4,032 \\
+6.0 & 8,192 & 5.18 & 2.17 & 2.39 & 1,344 \\
+6.0 & 16,384 & 10.63 & 4.09 & 2.60 & 2,592 \\
+6.0 & 24,576 & 17.15 & 6.01 & 2.85 & 3,840 \\
+\bottomrule
+\end{tabular}
+\end{table}
+% src: results/vllm_stage0b_14b.csv :: 2.0; 8192; 4.89; 2.18; 2.25; 1344; 16384; 10.58; 13.46; 0.79; 4032; 24576; 17.38; 19.96; 0.87; 6.0; 5.18; 2.17; 2.39; 10.63; 4.09; 2.60; 2592; 17.15; 6.01; 2.85; 3840
+
+\textbf{Staging buffer on one L4 GPU (Table~\ref{tab:earlier-reload}).} Each row is one probe of stock \texttt{vLLM} with its LRU policy. A probe is a cold prefill, then a reload of the same prompt from NVMe. With a $2.0$\,GiB CPU buffer, the reload of the two longer prompts was slower than the cold prefill (ratios $0.79$ and $0.87$). With a $6.0$\,GiB buffer it was $2.60$ and $2.85$ times faster. The context sizes are nominal: the harness set the prompt length in characters and did not record the token count. Only two buffer sizes ran, so these probes give no threshold. At $2.0$\,GiB the two longer prompts read the same $4{,}032$\,MiB, which we cannot explain. Do not read a buffer-size rule from this table.
+% src: results/vllm_stage0b_14b.csv :: 2.0; 0.79; 0.87; 6.0; 2.60; 2.85; 4032
+
+\begin{table}[t]
+\caption{Earlier single runs: scripted coding agents as OS processes in one cgroup with a limit of $3{,}072$\,MiB. A live \texttt{vLLM} server ran beside them on one L4 GPU. One run for each cell. ``None'' is the mode with no scheduling. ``Freeze'' freezes idle agents to disk. ``Done'' counts agents whose final check passed. A dash marks a size that did not run.}
+\label{tab:earlier-ramp}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+ & None & None & Freeze & Freeze & Freeze & Freeze \\
+Agents & done & OOM kills & done & OOM kills & peak live & peak MiB \\
+\midrule
+4 & 4 & 0 & 4 & 0 & 4 & 608 \\
+8 & 8 & 0 & 8 & 0 & 8 & 1,190 \\
+16 & 16 & 0 & 16 & 0 & 15 & 2,214 \\
+24 & 21 & 3 & 24 & 0 & 16 & 2,258 \\
+32 & --- & --- & 32 & 0 & 19 & 2,610 \\
+48 & --- & --- & 48 & 0 & 19 & 2,471 \\
+64 & --- & --- & 64 & 0 & 19 & 2,495 \\
+96 & --- & --- & 96 & 0 & 19 & 2,517 \\
+128 & --- & --- & 128 & 0 & 19 & 2,572 \\
+192 & --- & --- & 192 & 4 & 25 & 3,072 \\
+\bottomrule
+\end{tabular}
+\end{table}
+% src: results/real_agent_stress.csv :: 3072; 4; 0; 608; 8; 1190; 16; 15; 2214; 24; 3; 21; 2258; 32; 19; 2610; 48; 2471; 64; 2495; 96; 2517; 128; 2572; 192; 25
+
+\textbf{Co-located agents on one L4 GPU (Table~\ref{tab:earlier-ramp}).} The agents here are OS processes, not microVMs. Each agent clones a real Python repository, builds an index, applies a patch and runs \texttt{pytest}, for two turns. With no scheduling, all $16$ agents finished, and at $24$ agents the cgroup recorded $3$ OOM kills. With idle agents frozen to disk, the cgroup recorded no OOM kill up to $128$ agents, with at most $19$ agents live at once. At $192$ agents it recorded $4$ OOM kills. This mode let a waiting agent in after a timeout. The system of Section~\ref{sec:design} does not. The two modes also ran \texttt{vLLM} with different policies, so the table says nothing about latency. Do not read from it a capacity ratio, a result for microVMs, or the admission check of this paper.
+% src: results/real_agent_stress.csv :: 16; 24; 3; 128; 19; 192; 4
+
+\textbf{Not printed.} We leave out three parts of the earlier runs. The policy sweep on the L4 GPU gave the phase policy the future tool times of its trace, which the artifact no longer does. The mixed-fleet comparison changed many things at once between its two arms, and the two arms did not get the same prompts. The comparison over four turns set two versions of the whole stack against each other. We also leave out the wake and time columns of the density runs, because the harness did not time every row in the same way.
+\fi

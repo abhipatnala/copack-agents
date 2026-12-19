@@ -3,17 +3,23 @@
 % The comparison table of this section is appendix-b.tex (arXiv version only).
 % Its pointer in the text is inside \arxivonly, so the 11-page build has no
 % reference to it.
-% Cut to the page target by whole sentences. Cut: S9a and S9b (the Lambda
-% documentation), S10 (E2B), the second clause of S11 (TideSand's throughput),
-% S13b (Ambar's share), S17 (Continuum), S22 (Agentix), S23 and S24 (VTC,
-% Justitia) and S31 (OpenShell). S8 and S11 now end where their semicolon
-% was; their words are the checked ones. The four statements about CoPack
-% that the check did not cover are shorter. No other sentence about another
-% work differs from the checked text.
+% Cut earlier by whole sentences: S9a and S9b (the Lambda documentation),
+% S10 (E2B), the second clause of S11 (TideSand's throughput), S13b (Ambar's
+% share), S17 (Continuum), S24 (Justitia) and S31 (OpenShell). S8 and S11 end
+% where their semicolon was; their words are the checked ones.
+% Restored word for word: S22 (Agentix) and the first half of S23 (VTC).
+% New sentences about other works carry a comment "% new H<n>:" that names
+% the source opened for them and quotes it: H1 Ambar (dirty log), H2 Mooring
+% (slowdown), H3 TenonAgent (admission, gate), H4 SEUSS and Sabre, H5
+% AgentZip, H6 TideSand (restore before the next tool call), H7 AgentLens,
+% H8 MORI, CacheWise, CacheScout and APP, H9 the trace's publishers, H10
+% SARIA, H11 the simulator study, H12 the vLLM request for comments.
+% These twelve were not part of the earlier check of this section.
+% The statements about CoPack follow Section III as rewritten from the code.
 %
 % Comments beside each statement:
 %   "% check: S<n>" or "% check: T-<system>-<column>" names the row of the
-%     Related Work check (P/review/related-work-check.md, parts 2 to 4) that
+%     Related Work check (a working note that is not in this repository) that
 %     opened the cited source and quotes it. The check's quote is the evidence;
 %     a statement says no more than that quote.
 %   "% src: <survey file>:<line>" is the draft's own pointer to the survey it
@@ -21,8 +27,8 @@
 %   "% src: cited:<key> :: <values>" names the cited work of each quoted number,
 %     in the form check_sources.py reads.
 % \pending{RW<n>; <experiment ids>}{...} marks a statement about CoPack that
-% rests on an experiment that has not run (P/paper-parts/related-work-notes.md,
-% ids from P/plan/experiments.md). The check did not cover these statements.
+% rests on an experiment that has not run (its ids are from working notes that
+% are not in this repository). The check did not cover these statements.
 
 \section{Related Work}
 \label{sec:related}
@@ -31,33 +37,61 @@
 Ambar~\cite{can2026ambar} moves the memory of idle sandboxes to CXL memory, compressed memory or an NVMe SSD, by agent state and predicted idle time.
 % check: S1
 % src: lit/a-snapshot-restore.md:16-17; lit/e-agent-serving.md:860
-It writes only dirty and new pages as a delta to each sandbox's snapshot, restores hot pages before the next tool, and admits $5.9\times$ more agents per server.
+It writes only dirty and new pages as a delta to each sandbox's snapshot, restores hot pages before the next tool, and admits $5.9\times$ more agents per server\ifkspare{} while the P99 latency of an agent rises by up to $6.3$\%, a measurement of the kind that we do not have\fi.
 % check: S2
 % src: lit/a-snapshot-restore.md:17, :19; lit/b-memory-overcommit.md:48
+For VMs it finds those pages with the KVM dirty log, as CoPack does.
+% new H1: Ambar, arxiv.org/html/2611.35212v1, "It uses soft-dirty bits for containers and the KVM dirty log for VMs."
 Mooring~\cite{kim2026mooring} moves the pages of the longest-waiting Firecracker sandboxes to CXL memory under memory pressure, where the next command reads them in place,
 % check: S3 (wording note applied: "moves ... under memory pressure")
 % src: lit/a-snapshot-restore.md:42; lit/b-memory-overcommit.md:55
 and TenonAgent~\cite{zhang2026tenonagent}, under memory pressure, tears an idle sandbox down at a restart-safe boundary and rebuilds it later, keeping the workspace but not process memory.
 % check: S4 (wording note applied: restart-safe boundaries, memory pressure)
 % src: lit/b-memory-overcommit.md:75
+Mooring reports commands at 1.27$\times$ their DRAM-only time, against 4.05$\times$ with snapshots; \cond{Map}{that slowdown of commands against their DRAM-only time is the measure we adopt}{we do not measure that slowdown for CoPack}.\ifkspare{} Mooring also finds that the restore before the next command often takes longer than the command. \sys{} restores pages on demand, and its wake time is not measured.\fi{}
+% new: Mooring abstract, arxiv.org/abs/2612.21578, read 2026-12-19: "Snapshots and compression reclaim this memory, but the restore before the next command often takes longer than the command itself."
+% new H2: Mooring abstract, arxiv.org/abs/2612.21578, "Commands took 1.27x their DRAM-only time, compared with 4.05x with snapshots"
+% src: cited:kim2026mooring :: 1.27; 4.05
+\roomy{TenonAgent adds predictive admission of actions and a scheduler gate that paces the CPU of sandboxes to slow their memory growth.}
+% new H3: TenonAgent abstract, arxiv.org/abs/2611.00051, "combines predictive admission control with a fail-closed, restart-safe contract"; "a sched_ext-based kernel gate paces sandbox execution permissions"
 REAP~\cite{ustiugov2021reap} prefetches a recorded working set on snapshot restore,
 % check: S5
 % src: lit/a-snapshot-restore.md:69, :71
 and TrEnv-X~\cite{huang2026trenvx} shares a read-only base across agent VMs (Cloud Hypervisor), with kernel changes.
+% The sentences on FaaSnap, on Medes, on the stock restore and on the
+% balloon print where the build has spare pages (\sparetext: the arXiv
+% version and the form with no run). The 11-page text with every group on
+% has no line for them.
+\sparetext{FaaSnap~\cite{ao2022faasnap} starts serverless functions from snapshots of Firecracker VMs, with a modified Firecracker.}
+% new: FaaSnap, artifact repository page github.com/ucsdsysnet/faasnap, read 2026-12-19: the title "FaaS Made Fast Using Snapshot-based VMs", "The modified Firecracker VMM". The page does not describe the design, and the paper was not opened, so the sentence says no more.
+\ifkspare Medes~\cite{saxena2022medes} gives an idle serverless container a \emph{dedup} state between warm and cold, in which a page is stored as a patch against a base page of another sandbox: a delta against a base, as in our freeze.\fi
+\sparetext{Medes checkpoints containers and finds base pages through a controller across machines; \sys{} keeps one delta for each microVM over one snapshot file on the local SSD.}
+% new: Medes, repository page github.com/utnslab/Medes, read 2026-12-19: "a new sandbox state, called a dedup state, that is more memory-efficient than the warm state and faster to restore from than the cold state"; "uses C/R mechanism to fetch the raw memory dump of a warm container"; "a global hash table, that is stored on a global controller"; "stored as a patch and a pointer to their respective base pages". The paper was not opened.
 % check: S6; unsure point 5 (the agent VMs are Cloud Hypervisor)
 % src: lit/a-snapshot-restore.md:78, :81-82
-CoPack \pending{RW5; E-MEM-3}{also writes only dirty pages}, from Firecracker diff snapshots~\cite{firecracker2026snapshotdoc}, but takes each agent's delta against one golden snapshot shared by all agents and exits the VMM process while the agent is frozen, on stock Linux without CXL.
+\arxivonly{SEUSS~\cite{cadden2020seuss} deploys serverless functions from unikernel snapshots and shares pages across them, and Sabre~\cite{lazarev2024sabre} compresses microVM snapshots with a hardware accelerator and prefetches their pages.}
+% The three sentences H4, H7 and H11 print in the arXiv version only: the 11-page text has no room for them with every table printed.
+% H4, reworded: "stacks of" is in the preprint only, so it is gone. "shares pages across them" rests on the published abstract as the source check of these sentences quotes it ("page-level sharing across the entire software stack"); the published page did not open for this draft.
+% H2, H3, H8, H10 and H11 are reworded as that check proposes: Mooring's slowdown is over all commands; TenonAgent's gate paces CPU; MORI ranks by idleness; SARIA paces reads into the GPU; the study's real predictor ranked behind reuse frequency.
+% new H4: SEUSS, arXiv preprint abstract arxiv.org/abs/1910.01558 ("serverless execution via unikernel snapshot stacks ... rapidly deploying serverless functions"); the ACM page of the EuroSys version refused the fetch. Sabre, usenix.org/conference/osdi24/presentation/lazarev ("snapshot page prefetching based on hardware-accelerated (de)compression").
+\arxivonly{AgentZip~\cite{li2026agentzip} compresses agent sandboxes that start from one template, by their redundancy against the template and against each other.}
+% new H5: AgentZip abstract, arxiv.org/abs/2609.11294, "they originate from a shared template ... exposing substantial template-relative and cross-sandbox memory redundancy"
+CoPack \pending{RW5; E-MEM-3}{also writes only dirty pages}, from Firecracker diff snapshots~\cite{firecracker2026snapshotdoc}, but keeps them as a delta over one golden snapshot file and ends the VM process while the agent is frozen, on stock Linux without CXL.
+\sparetext{Firecracker's own restore maps the memory file of a snapshot privately, so the VMs of a host share its pages until they write them~\cite{firecracker2026snapshotdocv111}. \sys{} gives that up: its pager copies each page that a VM touches into that VM (Section~\ref{sec:design-freeze}).}
+% new: Firecracker snapshot document at tag v1.11.0, read 2026-12-19: "The design allows sharing of memory pages and read only disks between multiple microVMs. When loading a snapshot ... Firecracker creates a MAP_PRIVATE mapping of the memory file, resulting in runtime on-demand loading of memory pages. Any subsequent memory writes go to a copy-on-write anonymous memory mapping."
 % check: S7 (the Firecracker part only; the CoPack part is RW5)
 % src: lit/a-snapshot-restore.md:27, :88
 % src (what is left): plan/positioning.md part 2 row B; lit/a-snapshot-restore.md:36, :123
-% src: cited:can2026ambar :: 5.9
+% src: cited:can2026ambar :: 5.9; 6.3; 99
+% new: Ambar abstract, arxiv.org/abs/2611.35212, read 2026-12-19: "increases the number of agents per server by 5.9x and CPU utilization by 5.0x, while limiting agent P99 latency increases by up to 6.3%"
 
 \textbf{Managed suspend.}
-AWS Lambda MicroVMs~\cite{aws2026lambdamicrovms} ships suspend and resume for agent sandboxes: it preserves the memory and disk state of an idle Firecracker microVM and restores it when traffic arrives.
+AWS Lambda MicroVMs~\cite{aws2026lambdamicrovms} ships suspend and resume for agent sandboxes: it preserves the memory and disk state of an idle Firecracker microVM and restores it when traffic arrives.\roomy{ A pilot gives the resume time of Lambda MicroVMs as context (Section~\ref{sec:eval-pilots}).}\ifkspare{} Two other products park a sandbox. Fly Machines suspends a Machine to a Firecracker snapshot of its whole state on persistent storage and restores it at the next start~\cite{fly2026suspend}. E2B pauses a sandbox with its memory and its files and resumes it later~\cite{e2b2026persistence}.\fi{}
+% new: Fly.io, docs.fly.io/reference/suspend-resume, read 2026-12-19: "Machine suspend lets you pause a running Fly Machine and save its complete state, including memory, to persistent storage"; "Suspend uses Firecracker snapshots to capture the entire VM state"; "When you start a suspended machine, Fly restores from this snapshot instead of cold booting."
+% new: E2B, docs.e2b.dev/sandbox/persistence, read 2026-12-19: "pause your sandbox and resume it later from the same state it was in when you paused it"; "not only state of the sandbox's filesystem but also the sandbox's memory".
 % check: S8 (the sentence now ends here; the clause after its semicolon, S9a and S9b, is cut)
 % src: lit/f-sandboxes-colocation.md:270
 % src: lit/a-snapshot-restore.md:52, :55, :61
-CoPack does not present suspend and resume as new, \pending{RW1; E-LAMBDA-1, E-MEM-7}{and we measure Lambda MicroVMs as a baseline}.
 % check: not covered (about CoPack; RW1)
 % src (what is left): lit/a-snapshot-restore.md:62-63; plan/positioning.md part 2 row G
 
@@ -65,7 +99,14 @@ CoPack does not present suspend and resume as new, \pending{RW1; E-LAMBDA-1, E-M
 TideSand~\cite{li2026tidesand} reclaims 80\% of a waiting container sandbox's resident memory to swap without stopping its processes.
 % check: S11 (the sentence now ends here; the clause after its semicolon, on the whole system's throughput, is cut)
 % src: lit/b-memory-overcommit.md:68-69
-TMO~\cite{weiner2022tmo} drives offload to zswap~\cite{linux_zswap} or SSD from pressure stall information.
+It restores that memory before the sandbox's next tool call.
+% new H6: TideSand abstract, arxiv.org/abs/2611.31118, "speculative swapping, which offloads the memory of sandboxes waiting on inference and restores it before their next tool call"
+\arxivonly{TMO~\cite{weiner2022tmo} drives offload to zswap~\cite{linux_zswap} or SSD from pressure stall information.}
+\sparetext{A stock way to shrink an idle VM that keeps its process is Firecracker's balloon device with free page reporting: the guest reports the memory ranges that it does not use, and the device discards them~\cite{firecracker2026balloondoc}. The document of the version that we ran does not describe this feature, and we ran no balloon.}
+% new: Firecracker balloon document, main branch at commit 3478dd5, read 2026-12-19: "Free page reporting is a virtio balloon feature which allows the guest OS to report ranges of memory which are not being used. In Firecracker, the balloon device discards these ranges to reclaim host memory and reduce the Firecracker process's resident set size (RSS)." The document at tag v1.11.0 holds no "free page" text.
+% (S12, unchanged)
+\arxivonly{AgentLens~\cite{hong2026agentlens} uses execution-phase signals of co-located agents to coordinate memory through cgroup~v2.}
+% new H7: AgentLens abstract, arxiv.org/abs/2610.25231, "online execution-phase signals to coordinate memory through cgroup v2"
 % check: S12
 % src: lit/b-memory-overcommit.md:113, :116
 Published per-VM overheads count user space: about 3\,MB for the Firecracker VMM process~\cite{agache2020firecracker}.
@@ -73,7 +114,7 @@ Published per-VM overheads count user space: about 3\,MB for the Firecracker VMM
 % src: lit/b-memory-overcommit.md:16, :18
 Mooring does move per-VM host-kernel memory: its KVM patches allocate a VM's EPT pages from the CXL pool~\cite{kim2026mooring}.
 % check: S14, risk note: "KVM patches allocate a VM's EPT pages from the pool" (Mooring, arXiv 2612.21578, Sec. V)
-CoPack does not claim that swap-based packing fails; it adds a measurement we did not find in these works: the host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges per live idle microVM, \pending{RW2; E-MEM-6, E-MEM-1}{which swap leaves unchanged and process exit returns}.
+CoPack does not claim that swap-based packing fails; it adds a measurement we did not find in these works: the host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges per live idle microVM, \pending{RW2; E-MEM-6, E-MEM-1, E-MEM-4}{which untuned swap left unchanged, and of which almost nothing was left after a freeze that ends the process}.
 % check: S14 (cgroup v2 charges kernel memory; none of the seven works searched measures it per VM); the CoPack part is RW2
 % src: lit/b-memory-overcommit.md:22, :34, :146
 % src (must not claim): plan/positioning.md part 3 item 12
@@ -84,7 +125,7 @@ CoPack does not claim that swap-based packing fails; it adds a measurement we di
 vLLM~\cite{kwon2023pagedattention} offloads KV blocks to a CPU host-memory tier with optional file tiers behind it and documents a hook for out-of-tree eviction policies there~\cite{vllm2026kvoffloading}.
 % check: S15 (wording note applied: a CPU host-memory tier with optional file tiers)
 % src: lit/c-kv-cache.md:16, :92
-Earlier systems keep, swap or evict a paused agent's KV by memory waste, workflow position or predicted tool return~\cite{abhyankar2024infercept,pan2025kvflow,bian2026tokencake}.
+\roomy{Earlier systems keep, swap or evict a paused agent's KV by memory waste, workflow position or predicted tool return~\cite{abhyankar2024infercept,pan2025kvflow,bian2026tokencake}.}
 % check: S16; unsure point 6
 % src: lit/c-kv-cache.md:69, :60, :70
 TripleKV~\cite{jaiswal2026triplekv} extends the vLLM offloading connector that CoPack also uses: it predicts when each tool call ends, prefetches the agent's KV from SSD into DRAM, and protects it there.
@@ -96,28 +137,43 @@ Interlace~\cite{zhao2026interlace} reclaims host KV when a workflow reports its 
 and EfficientAgent~\cite{shao2026efficientagent} shows that offload pays off only when the host tier holds the pool's reuse working set; a smaller tier writes KV that is evicted before reuse.
 % check: S20 (corrected wording)
 % src: lit/c-kv-cache.md:41; lit/e-agent-serving.md:2333
-CoPack's policy is a simpler member of this family: it only reorders eviction through that hook, and its signal comes from the coordinator that also freezes the sandboxes.
+Several recent systems order an agent's KV by how idle the agent is or by when it returns. MORI~\cite{xia2026mori} ranks whole programs by their recent idle fraction across GPU memory and DRAM. \roomy{CacheWise~\cite{tiwari2026cachewiseunderstandingworkloadsoptimizing} guides eviction by predictions from tool-call metadata, CacheScout~\cite{zhang2026cachescout} learns agent transitions online without a change to the engine, and APP~\cite{ling2026coordinatedkvcacheresidency} measures revisit gaps and switches among return-time models.}
+% new H8: MORI abstract, arxiv.org/abs/2606.00866 ("ranks programs by idleness, keeps the least idle in HBM and the next in DRAM"; idleness is "its recent fraction of time in tool calls"). CacheWise abstract, arxiv.org/abs/2606.16824 ("reuse-aware eviction guided by lightweight predictions from tool call metadata"). CacheScout abstract, arxiv.org/abs/2608.14624 ("learns agent transitions online and uses them to guide cache eviction and prefetching, without modifying the serving engine"). CoRE/APP abstract, arxiv.org/abs/2612.16206 ("measures revisit gaps in interleaved requests rather than elapsed time alone, and switches online among three return-time models").
+The publishers of the trace that \cond{Fleet}{we replay}{our harness replays} use a predicted idle time to guide DRAM offloading~\cite{liu2026agenticcodingwildcharacterizing}.
+% new H9: abstract, arxiv.org/abs/2608.00101, "a serving-side KV cache residency policy that uses predicted idle time to guide DRAM offloading"
+SARIA~\cite{li2026saria} manages DRAM and SSD jointly and paces DRAM reads while SSD transfers are active; it paces reads into the GPU, where our gate delays writes to the SSD.
+% new H10: SARIA abstract, arxiv.org/abs/2610.31169, "jointly manages DRAM and SSD"; "A transfer coordinator paces DRAM reads while SSD transfers are active"
+\arxivonly{In a simulator study, a predictor of the next use ranked behind reuse frequency on agent workloads, and prefetch did not pay for its bandwidth there~\cite{tumkur2026kvplacement}.}
+% new H11: abstract, arxiv.org/abs/2609.16215, "The existing predicted reuse policy is byte identical to recency"; "Prefetching does not justify its bandwidth cost"
+\roomy{A public vLLM request for comments, concurrent with this work, describes a CPU-tier eviction policy through the same hook, driven by hints from the client such as an expected return time~\cite{vllm2026rfc68079}.}
+% new H12: github.com/vllm-project/vllm/issues/68079 (first 4,099 characters), "We built a CPU-offload eviction policy driven by that kind of advice and measured it"; inputs "an expected return and an expiry"; "an out-of-tree policy via cache_policy_module_path"
+CoPack's policy is a simple member of this family: it only reorders eviction through that hook, and its signal comes from the coordinator that also freezes the sandboxes.
 % check: not covered (about CoPack)
 % src: lit/c-kv-cache.md:27, :127; lit/e-agent-serving.md:2347
 % src (what is left): lit/c-kv-cache.md:126; plan/positioning.md part 2 row D
 
 \textbf{Scheduling.}
+Agentix~\cite{luo2026agentix-nsdi}, first posted as Autellix, schedules by agent program: it ranks a call by the service its program has received, uses preemptive multi-level queues, and promotes a call when its program's wait-to-service ratio passes a threshold.
+% check: S22; unsure point 2 (the NSDI text supports every mechanism). Restored word for word from the checked text.
+\arxivonly{VTC~\cite{sheng2024vtc} bounds the difference in token service between backlogged clients.}
+% check: S23 (the first half of the checked sentence, to its comma). Also opened: usenix.org/conference/osdi24/presentation/sheng, "We prove a 2x tight upper bound on the service difference between two backlogged clients"
 Liu et al.~\cite{liu2026agingcp} order prefill by a key of arrival time and weighted remaining prefill that changes only when a request receives a chunk, so queued requests age without per-round recomputation.
 % check: S25 (corrected wording; the key is not static)
 % src: lit/d-scheduling.md:67, :69
-CoPack's key is of this kind, an earliest-deadline order~\cite{liu1973edf} with a capped size term and no fairness among agents; it adds only the form, one integer computed at submission.
+CoPack's key is of this last kind, an earliest-deadline order~\cite{liu1973edf} with a capped size term and no fairness among agents; it adds only the form, one integer computed at submission.
 % check: S26 (the name of the rule only; Crossref abstract); the CoPack part is not covered, and its end is cut
 % src: lit/d-scheduling.md:24, :103, :130
 % src (what is left): lit/d-scheduling.md:21, :125; plan/positioning.md part 2 row E
 
 \textbf{Co-location.}
-Heracles~\cite{lo2015heracles} and PARTIES~\cite{chen2019parties} isolate latency-critical services under co-location, PARTIES also by memory capacity and disk bandwidth,
+\arxivonly{Heracles~\cite{lo2015heracles} and PARTIES~\cite{chen2019parties} isolate latency-critical services under co-location, PARTIES also by memory capacity and disk bandwidth,
 % check: S27
 % src: lit/f-sandboxes-colocation.md:127, :135
-and CoTail~\cite{cheng2026cotail} measures how co-located CPU workloads slow single-GPU LLM serving.
+and CoTail~\cite{cheng2026cotail} measures how co-located CPU workloads slow single-GPU LLM serving.}
+% Also in the arXiv version only, for the same reason: the sentences on TMO, on VTC, and on Heracles, PARTIES and CoTail.
 % check: S28
 % src: lit/f-sandboxes-colocation.md:149, :151
-Ambar, Mooring and TenonAgent replay recorded LLM waits in their evaluations, and TenonAgent's online runs call a hosted model\arxivonly{ (Table~\ref{tab:related})}.
+\roomy{Ambar, Mooring and TenonAgent replay recorded LLM waits in their evaluations, and TenonAgent's online runs call a hosted model\arxivonly{ (Table~\ref{tab:related})}.}
 % check: S29 (checked for these three systems only, not for TideSand, REAP or TrEnv-X, so the sentence names them)
 % src: lit/b-memory-overcommit.md:148; lit/e-agent-serving.md:2337
 AgentSysBench~\cite{chang2026llminferenceagenticworkloads} runs its Mini-SWE agent's sandboxes beside a self-hosted SGLang model on one GPU server and offloads the idle sandbox during LLM calls; its other workflows call a hosted model API, and it builds no KV policy.
@@ -126,7 +182,7 @@ AgentSysBench~\cite{chang2026llminferenceagenticworkloads} runs its Mini-SWE age
 None of the works we surveyed manages sandbox memory, a KV tier and NVMe I/O under one policy.
 % check: S32 (cannot tell as a claim about the field; stated as the finding of our survey)
 % src: lit/e-agent-serving.md:22, :2337
-\pending{RW3; E-COLO-1}{CoPack does so in a limited form on one host} (Section~\ref{sec:design-coord}).
+\pending{RW3; a fact of the design, no run}{CoPack does not either: one phase table informs two policies, and the two budgets stay fixed} (Section~\ref{sec:design-coord}).
 % check: not covered (about CoPack; RW3)
 % src (what is left): lit/e-agent-serving.md:2337, :2340; plan/positioning.md part 2 row F
 

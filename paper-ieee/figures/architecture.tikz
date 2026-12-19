@@ -64,16 +64,13 @@
 
 % --- the states of a sandbox -----------------------------------------------
 \node[lab,anchor=west] at (0.15,1.45) {\textbf{States of a sandbox}};
-\node[state] (cold) at (0.8,0.35) {COLD};
-\node[state=blue!8] (hot) at (2.95,0.35) {HOT};
-\node[state=blue!8] (trim) at (5.25,0.35) {TRIMMED};
-\node[state=gray!12] (frozen) at (7.75,0.35) {FROZEN};
+\node[state] (cold) at (0.775,0.35) {COLD};
+\node[state=blue!8] (hot) at (2.675,0.35) {HOT};
+\node[state] (err) at (5.35,0.35) {COMMITTING};
+\node[state=gray!12] (frozen) at (7.825,0.35) {FROZEN};
 \draw[arr] (cold) -- node[lab,above] {start} (hot);
-\draw[arr] ([yshift=2.5pt]hot.east) -- node[lab,above] {trim} ([yshift=2.5pt]trim.west);
-\draw[arr] ([yshift=-2.5pt]trim.west) -- node[lab,below] {tool call} ([yshift=-2.5pt]hot.east);
-\draw[arr] (trim) -- node[lab,above] {freeze} (frozen);
-\draw[arr] (hot.north) to[out=35,in=145]
-  node[lab,above,pos=0.6] {freeze: the VM process exits} (frozen.north);
-\draw[arr] (frozen.south) to[out=-145,in=-35]
-  node[lab,below,pos=0.4] {wake: a pager serves the faults} (hot.south);
+\draw[arr] (hot) -- node[lab,above] {VM exits} (err);
+\draw[arr] (err) -- node[lab,above] {commit} (frozen);
+\draw[arr] (frozen.south) to[out=-152,in=-28]
+  node[lab,below,pos=0.5] {wake: a new process; a pager copies pages in on a fault} (hot.south);
 \end{tikzpicture}

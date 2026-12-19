@@ -1,22 +1,94 @@
-% Section VI. Limits, each as a statement the paper stands behind. The
-% numbers behind them, and the long form of the security paragraph of the
-% earlier draft, are in appendix-c.tex (arXiv version only).
+% Section VI. Limits, each as a statement the paper stands behind. The first
+% block is a table of what is not measured and why it matters. A row prints
+% only in the builds in which it is true: a row of a group of experiments.tex
+% prints while that group is off, and a row of an experiment of the first
+% set prints if that experiment did not run (\limrow, \limentry, \limpilot,
+% \limadd of main.tex). No row and no sentence speaks of a plan: a thing
+% that did not run is named as not measured. The rest, the numbers behind
+% the limits, and the long form of the security paragraph of the earlier
+% draft are in appendix-c.tex (arXiv version only).
 \section{Threats to Validity and Limitations}
 \label{sec:limits}
 
-\textbf{Workload.} The harness runs a fixed script of tool calls and does not use what the model answers. The replay is closed-loop for each agent: a slow server delays that agent's later steps. \pending{C-WL; E-WL-1; review of the replay code on one day of the trace}{The replay caps each prompt at the model's context limit. The cap changes about $78$\% of the calls and keeps about $47$\% of the trace's uncached tokens.} So the workload has the tool waits and idle times of real sessions, and not the trace's context sizes. The trace is one weekday, without the sessions that ended on a later day. A tool's operation is chosen from its name.
+% --- The rows of the table, memory side first ------------------------------
+\limpilot{Swap}{The floor on other machines and drives}{Every run behind the floor ran on one machine, so each range is run-to-run on one host. Swap shares one SSD array with the golden snapshot, batches start with no wait, and the idle guest's work is not recorded\ifkmethod{} (Table~\ref{tab:method})\fi. \kentrynotrun{Limit}{The runs of Table~\ref{tab:fields} also differ in swap and machine.}}
+\limentry{Park}{A stock way to park an idle VM}{The freeze is not set against a snapshot with an exit, a kept process or a teardown\ifkspare, nor against a product that suspends a microVM to storage, as Fly Machines does (Section~\ref{sec:related})\fi.}
+\limrow{Exit}{A control that only unmaps the guest}{We show that a frozen VM keeps almost no kernel memory, not how much of it an unmap alone returns.}
+\limrow{Tuned}{Swap that is tuned by its kernel settings}{It could hold more VMs or wake them faster than the untuned swap that we ran.}
+\limrow{Reclaim}{Swap with a pressure loop before the memory limit}{TMO offloads cold memory with such a loop~\cite{weiner2022tmo}. It could hold more VMs than our baseline.}
+\limrow{AgentSwap}{Swap that follows the agent's phase}{It reclaims an idle VM on a signal, as the freeze does: the closest baseline to the freeze. TideSand's speculative swapping is a published form of it~\cite{li2026tidesand}.}
+% The floor against the guest's shape and the count at which the freeze
+% itself stops have no row: "Scope of the floor" and Section II say them.
+\limpilot{Park}{What the peak memory of the freeze run held}{The peak was above the admission cap and was not traced, so we do not know how close the run came to an OOM kill.}
+% The time of a freeze prints where the build has room for it (\ifkspare:
+% the arXiv version and the form in which no run happened).
+\newcommand{\freezetimewords}{One freeze runs at a time, so its time bounds how many VMs a host parks in a minute.}
+\ifkspare
+\ifran{Wakecost}{\limadd{The time of a freeze}{\freezetimewords}}{\limadd{\kformof{Park}{A wake against the size of the dirty set; the time of a freeze}{The time of a wake and of a freeze}}{\kformof{Park}{The re-wake times are those of the density runs, with one test guest.}{The freeze pays with the time of a wake, and that time is not known.} \freezetimewords}}
+\else
+\limrow{Wakecost}{\kformof{Park}{A wake against the size of the dirty set}{The time of a wake}}{\kformof{Park}{The re-wake times are those of the density runs, with one test guest.}{The freeze pays with the time of a wake, and that time is not known.}}
+\fi
+\limrow{Burst}{Many wakes at once}{The cost of the admission reserve is not known, and no run on a real host has tested the admission bound.}
+\limrow{Cycles}{Freeze and wake repeated on one sandbox}{The size of a woken VM is not set against one that was never frozen.}
+\limrow{Faults}{A fault that is injected on a real host}{The commit is tested by kills and by a model of power loss, on stand-in VMs only.}
+\ifran{Loss}{\limadd{A freeze that is durable before the kill}{What a safer order costs is not known.}}{\limadd{The time for which the last pages are at risk; a freeze that is durable before the kill}{A crash in that time loses the agent's last live period, and what a safer order costs is not known.}}
+\ifkspare\limadd{The freeze on a stable snapshot interface}{Firecracker's document for the version that we ran calls its snapshots a developer preview~\cite{firecracker2026snapshotdocv111}.}\fi
+\limrow{Map}{The next command under the freeze and under swap}{We do not know where the freeze wins.}
+% --- Both sides on one host -------------------------------------------------
+\limrow{Onehost}{What the phase table and the gate change}{The one-host run is one pilot run on a lightly loaded host, not built to show an effect.}
+\limadd{cgroup I/O control in place of the gate\ifran{Onehost}{; the one host at the floor}{}}{The gate is not set against the kernel's own I/O control\ifran{Onehost}{, and no cell of the one host is at the floor}{}.}
+% --- KV side -----------------------------------------------------------------
+\limentry{Reload}{The reload on repeats, and reloads at once}{Table~\ref{tab:reload} is one run with two fixed tier sizes and one reload at a time.}
+\newcommand{\gaprow}{\limadd{The misses of the GPU runs against the offline reference}{The gap that the simulator shows is not checked on a live stream.}}
+\newcommand{\keyrowwords}{The key has a proved bound on overtaking and no measured effect.}
+\ifran{Kvorder}{\ifran{Gap}{\kqlacks{KvOursFcfs}{\ksufGapPerK}{\gaprow}}{\gaprow}\limrow{Key}{The deadline key against another key}{\keyrowwords}}{\ifran{Key}{\limadd{The eviction order on a GPU}{Its results are counts of misses in a simulator, which support no claim on time.}}{\limadd{The eviction order on a GPU; the deadline key against another key}{The order's results are counts of misses in a simulator, which support no claim on time. \keyrowwords}}}
+% --- Workload ----------------------------------------------------------------
+% While no experiment on the replay is on, one row says so, and the limits
+% of the replay's experiments do not print.
+\newcommand{\replayrow}{\limadd{The replay of agent sessions against its trace}{We do not know how close the replayed load is to the recorded one.}}
+\ifran{Fleet}{%
+\limrow{Fit}{A replay of sessions that fit the context limit}{Every replay cuts its prompts to the context limit.}
+\ifran{Replay}{\kqlacks{Replay}{\ksufCachedPct}{\replayrow}}{\replayrow}
+\limadd{One agent alone, another CPU tier size, a larger model}{The spread of slowdown over agents is not known. The replay has one tier size and one model.}
+\ifran{GpuFleet}{\limadd{A GPU cell above \kgpuagents{} agents}{A larger fleet does not fit the machine time at the server's measured rates, and no smaller one is built.}}{}
+\limadd{Tool calls that depend on what the model wrote}{The tool steps of the replay are scripted.}
+}{\limadd{Any experiment on a replay of agent sessions}{No result comes from an agent workload: the test guest runs no tool.}}
+% The pilots' counts of runs are in the paragraph "Statistics" below.
+% src: pilot:kvm_cells.csv :: 65536; 4096
+% src: code:benchmarks/density_stress.py :: 16
+% src: derived :: 128
 
-\textbf{Statistics.} A cell value on a ratio scale is a geometric mean over seeds. A gain is the change between two geometric means, from paired runs. Five seeds cannot show a slow mode that one run in five has. Failed runs are counted and listed.
+\textbf{What is not measured.} Table~\ref{tab:limits} lists it. \ifarxiv Apart from the earlier runs of Appendix~\ref{app:earlier}, every\else Every\fi{} memory result comes from one host class, one kernel and one Firecracker version, and each GPU experiment from one GPU type. \notran{Onehost}{The one-host pilot is not among the memory results: it ran its microVMs on \texttt{g4dn.metal}, and the memory runs used \texttt{c5d.metal}. }The Lambda MicroVMs reference\notran{Tuned}{, the runs with changed swap settings} and the hole-punch test of the CPU tier are pilots of one run.
 
-\textbf{Kernel memory.} The figure of Section~\ref{sec:floor} is what the kernel charges to the cgroup of the sandboxes. Host-wide kernel memory outside that cgroup is not bounded yet. The figure holds for one VM shape, with no network device and no jailer, at one descriptor limit and within one host class.
+\begin{table*}[t]
+\centering
+\caption{What this paper does not measure, and why each line matters.}
+\label{tab:limits}
+\footnotesize
+\begin{tabular}{@{}p{0.33\textwidth}p{0.64\textwidth}@{}}
+\toprule
+Not measured & Why it matters \tabularnewline
+\midrule
+\limrows
+\bottomrule
+\end{tabular}
+\end{table*}
 
-\textbf{Baselines and checks.} The end-of-run sweep checks a tag and a generation for each page that the guest wrote, and not the page bodies. Our tuned-swap setting is not shown to be the densest one.
+\textbf{Scope of the floor.} \notrans{Shapes}{The kernel-memory figure holds for one guest size, page size and vCPU count. That it follows the guest size and the page size is an expectation, not a result.} \kformof{Limit}{\roomy{Part of the figure follows the limit on open files, which is a setting (Section~\ref{sec:floor}).}}{Part of the figure comes from the harness's limit on open files (Section~\ref{sec:floor}). Firecracker's jailer, \ifroomy a wrapper that confines the VM process and that our runs did not use\else which our runs did not use\fi, sets a default limit of 2,048 open files~\cite{firecracker2026fdtablesrc}. No run was at that limit. The first step of Table~\ref{tab:fields} gives \pvjailer{}\,MiB there: the \pv{LimitFourKKernelPerVm}\,MiB at 4,096, less 2,048 slots at \pv{SlotBytesTableLow} bytes each.} The figure is what the kernel charges to the cgroup of the sandboxes: memory outside that cgroup is not bounded, and the pagers that \sys{} adds are not in the figure. \roomy{The test guest dirties little and runs no real tool. }The floor stops the baseline first only at a large ratio of swap to RAM\kformof{Swap}{}{: \pvto{FloorSwapUsedGib}\,GiB of swap in use for a memory limit of 5\,GiB}.
+% src: cited:firecracker2026fdtablesrc :: 2048
+% src: pilot:kvm_cells.csv :: 4096
+% src: code:benchmarks/density_stress.py :: 5
 
-\textbf{KV policy and scheduler.} \pending{C-KV-1, C-KV-2; E-KV-1, E-KV-4}{The eviction results so far come from a simulator with mock I/O. They count NVMe block reads and support no latency claim.} The offline reference is the least number of misses for one recorded stream of equal-size blocks. It bounds neither bytes nor time, nor another run. The policy of Section~\ref{sec:design-kv} can read more than LRU. The deadline key bounds who may overtake, not the wait. Under our policy the scheduler switch also changes the policy's estimate.
+\textbf{Freeze and wake.} A freeze ends the VM before its new pages are on the SSD, and it needs RAM for them until the commit. \cond{Faults}{Beyond the injected faults of \freezesec{}, the commit is tested by kills and by a model of power loss on stand-in VMs.}{} The VMs share no page of the golden snapshot in RAM. Admission holds the memory limit only under the four conditions of Section~\ref{sec:design-freeze}, which \kformof{Park}{our density runs do not meet}{belong to a later form of the reserve than the pilot run used}\cond{Burst}{, and only the runs with wakes at once test the bound, for the burst alone}{}. \roomy{Behind it stands the kernel's OOM killer, in one cgroup for all VMs. }\kpilot{Park}{The end-of-run sweep checks a tag and a generation for each written page, not page bodies.}{}
 
-\textbf{Crash behaviour.} \pending{M9; E-MEM-5}{The reworked commit of a freeze is tested by kill tests and by a model of power loss, not by a real power cut. Its cost for pages that an earlier freeze wrote has two measurements, and they differ.}
+\cond{Fleet}{\textbf{Workload.} The replay is closed-loop for each agent, so a slow server lowers its own load and tail latencies are optimistic. \ifran{CutFleet}{The cells on a GPU and on the one host keep only the first calls of each agent. So the later calls of a long session are not in these runs.}{} \pending{C-WL; second read of the replay code on two days of the trace}{The cut of a prompt to the model's context limit changes about $78$\% and $77$\% of the calls of the two trace days and keeps about $47$\% and $48$\% of their uncached tokens.} So the size term of the deadline key is nearly constant. Idle times are divided by a factor, which changes the mix of phases.}{}
 
-\textbf{Comparability.} The Lambda MicroVMs reference differs in hardware, in architecture and in what a wake is. The model is small and runs on one GPU, with one engine version in eager mode. \sys{} moves no RAM between its two budgets.
+\textbf{Statistics.} \knoaws{Each table gives the count of runs behind a number, and the kernel memory of a VM at 65,536 open files is from \pv{KernelPerVmRuns} runs on one machine. None has an interval. So few runs cannot show a slow mode that only some runs have, or how much a number moves between machines.}{A time or a size is a geometric mean over a few seeds, and each table gives their count. So few seeds cannot show a slow mode that only some runs have. A density has no interval, only its smallest and largest value over the seeds.} \roomy{\cond{Fleet}{\pending{C-MEM-4; second read of the analysis code, 4,000 simulated trials for each case}{In simulated trials with such a slow mode, the nominal $95$\% interval of a paired gain covered the true gain in about $67$\% of the trials.}}{} }\knoaws{}{Failed runs are counted and listed.}
+% src: pilot:kvm_cells.csv :: 65536
 
-\textbf{Security.} All agents share one vLLM process and one golden snapshot, so each should serve one trust domain. The cache salt stops prefix reuse across agents and nothing else, and no gateway enforces it. Firecracker runs without its jailer here. The optional page fingerprint is a fast $128$-bit hash, not a cryptographic one.\arxivonly{ Appendix~\ref{app:limits} gives the numbers behind this section.}
+\textbf{KV policy and scheduler.} \notrans{Kvorder}{The eviction results come from a simulator.} \ifkoffline The offline reference counts misses of independent blocks, but the KV of a prompt is a chain, so the count bounds neither tokens nor time.\fi{} The order acts only on the CPU tier and rests on an internal class of one vLLM version. \roomy{The cache salt for each agent keeps a copy of any common prefix for each agent: it raises the pressure on the tier, and one trust domain does not need it.} The priority and the salt are set by the client, so the overtaking bound assumes one honest client. \notrans{Onehost}{The gate may be closed most of the time, and we have no evidence that merges and KV reloads contend for the SSD.}
+
+\textbf{Comparability.} \roomy{The Lambda MicroVMs reference differs in hardware and in what a wake is. }The models are small or quantised, each on one GPU, with one engine version. \sys{} runs on one host and moves no RAM between its two budgets.
+
+\textbf{Security.} All agents share one vLLM process and one golden snapshot, so each should serve one trust domain. The cache salt stops prefix reuse across agents and nothing else, and no gateway enforces it. Firecracker runs without its jailer here.\arxivonly{ The optional page fingerprint is a fast $128$-bit hash, not a cryptographic one. Appendix~\ref{app:limits} gives further limits and the numbers behind this section.}
 % src: code:csrc/merge_diff.c :: 128

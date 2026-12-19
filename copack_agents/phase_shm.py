@@ -20,7 +20,7 @@ Layout (256 KiB):
   - Slots (4095 * 64 bytes):
       uint32 slot_seq       (0..3)   odd = write in progress, even = stable
       uint8  phase_code     (4)      0=EMPTY, 1=IDLE, 2=UNKNOWN, 3=THINKING, 4=ACTING, 5=SHARED, 6=CLOSED
-      uint8  flags          (5)      bit0 = has_eta
+      uint8  flags          (5)      bit0 = has_eta, bit1 = eta_s is a deadline (from ts)
       uint16 reserved       (6..7)
       double ts             (8..15)  monotonic timestamp of last phase transition
       float  expected_tool  (16..19)
@@ -238,12 +238,18 @@ class PhaseMapSHM:
         queue_wait_ewma_s: float | None = None,
         tool_dur_ewma_s: float | None = None,
         priority_enabled: bool | None = None,
+        *,
+        eta_is_deadline: bool = False,
     ) -> None:
+        """Write one slot. `eta_is_deadline` sets flags bit 1: eta_s is the
+        time from ts to the request's deadline."""
         assert self._mm is not None and self._writable
         norm_id = normalize_agent_id(agent_id)
         aid_b = norm_id.encode("utf-8")
         pcode = PHASE_TO_CODE.get(phase.upper(), 2)
         flags = 1 if eta_s is not None else 0
+        if eta_s is not None and eta_is_deadline:
+            flags |= 2
         eta_val = float(eta_s) if eta_s is not None else 0.0
 
         with self._lock:
@@ -322,6 +328,7 @@ class PhaseMapSHM:
                             "expected_tool_s": exp_tool,
                             "est_prefill_toks": prefill,
                             "eta_s": eta_val if (flags & 1) else None,
+                            "eta_is_deadline": bool(flags & 1) and bool(flags & 2),
                         }
                     break
 
