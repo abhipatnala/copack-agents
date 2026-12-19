@@ -66,6 +66,13 @@
 \DeclareRobustCommand{\pendingblock}[2]{{\color{pendingcolor}#2}}
 \DeclareRobustCommand{\pendingnote}[2]{{\color{pendingcolor}\footnotesize\textsf{[Open, #1: #2]}}}
 \DeclareRobustCommand{\draftnote}[1]{{\color{pendingcolor}\footnotesize\textsf{[Draft: #1]}}}
+% \floatplaceholder{<height>}{<note>} draws a frame of the planned height in
+% place of a figure that waits for its data. <note> is a \draftnote.
+% \wideplaceholder and \colplaceholder have the planned height of a figure
+% at full width and of one in one column.
+\newcommand{\wideplaceholder}[1]{\floatplaceholder{1.7in}{#1}}
+\newcommand{\colplaceholder}[1]{\floatplaceholder{1.4in}{#1}}
+\newcommand{\floatplaceholder}[2]{{\color{pendingcolor}\setlength{\fboxsep}{2pt}\fbox{\parbox[c][#1][c]{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{\centering #2}}}}
 % --- Second author --------------------------------------------------------
 % The printed name, the affiliation line and the contact line of the second
 % author, in one place. The owner sets them; until then each prints a draft
