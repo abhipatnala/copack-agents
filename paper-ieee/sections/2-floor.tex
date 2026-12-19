@@ -29,10 +29,10 @@ The model follows from these two costs. While swap has room, every VM needs its 
 
 \begin{table}[t]
 \centering
-\caption{Host-kernel memory per live idle VM by \texttt{memory.stat} field, in MiB, at two limits on open file descriptors. Each column is one run, at its stop. \pendingnote{C-MEM-3; E-MEM-6}{working numbers of table T3, both with 96 GiB of swap. The first column is one of three runs at that limit and the second is the one run at the other limit, on another machine. The huge-page cells are pending.}}
+\caption{Host-kernel memory per live idle VM by \texttt{memory.stat} field, in MiB, at two limits on open file descriptors. Each column is one run, at its stop. \pendingnote{C-MEM-3; E-MEM-6}{every cell is a working number of table T3, both columns with 96 GiB of swap. The first column is one of three runs at that limit and the second is the one run at the other limit, on another machine. The huge-page cells are pending.}}
 \label{tab:fields}
 \footnotesize
-\pending{C-MEM-3; E-MEM-6; table T3, one run in each column}{%
+\pendingblock{C-MEM-3; E-MEM-6; table T3, one run in each column}{%
 \begin{tabular}{@{}lrr@{}}
 \toprule
 Limit on descriptors & 65,536 & 1,048,576 \\

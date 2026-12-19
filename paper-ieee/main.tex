@@ -60,6 +60,10 @@
 % this block when no \pending is left.
 \definecolor{pendingcolor}{RGB}{190,50,0}
 \DeclareRobustCommand{\pending}[2]{{\color{pendingcolor}#2\,{\footnotesize\textsf{[#1]}}}}
+% \pendingblock{<id>}{<block>} colours a whole block, such as the body of a
+% table, and prints no id beside it; the caption of the block names the id.
+% check_sources.py reads it as a \pending mark.
+\DeclareRobustCommand{\pendingblock}[2]{{\color{pendingcolor}#2}}
 \DeclareRobustCommand{\pendingnote}[2]{{\color{pendingcolor}\footnotesize\textsf{[Open, #1: #2]}}}
 \DeclareRobustCommand{\draftnote}[1]{{\color{pendingcolor}\footnotesize\textsf{[Draft: #1]}}}
 \newcommand{\pendinglegend}{\par\smallskip\noindent{\color{pendingcolor}\footnotesize\textsf{Draft status: text in this colour is not yet backed by a results file or is known to be wrong as written. The bracketed id names the open claim, then the experiment that settles it, then what a working number rests on today. A placeholder such as [x] stands for a number that no run has given yet.}}}

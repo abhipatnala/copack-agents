@@ -118,7 +118,7 @@ def strip_command(s, name_re, nargs):
 def split_pending(s):
     """Return (text without \\pending marks, list of (id, body))."""
     marks, out, pos = [], [], 0
-    for m in re.finditer(r"\\pending(?=\{)", s):
+    for m in re.finditer(r"\\pending(?:block)?(?=\{)", s):
         if m.start() < pos:
             continue
         out.append(s[pos:m.start()])
