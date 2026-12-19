@@ -53,7 +53,7 @@ TideSand~\cite{li2026tidesand} reclaims 80\% of a waiting container sandbox's re
 % src: lit/b-memory-overcommit.md:68-69
 TMO~\cite{weiner2022tmo} drives offload to zswap~\cite{linux_zswap} or SSD from pressure stall information.
 % src: lit/b-memory-overcommit.md:113, :116
-Published per-VM overheads count user space: about 3\,MB for the Firecracker VMM process~\cite{agache2020firecracker} and, in Ambar, 29--78\% of sandbox memory for per-VM host processes.
+Published per-VM overheads count user space: about 3\,MB for the Firecracker VMM process~\cite{agache2020firecracker}. Ambar attributes 29--78\% of a VM sandbox's memory to per-VM host processes.
 % src: lit/b-memory-overcommit.md:16, :18
 CoPack does not claim that swap-based packing fails; it adds a measurement we did not find in these works: the host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges per live idle microVM, \pending{RW2; E-MEM-6, E-MEM-1}{which swap leaves unchanged and process exit returns}.
 % src: lit/b-memory-overcommit.md:22, :34, :146
@@ -101,16 +101,16 @@ AgentSysBench~\cite{chang2026llminferenceagenticworkloads} runs its Mini-SWE age
 % src: lit/e-agent-serving.md:939, :943
 NVIDIA's OpenShell playbook~\cite{nvidia2026openshell} runs a sandboxed agent beside a local vLLM on one DGX Spark.
 % src: lit/f-sandboxes-colocation.md:184, :186
-We found no system that manages sandbox memory, a KV tier and NVMe I/O under one policy.
+None of the works we surveyed manages sandbox memory, a KV tier and NVMe I/O under one policy.
 % src: lit/e-agent-serving.md:22, :2337
 \pending{RW3; E-COLO-1}{CoPack does so in a limited form on one host}: one phase table feeds the sandbox reaper and the KV eviction hook, and a gate makes sandbox delta I/O yield to KV reloads on the shared SSD, while RAM does not yet move between the two budgets.
 % src (what is left): lit/e-agent-serving.md:2337, :2340; plan/positioning.md part 2 row F
 
 % ---- Comparison table -----------------------------------------------------
-% A dash means that no survey checked the cell. "n/a" means that the system
+% No dash cell is left: the check filled them from the papers (check part 4). "n/a" means that the system
 % has no such part. Sources for each row follow the table.
 \begin{table*}[t]
-\caption{Closest systems against CoPack. A dash marks a cell that our survey did not check; n/a marks a part the system does not have.}
+\caption{Closest systems against CoPack. n/a marks a part the system does not have.}
 \label{tab:related}
 \centering
 \footnotesize
@@ -122,7 +122,7 @@ Ambar~\cite{can2026ambar}
   & \raggedright Sandbox memory
   & \raggedright Kept; pages tiered or compressed
   & \raggedright None in evaluation; replayed (recorded on separate 8$\times$A100 servers)
-  & \raggedright ---
+  & \raggedright Inference-server hooks (tool-call hint, hidden states); extent not stated
   & \raggedright 965 agents, 2\,h, one 96-core server with CXL memory \tabularnewline
 Mooring~\cite{kim2026mooring}
   & \raggedright Sandbox memory
@@ -135,12 +135,12 @@ TenonAgent~\cite{zhang2026tenonagent}
   & \raggedright Exits; process memory dropped
   & \raggedright Mostly replayed waits; hosted API in online runs
   & \raggedright n/a
-  & \raggedright Bursts to $8.6\times$ memory oversubscription in 8--16\,GiB VMs \tabularnewline
+  & \raggedright Bursts to $8.6\times$ memory oversubscription over 10\,s; host VMs of 8--16\,GiB in other runs \tabularnewline
 AgentSysBench~\cite{chang2026llminferenceagenticworkloads}
   & \raggedright Sandbox memory, during LLM calls
-  & \raggedright ---
+  & \raggedright Not described
   & \raggedright Same server for Mini-SWE (SGLang); hosted API for most others; not managed jointly
-  & \raggedright ---
+  & \raggedright None described
   & \raggedright Ten applications, each on one GPU server \tabularnewline
 Continuum~\cite{li2026continuum}
   & \raggedright KV in GPU memory; request order
@@ -186,7 +186,7 @@ CoPack
 % The gate sentence in the text follows audit/memory-side.md:49 (merge and prefetch yield while a request is in prefill).
 % src: cited:can2026ambar :: 965; 2; 96; 8
 % src: cited:kim2026mooring :: 1540; 60
-% src: cited:zhang2026tenonagent :: 8.6; 8; 16
+% src: cited:zhang2026tenonagent :: 8.6; 8; 16; 10
 % src: cited:li2026continuum :: 1; 8
 % src: cited:jaiswal2026triplekv :: 3000; 12; 20
 % src: cited:luo2026agentix-nsdi :: 1; 8
