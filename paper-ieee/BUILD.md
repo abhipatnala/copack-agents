@@ -84,7 +84,10 @@ The draft says which of its numbers are open:
 - `\pending{<claim id>}{<text>}` prints `<text>` in colour, followed by the
   claim id. It marks a number that no results file backs today, or a claim
   that is wrong as written. Ids are rows of the claims tables of the two
-  audits of the draft: `M<n>` memory side, `I<n>` inference side. `RW<n>` are
+  audits of the draft: `M<n>` memory side, `I<n>` inference side. `P<n>` is
+  item n of the must-not-claim list of the positioning memo, used where no
+  audit row fits. A mark in the body names the experiment that settles it,
+  as `<claim id>; <experiment ids>`. `RW<n>` are
   the open statements of the Related Work draft; they are written
   `RW<n>; <experiment ids>`, with the ids of the experiment plan.
 - `\draftnote{<text>}` prints a one-line note about a whole section. No
