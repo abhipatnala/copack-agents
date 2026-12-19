@@ -7,7 +7,7 @@ Runs deterministic multi-agent traces (T5, T1, T3-64, T3-100, T2) inside a stric
   - V4_uffd:             v2 Layered O_DIRECT UFFD (4 KiB faults, 0 swap)
   - V5_smart_uffd:       v2.1 Smart UFFD (32 KiB coalescing, hot-set prefetch,
                          PSI adaptive watermark, O_DIRECT in-cgroup merge,
-                         auto_belady KV policy, aged SRPF priority)
+                         auto_belady KV policy, deadline priority)
 """
 
 from __future__ import annotations

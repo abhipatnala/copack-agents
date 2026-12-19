@@ -1,0 +1,4 @@
+# Published macro names: one name per line, without the backslash.
+# The list is empty until the paper's macros are fixed. Fill it then from the macros that the paper uses.
+# A name in this list that the build no longer defines stops the build:
+# a published name never changes.

@@ -1,0 +1,51 @@
+{
+  "about": "Example config for python3 -m analysis --config. E11a is the id of E-KV-1a in plan/experiment-ids.csv. factors is required: the factors in the macro names, in name order. Every metric names its scale: log (positive values on a ratio scale: times, rates, sizes) or linear (counts, and anything that can be 0 or negative). A log metric gets the geometric mean; Gain and Ratio exist for log metrics only and need the metric's direction (better). A linear metric gets the arithmetic mean and Diff. A time names the unit it is printed in (Ms or Sec), and its macros carry that token. Every run that failed, or that has no value for a named metric, stops the build unless runs lists its id with a reason and an action (exclude or keep). E01 is E-MEM-1, a density experiment: it measures where the system stops, so its end_causes lists the ends that are a result and not a failed run. The list here is the default of the density rule; it is written out so that an experiment can change it, with its reason. Every run of an experiment comes from one build; an experiment that must use runs of several builds gives the reason as build_difference. replicates is required: the plan of the experiment, as its seeds, and its trace_seeds and blocks when the rows name them. Every cell runs every replicate (a seed with its trace seed) in every block, and a row outside the plan stops the build. A planned run with no row stops the build unless absent lists its replicate with a reason (replicate to reason; a replicate is written 44, or 44:t7 with trace seed 7). The replicate of an absent run, and of a run that runs lists with exclude, leaves every cell of the experiment, so every cell uses the same replicates; the LeftOut macro gives the count. A run that runs lists with keep stays in the statistics. unbalanced_cells lists a cell (factor to value, as in a contrast) whose blocks hold different replicates by design, with a reason; its value is printed with no interval. replicates.unit says what a replicate is beyond its seed: launch (every row names its block, and a block holds one replicate), fleet_file (every run of a replicate has one workload_sha in every cell, and no two replicates share one), or launch_and_fleet_file. With no list of blocks, each replicate has one block; when a launch failed and was run again with the same seed, reruns names the block that counts (replicate to block and reason), and every run of that replicate in another block leaves every cell. replicates.tail gives the seeds beyond the experiment's seeds and the cells that run them. pending says what in an entry is not settled yet; the report prints it. analysis/contrasts.json holds the entries of the plan's experiments.",
+  "experiments": {
+    "E01": {
+      "area": "Den",
+      "claims": ["C-MEM-1"],
+      "factors": ["x_swap_gb"],
+      "metrics": {
+        "n_ok": {"scale": "linear", "better": "higher"}
+      },
+      "failure": "density",
+      "end_causes": {
+        "valid": ["target_reached", "oom_kill", "admission_timeout", "disk_full"],
+        "reason": "Each is a limit of the system under test: the target, memory (oom_kill; the swap_full column says whether swap was full), admission, disk. A stall (step_timeout with stall_limit) is valid under the density rule too. A step_timeout without stall_limit and a ttft_limit are limits of the harness, so they are failed runs."
+      },
+      "replicates": {"seeds": [42, 43, 44, 45, 46]},
+      "runs": {}
+    },
+    "E11a": {
+      "area": "Fleet",
+      "claims": ["I33", "C-KV-1"],
+      "factors": ["evict", "sched", "fleet_n"],
+      "metrics": {
+        "makespan_s": {"scale": "log", "better": "lower", "unit": "Sec"},
+        "ttft_p50_ms": {"scale": "log", "better": "lower", "unit": "Sec"},
+        "gen_toks_per_s": {"scale": "log", "better": "higher"},
+        "nvme_read_gb": {"scale": "log", "better": "lower"},
+        "vllm_total_kv_hit_pct": {"scale": "linear", "better": "higher"}
+      },
+      "failure": "fleet",
+      "replicates": {"seeds": [42, 43, 44, 45, 46]},
+      "absent": {},
+      "unbalanced_cells": [],
+      "runs": {}
+    }
+  },
+  "contrasts": [
+    {
+      "experiment": "E11a",
+      "treatment": {"evict": "auto_belady", "sched": "vft"},
+      "baseline": {"evict": "lru", "sched": "fcfs"},
+      "metrics": {
+        "makespan_s": "gain",
+        "ttft_p50_ms": "gain",
+        "gen_toks_per_s": "gain",
+        "nvme_read_gb": "gain",
+        "vllm_total_kv_hit_pct": "diff"
+      }
+    }
+  ]
+}

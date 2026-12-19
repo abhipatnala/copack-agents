@@ -1,0 +1,134 @@
+{
+  "schema": "copack-fleet/1",
+  "workload_id": "example-n3-s42",
+  "seed": 42,
+  "source": {
+    "kind": "mixed",
+    "name": "contract example, invented values",
+    "licence": "none"
+  },
+  "scaling": {
+    "max_context_tokens": 28672,
+    "chars_per_token": 4.0,
+    "prompt_rule": "cap",
+    "idle_compression": 1.0,
+    "capped_calls": 0,
+    "cached_clamped_calls": 0
+  },
+  "agents": [
+    {
+      "agent_id": "a000",
+      "numeric_id": 1,
+      "tier": "trace",
+      "session_ref": "example-session-1",
+      "prompt_content": "filler",
+      "repo_idx": 0,
+      "target_rss_mb": 185.0,
+      "arrival_ms": 0.0,
+      "calls": [
+        {
+          "initiator": "user",
+          "gap_ms": 0.0,
+          "tool": null,
+          "gap_after_tool_ms": 0.0,
+          "prompt_tokens": 12000,
+          "cached_tokens": 0,
+          "output_tokens": 180
+        },
+        {
+          "initiator": "agent",
+          "gap_ms": 150.0,
+          "tool": {"name": "read_file", "op": "analyze", "ms": 420.0, "n_calls": 2},
+          "gap_after_tool_ms": 60.0,
+          "prompt_tokens": 13100,
+          "cached_tokens": 12000,
+          "output_tokens": 240
+        },
+        {
+          "initiator": "agent",
+          "gap_ms": 120.0,
+          "tool": {"name": "run_in_terminal", "op": "patch_and_test", "ms": 8300.0, "n_calls": 1},
+          "gap_after_tool_ms": 80.0,
+          "prompt_tokens": 15400,
+          "cached_tokens": 13100,
+          "output_tokens": 96
+        },
+        {
+          "initiator": "user",
+          "gap_ms": 241000.0,
+          "tool": null,
+          "gap_after_tool_ms": 0.0,
+          "prompt_tokens": 15800,
+          "cached_tokens": 15400,
+          "output_tokens": 210
+        }
+      ],
+      "end": {"tool": null, "gap_ms": 0.0}
+    },
+    {
+      "agent_id": "a001",
+      "numeric_id": 2,
+      "tier": "trace",
+      "session_ref": "example-session-2",
+      "prompt_content": "filler",
+      "repo_idx": 1,
+      "target_rss_mb": 185.0,
+      "arrival_ms": 2500.0,
+      "calls": [
+        {
+          "initiator": "user",
+          "gap_ms": 0.0,
+          "tool": null,
+          "gap_after_tool_ms": 0.0,
+          "prompt_tokens": 28000,
+          "cached_tokens": 0,
+          "output_tokens": 300
+        },
+        {
+          "initiator": "agent",
+          "gap_ms": 90.0,
+          "tool": {"name": "grep_search+read_file", "op": "sleep", "ms": 1250.0, "n_calls": 3},
+          "gap_after_tool_ms": 40.0,
+          "prompt_tokens": 9000,
+          "cached_tokens": 6000,
+          "output_tokens": 128
+        }
+      ],
+      "end": {
+        "tool": {"name": "run_in_terminal", "op": "sleep", "ms": 3000.0, "n_calls": 1},
+        "gap_ms": 0.0
+      }
+    },
+    {
+      "agent_id": "mdev_002",
+      "numeric_id": 3,
+      "tier": "simple",
+      "session_ref": "",
+      "prompt_content": "repo",
+      "repo_idx": 2,
+      "target_rss_mb": 82.5,
+      "arrival_ms": 3400.0,
+      "calls": [
+        {
+          "initiator": "user",
+          "gap_ms": 0.0,
+          "tool": {"name": "ANALYZE", "op": "analyze", "ms": null, "n_calls": 1},
+          "gap_after_tool_ms": 0.0,
+          "prompt_tokens": 2100,
+          "cached_tokens": 0,
+          "output_tokens": 64
+        },
+        {
+          "initiator": "agent",
+          "gap_ms": 1250.0,
+          "tool": {"name": "PATCH_AND_TEST", "op": "patch_and_test", "ms": null, "n_calls": 1},
+          "gap_after_tool_ms": 0.0,
+          "prompt_tokens": 2700,
+          "cached_tokens": 2100,
+          "output_tokens": 64
+        }
+      ],
+      "end": {"tool": null, "gap_ms": 0.0}
+    }
+  ]
+}

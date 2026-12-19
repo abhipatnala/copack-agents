@@ -469,6 +469,54 @@ def test_agent_roundtrip_state_{turn_idx}():
         }
 
 
+def handle_request(
+    state: RealCodingAgentState,
+    req: dict[str, Any],
+    pytest_bin: str,
+    io_gate: Any | None = None,
+) -> dict[str, Any] | None:
+    """Run one request of the sandbox protocol. Returns None for QUIT.
+
+    Every sandbox runtime answers through this one function: the OS-process
+    daemon (serve_unix), the microVM guest (serve_guest) and the in-process
+    stand-in of the mock runtime. So a reply has the same keys in each.
+    """
+    op = req.get("op")
+    if op == "PING":
+        return {"ok": True, "pong": True, "rss_mb": round(state.rss_mib(), 1)}
+    if op == "INIT":
+        return state.init_repo(
+            req["agent_id"],
+            req["repo_dir"],
+            float(req.get("target_rss_mb", 140.0)),
+            golden_base_path=str(req.get("golden_base_path", "")),
+        )
+    if op == "ANALYZE":
+        return state.analyze(req.get("query", ""), int(req.get("max_chars", 8000)))
+    if op == "PATCH_AND_TEST":
+        return state.patch_and_test(int(req.get("turn_idx", 0)), pytest_bin=pytest_bin)
+    if op == "SAVE_STATE":
+        return state.save_state(req["snap_path"])
+    if op == "LOAD_STATE":
+        return state.load_state(req["snap_path"])
+    if op == "SAVE_DELTA":
+        return state.save_delta(
+            req["snap_path"],
+            str(req.get("golden_base_path", "")),
+            io_gate=io_gate,
+        )
+    if op == "LOAD_DELTA":
+        return state.load_delta(
+            req["snap_path"],
+            str(req.get("golden_base_path", "")),
+        )
+    if op == "VERIFY":
+        return state.verify(req["agent_id"], req.get("expected_turns"))
+    if op == "QUIT":
+        return None
+    return {"ok": False, "error": f"unknown op {op}"}
+
+
 def serve_unix(sock_path: str, pytest_bin: str, io_gate_path: str = "") -> None:
     if os.path.exists(sock_path):
         os.unlink(sock_path)
@@ -493,44 +541,12 @@ def serve_unix(sock_path: str, pytest_bin: str, io_gate_path: str = "") -> None:
                 if not line:
                     break
                 req = json.loads(line.decode("utf-8"))
-                op = req.get("op")
-                if op == "PING":
-                    resp: dict[str, Any] = {"ok": True, "pong": True, "rss_mb": round(state.rss_mib(), 1)}
-                elif op == "INIT":
-                    resp = state.init_repo(
-                        req["agent_id"],
-                        req["repo_dir"],
-                        float(req.get("target_rss_mb", 140.0)),
-                        golden_base_path=str(req.get("golden_base_path", "")),
-                    )
-                elif op == "ANALYZE":
-                    resp = state.analyze(req.get("query", ""), int(req.get("max_chars", 8000)))
-                elif op == "PATCH_AND_TEST":
-                    resp = state.patch_and_test(int(req.get("turn_idx", 0)), pytest_bin=pytest_bin)
-                elif op == "SAVE_STATE":
-                    resp = state.save_state(req["snap_path"])
-                elif op == "LOAD_STATE":
-                    resp = state.load_state(req["snap_path"])
-                elif op == "SAVE_DELTA":
-                    resp = state.save_delta(
-                        req["snap_path"],
-                        str(req.get("golden_base_path", "")),
-                        io_gate=io_gate,
-                    )
-                elif op == "LOAD_DELTA":
-                    resp = state.load_delta(
-                        req["snap_path"],
-                        str(req.get("golden_base_path", "")),
-                    )
-                elif op == "VERIFY":
-                    resp = state.verify(req["agent_id"], req.get("expected_turns"))
-                elif op == "QUIT":
+                resp = handle_request(state, req, pytest_bin, io_gate)
+                if resp is None:
                     f.write((json.dumps({"ok": True}) + "\n").encode("utf-8"))
                     if io_gate is not None:
                         io_gate.close()
                     return
-                else:
-                    resp = {"ok": False, "error": f"unknown op {op}"}
                 f.write((json.dumps(resp) + "\n").encode("utf-8"))
         except Exception as exc:
             try:
@@ -541,12 +557,101 @@ def serve_unix(sock_path: str, pytest_bin: str, io_gate_path: str = "") -> None:
             conn.close()
 
 
+# --- microVM guest mode (sandbox_runtime="firecracker") ----------------------
+
+GUEST_VSOCK_PORT = 5252  # CoordinatorConfig.vsock_port
+AF_VSOCK = getattr(socket, "AF_VSOCK", 40)
+VMADDR_CID_ANY = getattr(socket, "VMADDR_CID_ANY", 0xFFFFFFFF)
+
+
+def guest_reply(
+    state: RealCodingAgentState,
+    line: str,
+    pytest_bin: str,
+    workspace_root: str = "",
+) -> str:
+    """Answer one line that the host sent with FCCoordinator.run_guest_cmd.
+
+    `PING` gets `PONG`, which is what FCCoordinator waits for after a restore.
+    Every other line is one JSON request of the sandbox protocol and gets one
+    JSON line back. The root file system of the guest is read-only, so INIT
+    first copies the repository into `workspace_root` (a tmpfs in the guest):
+    pytest and the patches then write guest RAM, which the freeze saves.
+    """
+    cmd = line.strip()
+    if cmd == "PING":
+        return "PONG"
+    try:
+        req = json.loads(cmd)
+        if req.get("op") == "INIT" and workspace_root:
+            src = Path(req["repo_dir"])
+            # Named after the agent, as the workspace of an OS-process sandbox is,
+            # so the tool output is the same text with every runtime.
+            dst = Path(workspace_root) / str(req["agent_id"])
+            if not dst.exists():
+                import shutil
+
+                shutil.copytree(src, dst, symlinks=True)
+            req = dict(req, repo_dir=str(dst))
+        resp = handle_request(state, req, pytest_bin)
+        if resp is None:
+            resp = {"ok": True}
+    except Exception as exc:
+        resp = {"ok": False, "error": str(exc)}
+    return json.dumps(resp)
+
+
+def serve_guest(srv: socket.socket, pytest_bin: str, workspace_root: str = "") -> None:
+    """Serve the guest protocol on a listening stream socket, one line per reply.
+
+    The guest never exits on QUIT: this process is the init of the microVM.
+    """
+    state = RealCodingAgentState()
+    while True:
+        try:
+            conn, _ = srv.accept()
+        except OSError:
+            return  # the listening socket was closed
+        try:
+            f = conn.makefile("rwb", buffering=0)
+            while True:
+                line = f.readline()
+                if not line:
+                    break
+                reply = guest_reply(
+                    state, line.decode("utf-8", errors="replace"), pytest_bin, workspace_root
+                )
+                f.write((reply + "\n").encode("utf-8"))
+        except OSError:
+            pass
+        finally:
+            conn.close()
+
+
+def serve_vsock(port: int, pytest_bin: str, workspace_root: str = "") -> None:
+    srv = socket.socket(AF_VSOCK, socket.SOCK_STREAM)
+    srv.bind((VMADDR_CID_ANY, port))
+    srv.listen(16)
+    serve_guest(srv, pytest_bin, workspace_root)
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 2:
-        print("Usage: real_coding_sandbox_daemon.py <unix_sock_path> [pytest_bin] [io_gate_path]", file=sys.stderr)
+        print(
+            "Usage: real_coding_sandbox_daemon.py <unix_sock_path> [pytest_bin] [io_gate_path]\n"
+            "       real_coding_sandbox_daemon.py --vsock <port> [pytest_bin] [workspace_root]",
+            file=sys.stderr,
+        )
         sys.exit(2)
-    serve_unix(
-        sys.argv[1],
-        sys.argv[2] if len(sys.argv) > 2 else "pytest",
-        sys.argv[3] if len(sys.argv) > 3 else "",
-    )
+    if sys.argv[1] == "--vsock":
+        serve_vsock(
+            int(sys.argv[2]) if len(sys.argv) > 2 else GUEST_VSOCK_PORT,
+            sys.argv[3] if len(sys.argv) > 3 else "pytest",
+            sys.argv[4] if len(sys.argv) > 4 else "",
+        )
+    else:
+        serve_unix(
+            sys.argv[1],
+            sys.argv[2] if len(sys.argv) > 2 else "pytest",
+            sys.argv[3] if len(sys.argv) > 3 else "",
+        )

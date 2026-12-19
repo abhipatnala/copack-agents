@@ -222,6 +222,81 @@ def load_or_generate_trace(name: str, out_dir: Path | None = None, seed: int = 4
     return generate_trace(name, seed=seed)
 
 
+TRACE_SHAPES = (
+    "base", "longtool5", "longtool20", "burst0", "waves",
+    "bimodal", "heavytail", "idleshort", "idlemix",
+)
+
+
+def shaped_trace(name: str, seed: int, shape: str = "base", fleet_n: int | None = None) -> dict[str, Any]:
+    """A trace of `generate_trace` with a changed fleet size or workload shape.
+
+    For the simulator matrix. The shapes are those of the 23 fixed cells of
+    the policy study (`kv_sim_matrix --cells study46`), so its cells can be
+    run again from the repository. `shape="base"` with `fleet_n=None`
+    returns `generate_trace(name, seed)` unchanged.
+
+    fleet_n     Build the fleet from as many traces as needed (seeds `seed`,
+                `seed + 1000`, ...), keep the first `fleet_n` agents, number
+                them again and space their arrivals 0.1 s apart.
+    longtool5, longtool20   every tool time x 5 or x 20
+    burst0      all agents arrive at time 0
+    waves       agents arrive in groups of 4, 12 s apart
+    bimodal     tool time alternates 0.3 s and 30 s, so an average of past
+                tool times points the wrong way
+    heavytail   tool time is 0.5 s (80%) or 40 to 90 s (20%)
+    idleshort   every turn ends in a human wait of 0.5 to 2 s
+    idlemix     human waits of 0.5 to 2 s (70%) or 40 to 90 s (30%)
+    """
+    if shape not in TRACE_SHAPES:
+        raise ValueError(f"Unknown shape {shape!r}; expected one of {TRACE_SHAPES}")
+    tr = generate_trace(name, seed=seed)
+    if fleet_n is not None and fleet_n != len(tr["agents"]):
+        if fleet_n < 1:
+            raise ValueError("fleet_n must be at least 1")
+        agents: list[dict[str, Any]] = []
+        k = 0
+        while len(agents) < fleet_n:
+            part = tr if k == 0 else generate_trace(name, seed=seed + 1000 * k)
+            for a in part["agents"]:
+                if len(agents) >= fleet_n:
+                    break
+                a = dict(a)
+                idx = len(agents)
+                a["agent_id"] = f"a{idx:03d}"
+                a["numeric_id"] = idx + 1
+                a["stagger_s"] = round(idx * 0.1, 3)
+                agents.append(a)
+            k += 1
+        tr = {"name": f"{name}-n{fleet_n}", "seed": seed, "num_agents": len(agents),
+              "total_turns": sum(len(a["turns"]) for a in agents), "agents": agents}
+    if shape == "base":
+        return tr
+    rng = random.Random(seed * 7919 + 13)
+    for i, a in enumerate(tr["agents"]):
+        if shape == "burst0":
+            a["stagger_s"] = 0.0
+        elif shape == "waves":
+            a["stagger_s"] = float((i // 4) * 12.0)
+        for j, t in enumerate(a["turns"]):
+            if shape == "longtool5":
+                t["tool_sleep_s"] = round(t["tool_sleep_s"] * 5.0, 3)
+            elif shape == "longtool20":
+                t["tool_sleep_s"] = round(t["tool_sleep_s"] * 20.0, 3)
+            elif shape == "bimodal":
+                t["tool_sleep_s"] = 0.3 if (j + i) % 2 == 0 else 30.0
+            elif shape == "heavytail":
+                t["tool_sleep_s"] = 0.5 if rng.random() < 0.8 else round(rng.uniform(40.0, 90.0), 3)
+            elif shape == "idleshort":
+                t["human_idle_s"] = round(rng.uniform(0.5, 2.0), 3)
+            elif shape == "idlemix":
+                t["human_idle_s"] = (
+                    round(rng.uniform(0.5, 2.0), 3) if rng.random() < 0.7
+                    else round(rng.uniform(40.0, 90.0), 3)
+                )
+    return tr
+
+
 def build_real_code_corpus(corpus_dir: Path | None = None) -> tuple[str, list[str]]:
     """Build shared ~1024-token system prefix + per-agent real Python code excerpts.
 
