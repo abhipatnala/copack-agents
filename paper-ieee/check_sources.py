@@ -17,7 +17,10 @@ Rules that the text follows:
       cited:<key>      a number that another work reports, quoted with a
                        citation; <key> is an entry of references.bib
 * A number with no source is wrapped in \\pending{<id>}{<text>}. <id> is a
-  claim id, or "<claim id>; <experiment ids>". Claim ids: M<n> and I<n> are
+  claim id, or "<claim ids>; <experiment ids>", or "<claim ids>; <experiment
+  ids>; <basis>", where <basis> says what a working number rests on today
+  (for example "table S1, one run"). C-<name> is a row of the claims table of
+  the experiment plan. Claim ids: M<n> and I<n> are
   rows of the claims tables of the memory and inference audits; P<n> is item
   n of the must-not-claim list of the positioning memo; RW<n> are the open
   statements of the Related Work draft.
@@ -193,7 +196,8 @@ def main():
 
     bib = bib_entries(open(os.path.join(HERE, "references.bib"), "rb").read())
     counts, bad, missing = Counter(), [], set()
-    pend_marks, pend_exps, pend_nums, cut_nums = Counter(), Counter(), 0, 0
+    pend_marks, pend_exps, pend_basis = Counter(), Counter(), Counter()
+    pend_total, pend_nums, cut_nums = 0, 0, 0
     files = Counter()
     for block in blocks:
         text, src = [], []
@@ -231,11 +235,17 @@ def main():
         body = " ".join(t for _, _, t in text)
         body, marks = split_pending(body)
         for cid, inner in marks:
-            claim, _, exps = cid.partition(";")
-            pend_marks[claim.strip()] += 1
-            for e in exps.split(","):
+            # "<claim ids>; <experiment ids>; <basis>": the last two are optional.
+            parts = [p.strip() for p in cid.split(";")]
+            for c in parts[0].split(","):
+                if c.strip():
+                    pend_marks[c.strip()] += 1
+            for e in (parts[1].split(",") if len(parts) > 1 else []):
                 if e.strip():
                     pend_exps[e.strip()] += 1
+            if len(parts) > 2:
+                pend_basis[parts[2]] += 1
+            pend_total += 1
             pend_nums += len(numbers(inner))
         first = text[0][:2] if text else block[0][:2]
         for tok in numbers(body):
@@ -254,11 +264,13 @@ def main():
     print("  code (constant, setting):      %d" % counts["code"])
     print("  derived (arithmetic):          %d" % counts["derived"])
     print("  cited work (quoted, not ours): %d" % counts["cited"])
-    print("pending marks:                   %d" % sum(pend_marks.values()))
+    print("pending marks:                   %d" % pend_total)
     print("  numbers inside pending marks:  %d" % pend_nums)
     print("  claim ids: " + ", ".join(
         "%s x%d" % kv for kv in sorted(pend_marks.items(), key=lambda kv: id_order(kv[0]))))
     print("  experiment ids named: " + (", ".join(sorted(pend_exps)) or "none"))
+    print("  working numbers rest on: " + (", ".join(
+        "%s x%d" % kv for kv in sorted(pend_basis.items())) or "none"))
     print("numbers cut (from % cut: lines): " + str(cut_nums))
     print("numbers with no source and no pending mark: %d" % sum(
         1 for b in bad if b[2].startswith("number")))
