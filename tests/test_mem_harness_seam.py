@@ -9,6 +9,7 @@ from __future__ import annotations
 import csv
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -66,6 +67,17 @@ def default_mode_rows(tmp: str) -> dict[str, Any]:
     }
 
 
+def host_columns() -> set[str]:
+    """The columns that a contract row gets from this host's kernel: one for each zswap
+    parameter, each line of the meminfo file and each KVM slab cache that the kernel has."""
+    with tempfile.TemporaryDirectory() as td:
+        sample = mh.sample_cgroup(Path(td) / "none")  # no cgroup: only the host's part has names
+    names = {f"tuning_{name}" for name in mh.read_tuning()}
+    names.update(mh.memstat_row_columns(sample))
+    names.update(mh.kvm_slab_columns(sample["host"]["kvm_slabs"], "kvmslab_after"))
+    return names
+
+
 class DefaultModeRowsTest(unittest.TestCase):
     """The fixture holds the rows that the harness wrote before it had the seam."""
 
@@ -73,6 +85,7 @@ class DefaultModeRowsTest(unittest.TestCase):
         old = json.loads(OLD_ROWS.read_text(encoding="utf-8"))
         with tempfile.TemporaryDirectory() as td:
             new = default_mode_rows(td)
+        on_this_host = host_columns()
         self.assertEqual(new["rc"], old["rc"])
         self.assertEqual((len(new["csv"]), len(new["rows"])), (18, 6))
         # A later column may follow the old ones. The old ones keep their place and text.
@@ -83,6 +96,11 @@ class DefaultModeRowsTest(unittest.TestCase):
         for new_row, old_row in zip(new["rows"], old["rows"]):
             # The fixture has the kernel's own spelling of a name. A row now has it in lower case.
             old_row = [[mh.column_name(k), v] for k, v in old_row]
+            # The fixture is of one kernel. A row has a column from the host only where the
+            # kernel has the file or the line, so the fixture's row is compared without the
+            # host's columns that this kernel does not have. Every other column stays.
+            old_row = [[k, v] for k, v in old_row
+                       if k in on_this_host or not k.startswith(VOLATILE_PREFIXES)]
             old_keys = {k for k, _ in old_row}
             kept = [[k, v] for k, v in new_row if k in old_keys]
             self.assertEqual(json.dumps(kept), json.dumps(old_row))
@@ -110,6 +128,93 @@ class DefaultModeRowsTest(unittest.TestCase):
             self.assertEqual((run.rc, made), (0, []))
             for row in run.jsonl("density.jsonl"):
                 self.assertFalse([k for k in row if k.startswith("hook_") or k == "mode_hooks"])
+
+
+ROWS_TEST = "test_the_rows_of_the_default_modes_are_those_of_the_harness_before_the_seam"
+
+
+class RowsOnAnotherKernelTest(unittest.TestCase):
+    """The rows test of the default modes on a kernel that has other files than the fixture's."""
+
+    def rows_test(self, change: Any = None, other_kernel: bool = True) -> unittest.TestResult:
+        """Run the rows test. `change` gets the first new row, as a list of [name, value]."""
+        real_rows, real_tuning = default_mode_rows, mh.read_tuning
+
+        def rows(tmp: str) -> dict[str, Any]:
+            new = real_rows(tmp)
+            if change is not None:
+                change(new["rows"][0])
+            return new
+
+        result = unittest.TestResult()
+        with tempfile.TemporaryDirectory() as td:
+            # A sys folder without three of the fixture's six zswap files, and with a later one.
+            zdir = Path(td) / "module" / "zswap" / "parameters"
+            zdir.mkdir(parents=True)
+            for name in ("compressor", "enabled", "max_pool_percent", "shrinker_enabled"):
+                (zdir / name).write_text("Y\n", encoding="utf-8")
+            tuning = (lambda: real_tuning(td)) if other_kernel else real_tuning
+            with mock.patch.object(mh, "read_tuning", tuning), \
+                    mock.patch(f"{__name__}.default_mode_rows", rows):
+                DefaultModeRowsTest(ROWS_TEST).run(result)
+        self.assertEqual(result.testsRun, 1)
+        return result
+
+    def test_the_rows_test_passes_where_the_kernel_has_other_zswap_files(self) -> None:
+        result = self.rows_test()
+        self.assertTrue(result.wasSuccessful(), result.failures + result.errors)
+
+    def test_a_changed_column_fails_the_rows_test_on_either_kernel(self) -> None:
+        def at(row: list[list[Any]], name: str) -> int:
+            return [k for k, _ in row].index(name)
+
+        def value(row: list[list[Any]]) -> None:
+            row[at(row, "mode")][1] = "another"
+
+        def name(row: list[list[Any]]) -> None:
+            row[at(row, "mode")][0] = "mode_name"
+
+        def place(row: list[list[Any]]) -> None:
+            i = at(row, "mode")
+            row[i], row[i + 1] = row[i + 1], row[i]
+
+        def host_column(row: list[list[Any]]) -> None:  # one that every kernel gives
+            del row[at(row, "tuning_swappiness")]
+
+        for change in (value, name, place, host_column):
+            for other_kernel in (True, False):
+                with self.subTest(change=change.__name__, other_kernel=other_kernel):
+                    result = self.rows_test(change, other_kernel)
+                    self.assertEqual((len(result.failures), result.errors), (1, []))
+                    self.assertIn("json.dumps(kept), json.dumps(old_row)", result.failures[0][1])
+
+
+class ReadersAgainstTheKernelTest(unittest.TestCase):
+    """The rows test takes the host's columns from the harness's readers, so a reader that
+    loses a column would pass it. Here the readers' zswap and meminfo columns are compared
+    with the kernel's own files of this host, which the test reads itself."""
+
+    def test_the_host_columns_are_those_of_the_kernels_zswap_files_and_meminfo_lines(self) -> None:
+        # The two places are joined from their parts, so that no line here holds a path.
+        zdir = os.path.join(os.sep, "sys", "module", "zswap", "parameters")
+        files = os.listdir(zdir) if os.path.isdir(zdir) else []
+        try:
+            with open(os.path.join(os.sep, "proc", "meminfo"), encoding="utf-8") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            lines = []
+        # A line is "<name>: <number>" or "<name>: <number> <unit>"; the unit kB is in the
+        # column's name. A line with no number has no column, and two lines of one name have one.
+        found = [re.match(r"([^:]+):\s*-?\d+(?:\s+(\S+).*)?$", line) for line in lines]
+        meminfo = {mh.column_name(f"meminfo_{m.group(1)}" + ("_kb" if m.group(2) == "kB" else ""))
+                   for m in found if m}
+        columns = host_columns()
+        self.assertEqual(sorted(c for c in columns if c.startswith("tuning_zswap_")),
+                         sorted(f"tuning_zswap_{name}" for name in files))
+        self.assertEqual(sorted(c for c in columns if c.startswith("meminfo_")), sorted(meminfo))
+        # These three settings have a column on every kernel, with or without their file.
+        self.assertLessEqual({"tuning_lru_gen_enabled", "tuning_swappiness", "tuning_thp_enabled"},
+                             columns)
 
 
 # --- The three hooks at their places ----------------------------------------------------------
