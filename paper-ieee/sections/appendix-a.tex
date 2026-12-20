@@ -1,17 +1,19 @@
 % Appendix A, arXiv version only: the formulas that the 11-page text states
 % in words. The three blocks are moved line for line from Section III of the
-% earlier draft, with their source comments and pending marks.
+% earlier draft, with their source comments and pending marks. The opening
+% of the first block is new: it says what that check guards.
 \section{Admission Check, Eviction Order and Deadline Key in Full}
 \label{app:formulas}
 
-\subsection{Admission check (Section~\ref{sec:design-freeze})}
+\subsection{Admission check for sandboxes that are OS processes}
 
-To prevent concurrent tool bursts (such as parallel \texttt{pytest} subprocesses) from spilling over \texttt{memory.max}, \pending{M16; E-COLO-1, E-KV-6}{\texttt{SplitPhaseMemoryBudget} enforces a hard admission check before waking or spawning a sandbox} \pendingnote{M16}{in the code this budget guards the OS-process sandboxes only; the Firecracker path uses a fixed cap with no burst term. Experiment: a concurrent-wake admission test on the Firecracker path.}:
+Section~\ref{sec:design-freeze} gives the admission rule of the microVMs, with a fixed cap of $0.88$ of the memory limit. \pending{M16; earlier form of the check, not run on a real host}{The check of this appendix is an earlier form. It guards only sandboxes that are OS processes and not microVMs. To keep concurrent tool bursts (such as parallel \texttt{pytest} subprocesses) under \texttt{memory.max}, it admits a wake or a start of such a sandbox only if} \pendingnote{M16}{the Firecracker path uses the fixed cap. Experiment: a concurrent-wake admission test on the Firecracker path.}
+% src: code:copack_agents/config.py :: 0.88
 \begin{equation}
   M_{\text{cur}} + M_{\text{inflight}} + M_{\text{burst}} + \hat{r}_i \;\le\; \alpha(\text{PSI}) \cdot M_{\max},
   \label{eq:admit}
 \end{equation}
-where $\hat{r}_i$ is the agent's observed \texttt{VmRSS} (or EWMA before its first run), $M_{\text{burst}}$ reserves transient subprocess headroom during tool execution, and $\alpha(\text{PSI}) \in [0.78, 0.90]$ backs off when cgroup~v2 \texttt{memory.pressure}~\cite{linux_cgroupv2,linux_psi} detects stalls. Waiters block on a condition variable until reclamation or teardown frees capacity rather than bypassing $M_{\max}$.
+where $\hat{r}_i$ is the agent's observed \texttt{VmRSS} (or EWMA before its first run), $M_{\text{burst}}$ reserves transient subprocess headroom during tool execution, and the factor $\alpha(\text{PSI}) \in [0.78, 0.90]$ takes the place of the fixed cap: it falls when cgroup~v2 \texttt{memory.pressure}~\cite{linux_cgroupv2,linux_psi} shows stalls and rises again when the pressure is low. Waiters block on a condition variable until reclamation or teardown frees capacity rather than bypassing $M_{\max}$.
 % src: code:copack_agents/active_set.py :: 0.78; 0.90
 
 \subsection{Eviction order (Section~\ref{sec:design-kv})}
@@ -38,6 +40,7 @@ To keep short turns fast without starving Turn-0 requests inside \texttt{vLLM}'s
   & - B_{\text{warm}} \cdot \mathbb{1}[\text{turn}_i > 0] - A(i) \Big),
   \label{eq:vft}
 \end{align}
-with defaults $w_{\text{srpf}} = 2000\text{ ms/1k tok}$, $S_{\max} = 20{,}000\text{ ms}$, $B_{\text{warm}} = 5000\text{ ms}$, and prior-deferral credit $A(i) \le 25{,}000\text{ ms}$. Because $e(t)$ increases at $1000\text{ units/s}$ while a queued request's priority stays fixed ($\le e(t_r) + S_{\max}$), any new arrival $r'$ satisfies $P(r', t') \ge e(t') - B_{\text{warm}} - A_{\max}$; \pending{I15; E-KV-1, E-KV-8}{thus no request arriving more than $(S_{\max} + B_{\text{warm}} + A_{\max})/1000 = 50\text{ s}$ later can receive a smaller priority integer. This caps the arrival cut-in window without requiring in-queue re-aging inside \texttt{vLLM}} (note that total wait time still depends on the work already queued ahead). \pendingnote{I15}{the bound limits who may be ordered ahead, not how long a request waits, and it holds only when one helper instance stamps every request once; nothing enforces that yet. The warm term in Eq.~(\ref{eq:vft}) is a caller flag that only the mixed-fleet harness sets. Experiment: a queue-order test of the window at full deferral credit, and the mixed-fleet run with a static shortest-prefill-first arm to show whether the starvation it prevents occurs.}
+with defaults $w_{\text{srpf}} = 2000\text{ ms/1k tok}$, $S_{\max} = 20{,}000\text{ ms}$, $B_{\text{warm}} = 5000\text{ ms}$, and prior-deferral credit $A(i) \le 25{,}000\text{ ms}$. Because $e(t)$ increases at $1000\text{ units/s}$ while a queued request's priority stays fixed ($\le e(t_r) + S_{\max}$), any new arrival $r'$ satisfies $P(r', t') \ge e(t') - B_{\text{warm}} - A_{\max}$; thus no request arriving more than $(S_{\max} + B_{\text{warm}} + A_{\max})/1000 = 50\text{ s}$ later can receive a smaller priority integer. This caps the arrival cut-in window without requiring in-queue re-aging inside \texttt{vLLM} (note that total wait time still depends on the work already queued ahead). \pendingnote{I15}{the bound limits who may be ordered ahead, not how long a request waits, and it holds only when one helper instance stamps every request once; nothing enforces that yet. The warm term in Eq.~(\ref{eq:vft}) is a caller flag that only the mixed-fleet harness sets. Experiment: a queue-order test of the window at full deferral credit, and the mixed-fleet run with a static shortest-prefill-first arm to show whether the starvation it prevents occurs.}
 % src: code:copack_agents/priority_proxy.py :: 1000; 0; 2000; 1; 20000; 5000; 25000
+% src: derived :: 50
 % src: derived ((20,000 + 5,000 + 25,000) / 1,000) :: 50

@@ -34,7 +34,10 @@
  *   RNG
  *   ALLOC <base_mb> <agent_id>
  *   TOUCH <dirty_mb> <mode:uniform|hotset|zipf> <seed> [sleep_ms]
- *   VERIFY
+ *   VERIFY | VERIFY_ALL      the two tags of every page
+ *   VERIFY_DIRTY             the two tags of every page written after ALLOC
+ *   VERIFY_PAGES             every byte of every page; the reply ends with a sum
+ *   VERIFY_PAGES_DIRTY       every byte of every page written after ALLOC
  *   STATS
  *   QUIT
  */
@@ -79,9 +82,10 @@ static inline uint64_t compute_tag_cksum(uint64_t agent_id, uint64_t idx, uint64
     return splitmix64(agent_id ^ splitmix64(idx ^ splitmix64(gen ^ PAGE_MAGIC)));
 }
 
-static void stamp_page(uint64_t idx, uint64_t gen) {
-    uint8_t *p = g_mem + idx * PAGE_SIZE_4K;
-
+/* Every byte of the page (idx, gen) of agent tag_aid, written to p. The two
+ * tags, the text and the PRNG bytes cover all 4096 bytes, so a page's content
+ * is a function of (tag_aid, idx, gen) alone. */
+static void fill_page(uint8_t *p, uint64_t idx, uint64_t gen, uint64_t tag_aid) {
     /* First half: repeatable ASCII code-like pattern (~2:1 compressible) */
     static const char code_pat[] =
         "def agent_step(ctx, tool_out): return parse_ast(ctx.state, tool_out)\n";
@@ -92,7 +96,6 @@ static void stamp_page(uint64_t idx, uint64_t gen) {
     }
 
     /* Second half: incompressible xorshift64 PRNG */
-    uint64_t tag_aid = (gen == 1) ? 0ULL : g_agent_id;
     uint64_t st = splitmix64((tag_aid + 1) * 1315423911ULL ^ (idx + 7) ^ (gen * 2654435761ULL));
     if (st == 0) st = 1;
     uint64_t *q = (uint64_t *)(p + 2048);
@@ -110,6 +113,10 @@ static void stamp_page(uint64_t idx, uint64_t gen) {
 
     memcpy(p, &tag, sizeof(tag));
     memcpy(p + PAGE_SIZE_4K - sizeof(tag), &tag, sizeof(tag));
+}
+
+static void stamp_page(uint64_t idx, uint64_t gen) {
+    fill_page(g_mem + idx * PAGE_SIZE_4K, idx, gen, (gen == 1) ? 0ULL : g_agent_id);
 
     g_page_gen[idx] = gen;
     if (gen > 1 && g_ever_dirty && !g_ever_dirty[idx]) {
@@ -137,6 +144,36 @@ static int verify_all_pages(uint64_t *bad_idx) {
             return -1;
         }
     }
+    return 0;
+}
+
+/* The whole-page check: every byte of each page against the content that the
+ * page's generation gives, not only the two tags. With dirty_only, the pages
+ * that were written after ALLOC. *sum is a 64-bit sum of every byte checked, in
+ * page order: two states of the guest's memory with other content have other
+ * sums, so the host can tell which state a wake gave. */
+static int verify_pages_whole(bool dirty_only, uint64_t *bad_idx, uint64_t *checked, uint64_t *sum) {
+    uint8_t want[PAGE_SIZE_4K];
+    uint64_t h = 0, n = 0;
+    for (uint64_t i = 0; i < g_num_pages; i++) {
+        if (dirty_only && !(g_ever_dirty && g_ever_dirty[i])) continue;
+        const uint8_t *p = g_mem + i * PAGE_SIZE_4K;
+        uint64_t gen = g_page_gen[i];
+        fill_page(want, i, gen, (gen == 1) ? 0ULL : g_agent_id);
+        if (memcmp(p, want, PAGE_SIZE_4K) != 0) {
+            *bad_idx = i;
+            return -1;
+        }
+        h = splitmix64(h ^ i);
+        for (size_t w = 0; w < PAGE_SIZE_4K / sizeof(uint64_t); w++) {
+            uint64_t v;
+            memcpy(&v, p + w * sizeof(uint64_t), sizeof(v));
+            h = splitmix64(h ^ v);
+        }
+        n++;
+    }
+    *checked = n;
+    *sum = h;
     return 0;
 }
 
@@ -331,6 +368,19 @@ static void handle_client(int cfd) {
                 if (verify_all_pages(&bad) == 0) {
                     snprintf(resp, sizeof(resp), "OK %" PRIu64 " %" PRIu64 " %" PRIu64 "\n",
                              g_num_pages, g_ever_dirty_cnt, g_agent_id);
+                } else {
+                    snprintf(resp, sizeof(resp), "FAIL %" PRIu64 "\n", bad);
+                }
+            } else if (strcmp(buf, "VERIFY_PAGES") == 0 || strcmp(buf, "VERIFY_PAGES_DIRTY") == 0) {
+                /* Whole pages. The reply is that of VERIFY, with the sum after it. */
+                uint64_t bad = 0, checked = 0, sum = 0;
+                bool dirty_only = strcmp(buf, "VERIFY_PAGES_DIRTY") == 0;
+                if (!g_mem) {
+                    snprintf(resp, sizeof(resp), "ERR no_alloc\n");
+                } else if (verify_pages_whole(dirty_only, &bad, &checked, &sum) == 0) {
+                    snprintf(resp, sizeof(resp),
+                             "OK %" PRIu64 " %" PRIu64 " %" PRIu64 " %016" PRIx64 "\n",
+                             checked, g_ever_dirty_cnt, g_agent_id, sum);
                 } else {
                     snprintf(resp, sizeof(resp), "FAIL %" PRIu64 "\n", bad);
                 }

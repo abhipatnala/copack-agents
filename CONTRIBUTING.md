@@ -12,18 +12,27 @@ Thank you for your interest in contributing to `copack-agents`!
 ## Development Workflow
 
 ```bash
-# Run Python syntax checks and full unit test suite (27 tests)
+# Run Python syntax checks and the full unit test suite
 make check
 
 # On Linux: compile all 4 C helpers with -Werror
 make build
 
-# Regenerate vector figures from raw CSV/JSON results
+# Regenerate the five vector figures of paper/ from the recorded CSV/JSON results
 make figures
 ```
+
+Notes on the tests:
+
+- Run one test file as `PYTHONPATH=tests python3 -m unittest test_x`. Some test files import their helpers by bare name, so `python3 -m unittest tests/test_x.py` from the repository root fails for them.
+- The freeze and crash-safety tests need the three built helpers and `userfaultfd`. `make check` builds the helpers, and `make bin/merge_diff bin/uffd_daemon bin/pagemap_trim` builds them alone. For `userfaultfd`, set `vm.unprivileged_userfaultfd=1` or run as root. Without them these tests fail, by design, and do not skip.
+- The figure tests need the DejaVu fonts. The CI installs the package `fonts-dejavu-core`.
+- Three tests run only when `COPACK_BUILT_FLEETS` names a folder of built fleet files. Without it the suite skips them.
 
 ## Submitting Pull Requests
 
 - Include unit tests in `tests/test_scheduler.py` covering new scheduling invariants (e.g., anti-starvation, admission bounds, phase transitions).
 - Ensure CI (`build-c-helpers` and `python-tests`) passes cleanly.
-- If modifying benchmark results, commit the raw CSV/JSON outputs and regenerate figures via `make figures`.
+- If modifying the recorded benchmark results of `paper/`, commit the raw CSV/JSON outputs and regenerate figures via `make figures`.
+- Rows of a new run go under `results/runs/<experiment id>/`. The analysis build makes their numbers and figures (see "The analysis build" in [README.md](README.md)).
+- Keep credentials, account and resource ids, host names and home paths out of commits and result files.

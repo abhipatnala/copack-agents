@@ -11,13 +11,18 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import statistics
 import time
 from pathlib import Path
 from typing import Any
 
+import copack_agents
+from benchmarks import mem_harness as mh
 from copack_agents.config import CoordinatorConfig, PathsConfig
 from copack_agents.fc_coordinator import AgentPhase, FCCoordinator
+
+REPO_DIR = Path(__file__).resolve().parents[1]  # tests point it at a tree with no .git
 
 
 def run_25_cycle_integrity(
@@ -83,6 +88,7 @@ def run_25_cycle_integrity(
             "wake_max_ms": round(max(wake_ms_list), 2),
             "touch_p50_ms": round(statistics.median(touch_ms_list), 2),
             "avg_diff_mb": round(summ["diff_merged_mb"] / max(1, cycles), 2),
+            "avg_diff_kb": coord.stats.diff_bytes_merged // 1024 // max(1, cycles),
             "uffd_coalesced_pages": summ["uffd_coalesced_pages"],
             "uffd_prefetch_pages": summ["uffd_prefetch_pages"],
         }
@@ -121,7 +127,7 @@ def run_rng_uniqueness(backend: str, paths: PathsConfig) -> dict[str, Any]:
         coord.stop()
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Firecracker v2/v2.1 Stage 0 micro-benchmarks & invariants")
     ap.add_argument("--work-dir", default="/mnt/nvme/coloc")
     ap.add_argument("--bin-dir", default="./bin")
@@ -129,7 +135,56 @@ def main() -> int:
     ap.add_argument("--rootfs", default="/mnt/nvme/coloc/assets/rootfs.ext4")
     ap.add_argument("--cycles", type=int, default=25)
     ap.add_argument("--out", default="results/fc_micro_v2.json")
-    args = ap.parse_args()
+    ap.add_argument(
+        "--fd-limit", type=int, default=0,
+        help="soft RLIMIT_NOFILE for the bench and its Firecracker; 0 => keep the inherited limit",
+    )
+    ap.add_argument(
+        "--runs-dir", default="results/runs",
+        help="contract rows go to <runs-dir>/<COPACK_EXPERIMENT_ID>/fc_micro.jsonl; '' => none",
+    )
+    args = ap.parse_args(argv)
+    fd_limit = mh.set_fd_limit(args.fd_limit) if args.fd_limit > 0 else mh.current_fd_limit()
+    experiment_id = os.environ.get("COPACK_EXPERIMENT_ID", "DRY")
+    runs = mh.RunsWriter(args.runs_dir, experiment_id,
+                         raw_dir=mh.raw_root(REPO_DIR, args.runs_dir) / "runs" / experiment_id)
+    commit = diff = fc_version = ""
+    patch_sha: str | None = None
+    if runs.enabled:
+        # From git, or from COPACK_COMMIT and COPACK_PATCH_SHA on a tree with no .git.
+        state = mh.source_state(REPO_DIR)
+        mh.leak_check_diff(state.diff)
+        commit, diff, patch_sha = state.commit, state.diff, state.patch_sha
+        fc_version = mh.firecracker_version(PathsConfig().firecracker_bin)
+
+    def contract_row(kind: str, res: dict[str, Any]) -> None:
+        """One row per bench result: the 30 common columns, then the result."""
+        if not runs.enabled:
+            return
+        cell = {
+            "sandbox_runtime": "firecracker", "fleet_n": 1 if kind == "integrity" else 2,
+            "workload_id": f"fc_micro_{kind}-n1-s0",
+            "cell_extra": {"kind": kind, "backend": res.get("backend", ""),
+                           "smart": int(bool(res.get("smart_mode", False))),
+                           "cycles": args.cycles, "fd_limit": fd_limit},
+        }
+        row = mh.provenance("fc_micro", 0, cell, commit=commit, diff=diff,
+                            harness_version=copack_agents.__version__, fc_version=fc_version,
+                            patch_sha=patch_sha)
+        runs.save_patch(str(row["patch_sha"]), diff)
+        row["size_unit"] = mh.SIZE_UNIT
+        for k, v in res.items():
+            if k in row:
+                continue
+            if k.endswith("_mb") and isinstance(v, (int, float)) and not isinstance(v, bool):
+                # A size in the rows file is a whole number of KiB, as in the other
+                # side files. The report file (--out) keeps its MiB key.
+                kb_key = k[:-3] + "_kb"
+                if kb_key not in res:
+                    row[kb_key] = int(round(v * 1024))
+            else:
+                row[k] = mh.safe_text(v) if k == "final_verify" and isinstance(v, str) else v
+        runs.append_or_rescue("fc_micro.jsonl", row)
 
     paths = PathsConfig(
         work_dir=args.work_dir,
@@ -149,17 +204,24 @@ def main() -> int:
         res = run_25_cycle_integrity(backend, smart, paths, cycles=args.cycles)
         print(json.dumps(res), flush=True)
         report["integrity"].append(res)
+        contract_row("integrity", res)
 
     for backend in ("file", "uffd"):
         print(f"[rng] backend={backend} ...", flush=True)
         rres = run_rng_uniqueness(backend, paths)
         print(json.dumps(rres), flush=True)
         report["rng"].append(rres)
+        contract_row("rng", rres)
 
     out_p = Path(args.out)
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    out_p.write_text(json.dumps(report, indent=2), encoding="utf-8")
-    return 0
+    report = mh.round_decimals(report)
+    try:
+        mh.leak_check(report, where=out_p.name)
+        out_p.write_text(json.dumps(report, indent=2), encoding="utf-8")
+    except (ValueError, OSError) as exc:
+        runs.rescue(out_p.name, report, str(exc))
+    return 1 if runs.rescued else 0
 
 
 if __name__ == "__main__":

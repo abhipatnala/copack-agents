@@ -7,6 +7,7 @@ Matches the exact paper workload:
     (~125.5 MiB live Python RSS) with per-entry SHA-256 digests
   - MUTATE <aid> <n>: reparses <n> additional mutated files and updates SHA-256 digests
   - VERIFY <aid>: re-hashes every stored entry with SHA-256 and verifies zero corruption
+  - DIGEST <aid>: one SHA-256 over every stored entry, for the host-side ledger
   - PING / RNG / STATS
 """
 
@@ -154,6 +155,21 @@ class PythonWorkloadState:
                 return f"FAIL sha256_{key}"
         return f"OK verified={len(self.digests)} aid={aid} rss={self.rss_mib():.1f}"
 
+    def digest(self, aid: int) -> str:
+        """One digest over every stored entry, for the host-side ledger.
+
+        VERIFY checks the entries against digests kept in the same memory, so an
+        older but consistent state passes it. The host keeps this digest after
+        each change and compares it after each wake.
+        """
+        if aid != self.agent_id:
+            return f"FAIL agent_mismatch expected={self.agent_id} got={aid}"
+        h = hashlib.sha256(f"{self.agent_id}:{self.mutation_count}".encode("ascii"))
+        for key in sorted(self.blobs):
+            h.update(key.encode("utf-8"))
+            h.update(hashlib.sha256(self.blobs[key]).digest())
+        return f"OK digest={h.hexdigest()} entries={len(self.digests)} mut={self.mutation_count}"
+
 
 def serve() -> None:
     state = PythonWorkloadState()
@@ -190,6 +206,10 @@ def serve() -> None:
                     parts = cmd.split()
                     aid = int(parts[1]) if len(parts) > 1 else state.agent_id
                     resp = state.verify(aid)
+                elif cmd.startswith("DIGEST"):
+                    parts = cmd.split()
+                    aid = int(parts[1]) if len(parts) > 1 else state.agent_id
+                    resp = state.digest(aid)
                 elif cmd == "STATS":
                     resp = f"STATS aid={state.agent_id} entries={len(state.digests)} rss={state.rss_mib():.1f}"
                 elif cmd == "QUIT":

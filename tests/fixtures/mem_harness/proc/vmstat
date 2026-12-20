@@ -1,0 +1,12 @@
+pswpin 563076
+pswpout 7212102
+oom_kill 12
+pgscan_direct 0
+pgsteal_direct 0
+pgscan_kswapd 0
+pgsteal_kswapd 0
+zswpin 0
+zswpout 0
+zswpwb 0
+pgmajfault 528041
+nr_free_pages 1

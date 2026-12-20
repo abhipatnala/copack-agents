@@ -38,3 +38,6 @@ Thumbs.db
 results/*.log
 results/*.done
 /mnt/
+
+# Raw logs of a run (server logs, console output, refused rows). Never committed.
+/raw/

@@ -2,11 +2,13 @@
 
 This runbook reproduces every experiment, table, and figure in [`paper/main.pdf`](../paper/main.pdf) from scratch on Linux / Google Cloud Platform (GCP), plus local unit-test and figure verification on macOS or Linux.
 
+> This guide gives the steps of the recorded `v0.0.1` runs. The scripts changed after those runs, and they did not run as a whole after the change. See "What ran on a real host" in the [README](../README.md). The two density commands of section 3.3 name recorded files of `results/` as their output. Today's harness stops at such a file, because the file has another header: name another `--out-csv` for a new run.
+
 ---
 
 ## 1. Local Verification (No Cloud Required)
 
-Verify the core library, CLI validators, all 27 unit & regression tests, and figure regeneration in < 5 seconds:
+Verify the core library, CLI validators, the test suite, and figure regeneration:
 
 ```bash
 python3 -m unittest discover -s tests -v
@@ -85,16 +87,16 @@ sudo bash scripts/build_py_rootfs.sh
 ```bash
 # Stage 0: 25-cycle splitmix64 integrity + getrandom() RNG uniqueness
 sudo PYTHONPATH=. python3 -m benchmarks.fc_micro_bench \
-  --out-json results/fc_micro_v2.json
+  --out results/fc_micro_v2.json
 
 # 1,024 Calibrated C VMs (512 GiB nominal in strict 5.0 GiB zero-swap cap)
 sudo PYTHONPATH=. python3 -m benchmarks.density_stress \
-  --workload calib_c --max-n 1024 --ram-cap-gb 5.0 \
+  --workload calib_c --max-vms 1024 --memory-max-mb 5120 \
   --out-csv results/density_c_1024.csv
 
 # 512 Real Alpine Python 3.14 Coding VMs in strict 5.0 GiB zero-swap cap
 sudo PYTHONPATH=. python3 -m benchmarks.density_stress \
-  --workload py314 --max-n 512 --ram-cap-gb 5.0 \
+  --workload py314 --max-vms 512 --memory-max-mb 5120 \
   --rootfs /mnt/nvme/coloc/assets/rootfs_py.ext4 \
   --out-csv results/density_py.csv
 ```
@@ -149,6 +151,8 @@ Outputs: `results/real_agent_stress_v24_true_concurrent.csv`, `results/stats_v24
 # Run detached so long GPU sweeps survive SSH disconnects:
 setsid bash -c 'bash scripts/run_messy_real_world_gpu.sh > results/messy_run.log 2>&1 && echo EXIT=0 > results/messy_run.done || echo EXIT=1 > results/messy_run.done' < /dev/null > /dev/null 2>&1 &
 ```
+A real run of this script owns its host: it stops every vLLM server on the host and empties the KV folder, so run one experiment on a host at a time.
+
 To re-run only the scheduler treatment while preserving baseline rows in `results/messy_real_world_stress.csv`:
 ```bash
 RUN_V24_ONLY=1 bash scripts/run_messy_real_world_gpu.sh
@@ -181,5 +185,5 @@ make pdf
 | `vLLM` NVMe reload runs *slower* than cold prefill (`0.79×–0.87×`) | `cpu_bytes_to_use` is smaller than `1.25×` single-prompt KV size | Run `copack-agents gen-vllm-config` to enforce the staging-buffer lower bound |
 | `vLLM` logs `PermissionError` reading `/dev/shm/coloc_agent_phases.json` | Coordinator ran under `sudo` with `0o600` while `vLLM` runs unprivileged | Set `phase_map_mode=0o644` (default in benchmark scripts) and remove stale `/dev/shm/coloc_*` before launching `vLLM` |
 | High `evicted_unknown` count in `stats_*.json` | Slow JSON polling or mismatched `COPACK_PHASE_SHM_PATH` | Enable `PhaseMapSHM` (`COPACK_PHASE_SHM_PATH=/dev/shm/coloc_phase_table.shm`) |
-| Heavy Turn-0 requests time out under `--scheduling-policy priority` | Static integer priorities never age inside `vLLM`'s waiting queue | Use `PrioritySchedulerHelper` (Virtual Finish Time deadlines, enabled by default in `v0.0.1`) |
+| Heavy Turn-0 requests time out under `--scheduling-policy priority` | Static integer priorities never age inside `vLLM`'s waiting queue | Use `PrioritySchedulerHelper` (one deadline key per request, enabled by default in `v0.0.1`) |
 | Stale `/dev/shm/vllm_offload_*.mmap*` files consume RAM after `SIGKILL` | Abnormal `vLLM` exit leaves shared memory segments behind | Run `copack-agents cleanup-shm` |

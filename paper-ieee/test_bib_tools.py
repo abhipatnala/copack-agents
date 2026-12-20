@@ -12,6 +12,7 @@ import unittest
 
 from bibkeys import bib_entries, cite_keys, strip_comment, tex_lines
 from check_sources import cite_check
+from make_bib import split_x
 
 
 def lines(text, name="t.tex"):
@@ -97,6 +98,38 @@ class BibEntries(unittest.TestCase):
             bib_entries(b"@misc{a, title={x}}\n@misc{A, title={y}}\n")
         with self.assertRaises(ValueError):
             bib_entries(b"@misc{a, title={x}\n")
+
+
+class SplitX(unittest.TestCase):
+    ENTRY = (b"@misc{a,\n"
+             b"  title = {A {nested} title with x-ray = {no field}},\n"
+             b"  x-read = {full},\n"
+             b"  url   = {https://example.org/x-path},\n"
+             b"  x-note = {two lines with {braces}\n"
+             b"            and a second line},\n"
+             b"  X-kept = {upper case is not an x- field},\n"
+             b"  x-verified = {2026-12-18 OK https://example.org/},\n"
+             b"}")
+
+    def test_x_fields_leave_and_every_other_byte_stays(self):
+        kept, cut = split_x(self.ENTRY)
+        self.assertEqual(kept, b"@misc{a,\n"
+                               b"  title = {A {nested} title with x-ray = {no field}},\n"
+                               b"  url   = {https://example.org/x-path},\n"
+                               b"  X-kept = {upper case is not an x- field},\n"
+                               b"}")
+        self.assertEqual(cut.count(b"x-"), 3)
+        self.assertIn(b"and a second line},\n", cut)
+
+    def test_entry_without_x_fields_is_unchanged(self):
+        entry = b"@misc{a,\r\n  title = {x},\r\n}"
+        self.assertEqual(split_x(entry), (entry, b""))
+
+    def test_field_that_closes_the_entry_is_refused(self):
+        with self.assertRaises(ValueError):
+            split_x(b"@misc{a,\n  title = {x},\n  x-read = {full}}")
+        with self.assertRaises(ValueError):
+            split_x(b"@misc{a,\n  x-read = {full\n")
 
 
 class CiteCheck(unittest.TestCase):
