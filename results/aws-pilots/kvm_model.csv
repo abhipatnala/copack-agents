@@ -1,0 +1,14 @@
+pilot,kind,key,value
+kvm,"a model's prediction, not a measurement",cells_used,s032_r1 s096_r1 s048_r1 s064_r1 s128_r1
+kvm,"a model's prediction, not a measurement",kernel_mb_per_vm_at_limit_1048576,11.127
+kvm,"a model's prediction, not a measurement",swappable_mb_per_vm,38.93
+kvm,"a model's prediction, not a measurement",floor_live_vms_predicted_at_1048576,460.1
+kvm,"a model's prediction, not a measurement",live_vms_measured_before_first_kill,448 456 456 456 456
+kvm,"a model's prediction, not a measurement",kernel_mb_per_vm_default_limit_smoke_16vms,3.269
+kvm,"a model's prediction, not a measurement",floor_live_vms_predicted_default_limit,1566.0
+kvm,"a model's prediction, not a measurement",swap_gib_needed_to_reach_floor,59.6
+kvm,"a model's prediction, not a measurement",live_vms_predicted_8g,315.0
+kvm,"a model's prediction, not a measurement",live_vms_predicted_32g,898.0
+kvm,"a model's prediction, not a measurement",swap_gib_needed_for_1024_live,37.2
+kvm,"a model's prediction, not a measurement",kernel_mb_per_vm_if_limit_2048,2.784
+kvm,"a model's prediction, not a measurement",floor_live_vms_predicted_limit_2048,1839.0

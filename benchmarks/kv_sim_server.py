@@ -1,9 +1,11 @@
 """Calibrated NVMe KV-Cache Server executing real 14 MiB O_DIRECT I/O on shared NVMe.
 
 Used alongside Firecracker on KVM VMs to reproduce exact shared-NVMe contention
-and calibrated GPU prefill/decode timings (matched within 0.07% of live vLLM 0.35.0).
-Supports LRU, ARC, high_queue, low_queue, and auto_belady CPU KV policies, plus
-FCFS and SRPF-with-aging GPU queue scheduling.
+and prefill/decode timings from a fixed profile (`workloads.PROFILES`). The repo
+holds no data that compares these timings with a live vLLM run.
+Supports LRU, ARC and every PhaseAwareCachePolicy mode for the CPU KV tier, plus
+FCFS and the deadline priority of `PrioritySchedulerHelper` for the GPU queue.
+The GPU is one serial prefill slot: no batching and no preemption.
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from copack_agents.access_log import BlockAccessLog, access_log_path_from_env
 from copack_agents.io_gate import NVMeIOGate
 from copack_agents.priority_proxy import PrioritySchedulerHelper
 from copack_agents.vllm_phase_policy import ARCCachePolicy, PhaseAwareCachePolicy
@@ -54,7 +57,18 @@ class CalibratedNVMeKVServer:
         exclusive_cpu: bool = True,
         io_gate: NVMeIOGate | None = None,
         mock_io: bool = False,
+        access_log: str | Path | None = None,
+        publish_deadline: bool = False,
+        v1_params: Any = None,
     ) -> None:
+        """`access_log`: path of the block access log. None (the default) reads
+        COPACK_ACCESS_LOG; if that is unset too, the hook is off and the
+        server runs as it did before the hook existed.
+
+        `publish_deadline`: under priority scheduling, publish each request's
+        deadline into the phase table. Off by default.
+        `v1_params`: constants for the phase_eta_v1 modes (None: defaults)."""
+        self.publish_deadline = publish_deadline
         self.profile = profile
         self.cpu_kv_bytes = int(cpu_kv_gb * (1024**3))
         self.gpu_kv_bytes = int(profile.gpu_kv_gb * (1024**3))
@@ -83,11 +97,24 @@ class CalibratedNVMeKVServer:
             self._arc = None
             self._phase_pol = None
         else:
-            self._phase_pol: PhaseAwareCachePolicy | None = PhaseAwareCachePolicy(mode=policy)
+            self._phase_pol: PhaseAwareCachePolicy | None = PhaseAwareCachePolicy(
+                mode=policy, v1_params=v1_params
+            )
             self._arc = None
             self._cpu_lru = None
 
         self.pri_helper = PrioritySchedulerHelper(priority_enabled=(sched == "priority"))
+
+        # Block access log (off by default). The simulator writes its own block
+        # keys, and one request id per run_turn call.
+        log_path = access_log if access_log is not None else access_log_path_from_env()
+        self._alog: BlockAccessLog | None = (
+            BlockAccessLog(
+                log_path, "kv_sim", self.cpu_cap_blocks, block_bytes=self.block_bytes, policy=policy
+            )
+            if log_path
+            else None
+        )
 
         # Single-GPU execution queue (supports priority ordering with aging!)
         self._gpu_cond = threading.Condition()
@@ -131,15 +158,46 @@ class CalibratedNVMeKVServer:
         phase: str,
         est_prefill_toks: int = 1024,
         expected_tool_s: float = 3.0,
+        eta_s: float | None = None,
+    ) -> None:
+        """`eta_s`: a time to the agent's next GPU use, for the oracle mode
+        (default None: none published)."""
+        if self._alog is None:
+            self._push_phase(agent_id, phase, est_prefill_toks, expected_tool_s, eta_s)
+            return
+        # With the access log on, a phase change and an eviction never
+        # interleave, so the sidecar's order is the order the policy saw.
+        with self._lock:
+            self._push_phase(agent_id, phase, est_prefill_toks, expected_tool_s, eta_s)
+
+    def _push_phase(
+        self,
+        agent_id: str,
+        phase: str,
+        est_prefill_toks: int,
+        expected_tool_s: float | None,
+        eta_s: float | None = None,
     ) -> None:
         self.pri_helper.set_agent_phase(
             agent_id, phase, est_prefill_toks=est_prefill_toks,
-            expected_tool_s=expected_tool_s, flush=False
+            expected_tool_s=expected_tool_s, eta_s=eta_s, flush=False
         )
+        self._sync_phase_table()
+
+    def _sync_phase_table(self) -> None:
+        if self._phase_pol is None and self._alog is None:
+            return
+        payload = self.pri_helper.snapshot_phase_payload()
+        meta = payload["_meta"]
         if self._phase_pol is not None:
-            payload = self.pri_helper.snapshot_phase_payload()
-            meta = payload["_meta"]
             self._phase_pol.set_phases_direct(
+                payload["agents"],
+                queue_wait_ewma_s=meta["queue_wait_ewma_s"],
+                tool_dur_ewma_s=meta["tool_dur_ewma_s"],
+                priority_enabled=meta["priority_enabled"],
+            )
+        if self._alog is not None:
+            self._alog.phases(
                 payload["agents"],
                 queue_wait_ewma_s=meta["queue_wait_ewma_s"],
                 tool_dur_ewma_s=meta["tool_dur_ewma_s"],
@@ -154,29 +212,45 @@ class CalibratedNVMeKVServer:
         assert self._phase_pol is not None
         return key in self._phase_pol
 
-    def _cpu_insert(self, key: str, agent_id: str) -> None:
+    def _cpu_insert(self, key: str, agent_id: str, req: str = "") -> None:
+        # One clock value for the log line and for the policy's scoring. It is
+        # None with the log off, and the policy then reads the clock itself.
+        alog = self._alog
+        now = time.monotonic() if alog is not None else None
+        if alog is not None:
+            alog.insert(key, agent=agent_id, req=req, now=now, store=True)
+        victims: list[str] = []
         if self._cpu_lru is not None:
             self._cpu_lru[key] = None
             self._cpu_lru.move_to_end(key)
             while len(self._cpu_lru) > self.cpu_cap_blocks:
                 ev, _ = self._cpu_lru.popitem(last=False)
-                self._nvme_blocks.add(ev)
+                victims.append(ev)
         elif self._arc is not None:
             _, ev = self._arc.access(key)
             if ev is not None:
-                self._nvme_blocks.add(str(ev))
+                victims.append(str(ev))
         else:
             assert self._phase_pol is not None
             self._phase_pol.put(key, agent_id=agent_id)
             if len(self._phase_pol) > self.cpu_cap_blocks:
-                for ev in self._phase_pol.evict(len(self._phase_pol) - self.cpu_cap_blocks):
-                    self._nvme_blocks.add(str(ev))
+                for ev in self._phase_pol.evict(len(self._phase_pol) - self.cpu_cap_blocks, now=now):
+                    victims.append(str(ev))
+        for ev in victims:
+            self._nvme_blocks.add(ev)
+            if alog is not None:
+                alog.evict(ev, req=req, now=now)
 
-    def _cpu_remove(self, key: str) -> None:
+    def _cpu_remove(self, key: str) -> bool:
+        """Drop `key` from the CPU tier. Returns False if the tier keeps it
+        (the ARC baseline has no remove)."""
         if self._cpu_lru is not None:
             self._cpu_lru.pop(key, None)
-        elif self._phase_pol is not None:
+            return True
+        if self._phase_pol is not None:
             self._phase_pol.remove(key)
+            return True
+        return False
 
     def _do_odirect_io(self, n_blocks: int, is_write: bool) -> int:
         if n_blocks <= 0:
@@ -226,17 +300,24 @@ class CalibratedNVMeKVServer:
         # Check warm CPU cache affinity before entering GPU priority queue
         with self._lock:
             warm_cpu = any(self._cpu_contains(k) for k in block_keys[n_shared:])
-        pri = (
-            self.pri_helper.compute_priority(agent_id, new_tokens, warm_in_cpu_kv=warm_cpu)
-            if self.sched == "priority"
-            else 0
-        )
+        if self.sched == "priority" and self.publish_deadline:
+            pri = self.pri_helper.compute_priority(
+                agent_id, new_tokens, warm_in_cpu_kv=warm_cpu, publish_deadline=True
+            )
+            with self._lock:
+                self._sync_phase_table()
+        elif self.sched == "priority":
+            pri = self.pri_helper.compute_priority(agent_id, new_tokens, warm_in_cpu_kv=warm_cpu)
+        else:
+            pri = 0
 
         # Acquire single-GPU queue slot
         ev = threading.Event()
         must_wait = False
+        alog = self._alog
         with self._gpu_cond:
             self._seq += 1
+            req = f"r{self._seq:06d}"
             if not self._gpu_busy and not self._gpu_heap:
                 self._gpu_busy = True
             else:
@@ -248,18 +329,29 @@ class CalibratedNVMeKVServer:
         try:
             gpu_h = cpu_h = nvme_h = cold = 0
             with self._lock:
+                now_log = time.monotonic() if alog is not None else None
                 for k in block_keys:
                     if k in self._gpu_lru:
                         self._gpu_lru.move_to_end(k)
                         gpu_h += 1
+                        if alog is not None:
+                            alog.hit(k, agent=agent_id, req=req, tier="gpu", now=now_log)
                     elif self._cpu_contains(k):
                         cpu_h += 1
+                        if alog is not None:
+                            alog.hit(k, agent=agent_id, req=req, now=now_log)
                         if self.exclusive_cpu:
-                            self._cpu_remove(k)
+                            if self._cpu_remove(k) and alog is not None:
+                                alog.remove(k, now=now_log)
                         elif self._phase_pol is not None:
                             self._phase_pol.touch(k, agent_id=agent_id)
                     elif k in self._nvme_blocks:
                         nvme_h += 1
+                        if alog is not None:
+                            # A live miss. The block goes from NVMe to the GPU
+                            # tier and does not stay in the CPU tier.
+                            alog.reload(k, agent=agent_id, req=req, now=now_log)
+                            alog.remove(k, now=now_log)
                     else:
                         cold += 1
 
@@ -290,7 +382,7 @@ class CalibratedNVMeKVServer:
 
                 while len(self._gpu_lru) > self.gpu_cap_blocks:
                     ev_k, ev_aid = self._gpu_lru.popitem(last=False)
-                    self._cpu_insert(ev_k, ev_aid)
+                    self._cpu_insert(ev_k, ev_aid, req)
 
                 self.total_gpu_hits += gpu_h
                 self.total_cpu_hits += cpu_h
@@ -329,6 +421,9 @@ class CalibratedNVMeKVServer:
         )
 
     def close(self) -> None:
+        if self._alog is not None:
+            self._alog.close()
+            self._alog = None
         if self._write_buf is not None:
             self._write_buf.close()
             self._write_buf = None

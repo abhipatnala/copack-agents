@@ -1,7 +1,7 @@
 % references.bib: the entries that main.tex cites, and no others.
-% Written by make_bib.py. Each entry is a byte-for-byte copy of the entry in
-% the merged, source-checked bibliography. Do not edit an entry here: change
-% the merged file and run make_bib.py again. x-* fields are ignored by BibTeX.
+% Written by make_bib.py. Each entry is a copy of the entry in the merged,
+% source-checked bibliography, without its x- fields. Do not edit an entry
+% here: change the merged file and run make_bib.py again.
 
 @inproceedings{abhyankar2024infercept,
   author        = {Abhyankar, Reyna and He, Zijian and Srivatsa, Vikranth and Zhang, Hao and Zhang, Yiying},
@@ -18,8 +18,6 @@
   primaryClass  = {cs.LG},
   url           = {https://proceedings.mlr.press/v235/abhyankar24a.html},
   editor        = {Salakhutdinov, Ruslan and Kolter, Zico and Heller, Katherine and Weller, Adrian and Oliver, Nuria and Scarlett, Jonathan and Berkenkamp, Felix},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2402.01869 https://proceedings.mlr.press/v235/abhyankar24a.html},
 }
 
 @inproceedings{agache2020firecracker,
@@ -32,7 +30,19 @@
   month      = feb,
   year       = {2020},
   url        = {https://www.usenix.org/conference/nsdi20/presentation/agache},
-  x-verified = {2026-12-18 OK https://www.usenix.org/conference/nsdi20/presentation/agache},
+}
+
+@inproceedings{ao2022faasnap,
+  author     = {Ao, Lixiang and Porter, George and Voelker, Geoffrey M.},
+  title      = {{FaaSnap}: {FaaS} made fast using snapshot-based {VMs}},
+  booktitle  = {Proceedings of the Seventeenth European Conference on Computer Systems},
+  series     = {EuroSys '22},
+  pages      = {730--746},
+  publisher  = {ACM},
+  month      = mar,
+  year       = {2022},
+  doi        = {10.1145/3492321.3524270},
+  url        = {https://doi.org/10.1145/3492321.3524270},
 }
 
 @misc{aws2026lambdamicrovms,
@@ -42,8 +52,6 @@
   url          = {https://docs.aws.amazon.com/lambda/latest/dg/lambda-microvms-guide.html},
   year         = {2026},
   note         = {Accessed 2026-12-18.},
-  x-note       = {Pages: lambda-microvms-guide.html, microvms-how-it-works.html, microvms-launching.html, microvms-images.html, microvms-images-snapshots.html, microvms-best-practices.html, microvms-integrations-claude-managed-agents.html (the "sub-second to single-digit seconds" phrase, row "Snapshot-based boot")},
-  x-verified   = {2026-12-18 FIXED https://docs.aws.amazon.com/lambda/latest/dg/lambda-microvms-guide.html},
 }
 
 @article{belady1966study,
@@ -57,8 +65,6 @@
   year       = {1966},
   doi        = {10.1147/sj.52.0078},
   url        = {https://doi.org/10.1147/sj.52.0078},
-  x-note     = {Same work as belady1966min in paper/references.bib},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1147/sj.52.0078},
 }
 
 @misc{bian2026tokencake,
@@ -70,9 +76,20 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.DC},
   url           = {https://arxiv.org/abs/2510.18586},
-  x-note        = {v5; arXiv comment: Accepted at EuroSys '27},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2510.18586},
+  note          = {Accepted at EuroSys '27},
+}
+
+@inproceedings{cadden2020seuss,
+  author     = {Cadden, James and Unger, Thomas and Awad, Yara and Dong, Han and Krieger, Orran and Appavoo, Jonathan},
+  title      = {{SEUSS}: skip redundant paths to make serverless fast},
+  booktitle  = {Proceedings of the Fifteenth European Conference on Computer Systems},
+  series     = {EuroSys '20},
+  pages      = {1--15},
+  publisher  = {ACM},
+  month      = apr,
+  year       = {2020},
+  doi        = {10.1145/3342195.3392698},
+  url        = {https://doi.org/10.1145/3342195.3392698},
 }
 
 @misc{can2026ambar,
@@ -84,8 +101,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.OS},
   url           = {https://arxiv.org/abs/2611.35212},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2611.35212},
 }
 
 @misc{chang2026llminferenceagenticworkloads,
@@ -97,8 +112,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.OS},
   url           = {https://arxiv.org/abs/2608.15127},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2608.15127},
 }
 
 @inproceedings{chen2019parties,
@@ -110,7 +123,6 @@
   year       = {2019},
   doi        = {10.1145/3297858.3304005},
   url        = {https://doi.org/10.1145/3297858.3304005},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3297858.3304005},
 }
 
 @misc{cheng2026cotail,
@@ -122,7 +134,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.DC},
   url           = {https://arxiv.org/abs/2609.05425},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2609.05425},
 }
 
 @inproceedings{demers1989wfq,
@@ -136,7 +147,33 @@
   year       = {1989},
   doi        = {10.1145/75246.75248},
   url        = {https://doi.org/10.1145/75246.75248},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/75246.75248},
+}
+
+@misc{e2b2026persistence,
+  author       = {{E2B}},
+  title        = {Sandbox persistence; How long does a sandbox live?},
+  year         = {2026},
+  howpublished = {E2B documentation},
+  url          = {https://docs.e2b.dev/sandbox/persistence},
+  note         = {Accessed 2026-12-18},
+}
+
+@misc{firecracker2026fdtablesrc,
+  author       = {{Firecracker contributors}},
+  title        = {{Firecracker} v1.11.0 source: \texttt{resize\_fdtable} in src/firecracker/src/main.rs},
+  year         = {2025},
+  howpublished = {GitHub repository, tag v1.11.0},
+  url          = {https://github.com/firecracker-microvm/firecracker/blob/v1.11.0/src/firecracker/src/main.rs},
+  note         = {Accessed 2026-12-19},
+}
+
+@misc{firecracker2026hugepagesdoc,
+  author       = {{Firecracker contributors}},
+  title        = {Backing Guest Memory by Huge Pages (docs/hugepages.md)},
+  year         = {2026},
+  howpublished = {{Firecracker} repository documentation, main branch at commit 3478dd5},
+  url          = {https://github.com/firecracker-microvm/firecracker/blob/3478dd544fcbbd55a535e573049fbfadb797b04d/docs/hugepages.md},
+  note         = {Accessed 2026-12-19. The sentence cited is in the document from tag v1.13.0 on. At tag v1.11.0 the document says only that differential snapshots track write accesses to guest memory at 4K granularity},
 }
 
 @misc{firecracker2026snapshotdoc,
@@ -146,7 +183,26 @@
   howpublished = {GitHub repository documentation, main branch},
   url          = {https://github.com/firecracker-microvm/firecracker/blob/main/docs/snapshotting/snapshot-support.md},
   note         = {Accessed 2026-12-18},
-  x-verified   = {2026-12-18 OK https://github.com/firecracker-microvm/firecracker/blob/main/docs/snapshotting/snapshot-support.md},
+}
+
+@misc{fly2026suspend,
+  author       = {{Fly.io}},
+  title        = {Machine Suspend and Resume; {Fly.io} Resource Pricing},
+  year         = {2026},
+  howpublished = {Fly.io documentation},
+  url          = {https://docs.fly.io/reference/suspend-resume},
+  note         = {Accessed 2026-12-18},
+}
+
+@misc{hong2026agentlens,
+  author        = {Wentao Hong},
+  title         = {{AgentLens}: Framework-Aware Characterization and Resource Control for Heterogeneous {LLM} Agents},
+  year          = {2026},
+  howpublished  = {arXiv:2610.25231 [cs.OS]},
+  eprint        = {2610.25231},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.OS},
+  url           = {https://arxiv.org/abs/2610.25231},
 }
 
 @article{huang2026trenvx,
@@ -163,7 +219,6 @@
   url        = {https://doi.org/10.1145/3805475},
   eprint     = {2509.09525},
   archivePrefix = {arXiv},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3805475},
 }
 
 @misc{jaiswal2026triplekv,
@@ -175,9 +230,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.DC},
   url           = {https://arxiv.org/abs/2611.25112},
-  x-note        = {v2, 21 Nov 2026},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2611.25112},
 }
 
 @misc{kim2026mooring,
@@ -189,8 +241,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.OS},
   url           = {https://arxiv.org/abs/2612.21578},
-  x-read        = {skim},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2612.21578},
 }
 
 @inproceedings{kwon2023pagedattention,
@@ -203,8 +253,29 @@
   year       = {2023},
   doi        = {10.1145/3600006.3613165},
   url        = {https://doi.org/10.1145/3600006.3613165},
-  x-note     = {Same work as kwon2023vllm in paper/references.bib},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3600006.3613165},
+}
+
+@inproceedings{lazarev2024sabre,
+  author     = {Nikita Lazarev and Varun Gohil and James Tsai and Andy Anderson and Bhushan Chitlur and Zhiru Zhang and Christina Delimitrou},
+  title      = {Sabre: {Hardware-Accelerated} Snapshot Compression for Serverless {MicroVMs}},
+  booktitle  = {18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24)},
+  pages      = {1--18},
+  publisher  = {USENIX Association},
+  address    = {Santa Clara, CA},
+  month      = jul,
+  year       = {2024},
+  url        = {https://www.usenix.org/conference/osdi24/presentation/lazarev},
+}
+
+@misc{li2026agentzip,
+  author        = {Mengming Li and Ceyu XU and Qijun Zhang and Jiangnan Yu and Xiangfeng Sun and Haohui Mai and Zhiyao Xie},
+  title         = {Memory Compression for High-Fanout Agent Sandboxes},
+  year          = {2026},
+  howpublished  = {arXiv:2609.11294 [cs.AI]},
+  eprint        = {2609.11294},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2609.11294},
 }
 
 @misc{li2026continuum,
@@ -216,9 +287,17 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.OS},
   url           = {https://arxiv.org/abs/2511.02230},
-  x-note        = {v7, 8 Sep 2026; PDF header carries a PVLDB 20(1) 2027 template with placeholder pages},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2511.02230},
+}
+
+@misc{li2026saria,
+  author        = {Hui Li and Qihui Zhou and Xiao Yan and Shumeng Zhang and Zijie Dai and Zequn Gong and Mingcong Song and Guoping Long and Hongjie Si and James Cheng},
+  title         = {{SARIA}: Persistence-Aware {KV} Caching with Coordinated {DRAM}--{SSD} Reload for {LLM} Agents},
+  year          = {2026},
+  howpublished  = {arXiv:2610.31169 [cs.OS]},
+  eprint        = {2610.31169},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.OS},
+  url           = {https://arxiv.org/abs/2610.31169},
 }
 
 @misc{li2026tidesand,
@@ -230,8 +309,17 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.OS},
   url           = {https://arxiv.org/abs/2611.31118},
-  x-read        = {skim},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2611.31118},
+}
+
+@misc{ling2026coordinatedkvcacheresidency,
+  author        = {Chaofan Ling and Xuebing Yu and Yingquan Wang and Entong Li and Shihao Zhang and Lina Lu and Rongzhao Zhang and Shiliang Fan and Cong Pan and Xianggen Cheng and Li Zeng},
+  title         = {Coordinated {KV} Cache Residency and Adaptive Prefix Eviction for Agentic {LLM} Serving},
+  year          = {2026},
+  howpublished  = {arXiv:2612.16206 [cs.DC]},
+  eprint        = {2612.16206},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.DC},
+  url           = {https://arxiv.org/abs/2612.16206},
 }
 
 @misc{linux_cgroupv2,
@@ -239,8 +327,6 @@
   title      = {Control Group v2},
   url        = {https://docs.kernel.org/admin-guide/cgroup-v2.html},
   note       = {{Linux} 7.4.0-rc7 docs, accessed 2026-12-18},
-  x-note     = {Sections on memory.reclaim, memory.swap.max and memory.stat (kernel, pagetables, sec\_pagetables, slab\_reclaimable).},
-  x-verified = {2026-12-18 OK https://docs.kernel.org/admin-guide/cgroup-v2.html},
 }
 
 @misc{linux_psi,
@@ -248,7 +334,6 @@
   title      = {{PSI} -- Pressure Stall Information},
   url        = {https://docs.kernel.org/accounting/psi.html},
   note       = {{Linux} 7.4.0-rc7 docs, accessed 2026-12-18},
-  x-verified = {2026-12-18 OK https://docs.kernel.org/accounting/psi.html},
 }
 
 @misc{linux_userfaultfd,
@@ -256,7 +341,6 @@
   title      = {Userfaultfd},
   url        = {https://docs.kernel.org/admin-guide/mm/userfaultfd.html},
   note       = {{Documentation} for Linux 7.4.0-rc7, accessed 2026-12-18},
-  x-verified = {2026-12-18 FIXED https://docs.kernel.org/admin-guide/mm/userfaultfd.html},
 }
 
 @misc{linux_zswap,
@@ -264,7 +348,6 @@
   title      = {zswap},
   url        = {https://docs.kernel.org/admin-guide/mm/zswap.html},
   note       = {{Linux} 7.4.0-rc7 docs, accessed 2026-12-18},
-  x-verified = {2026-12-18 OK https://docs.kernel.org/admin-guide/mm/zswap.html},
 }
 
 @article{liu1973edf,
@@ -279,7 +362,28 @@
   year       = {1973},
   doi        = {10.1145/321738.321743},
   url        = {https://doi.org/10.1145/321738.321743},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/321738.321743},
+}
+
+@misc{liu2025lmcache,
+  author        = {Yuhan Liu and Yihua Cheng and Jiayi Yao and Yuwei An and Xiaokun Chen and Shaoting Feng and Yuyang Huang and Samuel Shen and Rui Zhang and Kuntai Du and Junchen Jiang},
+  title         = {{LMCache}: An Efficient {KV} Cache Layer for Enterprise-Scale {LLM} Inference},
+  year          = {2025},
+  howpublished  = {arXiv:2510.09665 [cs.LG]},
+  eprint        = {2510.09665},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.LG},
+  url           = {https://arxiv.org/abs/2510.09665},
+}
+
+@misc{liu2026agenticcodingwildcharacterizing,
+  author        = {Banruo Liu and Haoran Qiu and {\'I}{\~n}igo Goiri and Rodrigo Fonseca and Ricardo Bianchini and Esha Choukse},
+  title         = {Agentic Coding in the Wild: Characterizing {GitHub} {Copilot} Traces at Production Scale},
+  year          = {2026},
+  howpublished  = {arXiv:2608.00101 [cs.AI]},
+  eprint        = {2608.00101},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2608.00101},
 }
 
 @misc{liu2026agingcp,
@@ -291,7 +395,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.DC},
   url           = {https://arxiv.org/abs/2606.09061},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2606.09061},
 }
 
 @inproceedings{lo2015heracles,
@@ -303,7 +406,6 @@
   year       = {2015},
   doi        = {10.1145/2749469.2749475},
   url        = {https://doi.org/10.1145/2749469.2749475},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/2749469.2749475},
 }
 
 @inproceedings{luo2026agentix-nsdi,
@@ -317,8 +419,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.LG},
   url           = {https://www.usenix.org/conference/nsdi26/presentation/luo},
-  x-read        = {full},
-  x-verified    = {2026-12-18 FIXED https://export.arxiv.org/api/query?id_list=2502.13965 https://www.usenix.org/conference/nsdi26/presentation/luo},
 }
 
 @inproceedings{pan2025kvflow,
@@ -332,9 +432,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.DC},
   url           = {https://doi.org/10.52202/085713-4208},
-  x-note        = {Author order from Crossref (NeurIPS); arXiv v1 lists Hu before Shen},
-  x-read        = {full},
-  x-verified    = {2026-12-18 FIXED https://api.crossref.org/works/10.52202/085713-4208 https://export.arxiv.org/api/query?id_list=2507.07400},
 }
 
 @article{parekh1993gps,
@@ -349,7 +446,6 @@
   year       = {1993},
   doi        = {10.1109/90.234856},
   url        = {https://doi.org/10.1109/90.234856},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1109/90.234856},
 }
 
 @misc{shao2026efficientagent,
@@ -361,8 +457,38 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.DC},
   url           = {https://arxiv.org/abs/2609.33762},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2609.33762},
+}
+
+@inproceedings{sheng2024vtc,
+  author     = {Ying Sheng and Shiyi Cao and Dacheng Li and Banghua Zhu and Zhuohan Li and Danyang Zhuo and Joseph E. Gonzalez and Ion Stoica},
+  title      = {Fairness in Serving Large Language Models},
+  booktitle  = {18th USENIX Symposium on Operating Systems Design and Implementation (OSDI 24)},
+  pages      = {965--988},
+  publisher  = {USENIX Association},
+  year       = {2024},
+  url        = {https://www.usenix.org/conference/osdi24/presentation/sheng},
+}
+
+@misc{tiwari2026cachewiseunderstandingworkloadsoptimizing,
+  author        = {Shubham Tiwari and Tapan Chugh and Nash Rickert and Simon Peter and Ratul Mahajan and Haiying Shen},
+  title         = {{CacheWise}: Understanding Workloads and Optimizing {KVCache} Management for Efficiently Serving {LLM} Coding Agents},
+  year          = {2026},
+  howpublished  = {arXiv:2606.16824 [cs.DC]},
+  eprint        = {2606.16824},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.DC},
+  url           = {https://arxiv.org/abs/2606.16824},
+}
+
+@misc{tumkur2026kvplacement,
+  author        = {Srikanta Datta Tumkur and Jay Iyer and Mehar Simhadri and Sai Pavan Kumar and Sai Kapil Kumar and Ramesh Nampelly},
+  title         = {Where Should the {KV} Cache Live? Placement Policies Across {GPU}, {CPU}, and {SSD} for Long-Lived Sessions},
+  year          = {2026},
+  howpublished  = {arXiv:2609.16215 [cs.AI]},
+  eprint        = {2609.16215},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2609.16215},
 }
 
 @inproceedings{ustiugov2021reap,
@@ -376,7 +502,6 @@
   year       = {2021},
   doi        = {10.1145/3445814.3446714},
   url        = {https://doi.org/10.1145/3445814.3446714},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3445814.3446714},
 }
 
 @misc{vllm2026kvoffloading,
@@ -386,8 +511,15 @@
   howpublished = {vLLM documentation},
   url          = {https://docs.vllm.ai/en/v0.35.0/features/kv_offloading_usage/},
   note         = {Accessed 2026-12-18},
-  x-note       = {Read 2026-12-18; OffloadingConnector, TieringOffloadingSpec, built-in lru/arc CPU-tier policies, out-of-tree CachePolicy, CPU chunk eviction metrics},
-  x-verified   = {2026-12-18 OK https://docs.vllm.ai/en/v0.35.0/features/kv_offloading_usage/},
+}
+
+@misc{vllm2026rfc68079,
+  key          = {vLLM RFC 68079},
+  title        = {{[RFC]}: Keep agent {KV} in the {CPU} offload tier across tool calls, using client hints},
+  year         = {2026},
+  howpublished = {GitHub issue 68079, vllm-project/vllm, opened 2026-11-17},
+  url          = {https://github.com/vllm-project/vllm/issues/68079},
+  note         = {Accessed 2026-12-19},
 }
 
 @misc{vllm2026security,
@@ -397,7 +529,6 @@
   howpublished = {vLLM documentation (latest), page dated December 16, 2026},
   url          = {https://docs.vllm.ai/en/latest/usage/security/},
   note         = {Accessed 2026-12-18},
-  x-verified   = {2026-12-18 OK https://docs.vllm.ai/en/latest/usage/security/},
 }
 
 @inproceedings{weiner2022tmo,
@@ -409,7 +540,28 @@
   year       = {2022},
   doi        = {10.1145/3503222.3507731},
   url        = {https://doi.org/10.1145/3503222.3507731},
-  x-verified = {2026-12-18 OK https://api.crossref.org/works/10.1145/3503222.3507731},
+}
+
+@misc{xia2026mori,
+  author        = {Tian Xia and Yi Xu and Hanchen Li and Zhifei Li and Xiaokun Chen and Hao Kang and Yifan Qiao and Ion Stoica},
+  title         = {Idleness is Relative: Exploiting Tool-Call Idle Windows for Offloading in Agentic Systems with {MORI}},
+  year          = {2026},
+  howpublished  = {arXiv:2606.00866 [cs.OS]},
+  eprint        = {2606.00866},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.OS},
+  url           = {https://arxiv.org/abs/2606.00866},
+}
+
+@misc{zhang2026cachescout,
+  author        = {Rui Zhang and Chaeeun Kim and Kuntai Du and Yuhan Liu and Shaoting Feng and Yi Zhong and Cheng-Wei Ching and Junchen Jiang and Liting Hu},
+  title         = {Learning Agent Execution for {KV-Cache} Management in Agentic Serving},
+  year          = {2026},
+  howpublished  = {arXiv:2608.14624 [cs.AI]},
+  eprint        = {2608.14624},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.AI},
+  url           = {https://arxiv.org/abs/2608.14624},
 }
 
 @misc{zhang2026tenonagent,
@@ -421,8 +573,6 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.OS},
   url           = {https://arxiv.org/abs/2611.00051},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2611.00051},
 }
 
 @misc{zhao2026interlace,
@@ -434,6 +584,54 @@
   archivePrefix = {arXiv},
   primaryClass  = {cs.DC},
   url           = {https://arxiv.org/abs/2612.20381},
-  x-read        = {full},
-  x-verified    = {2026-12-18 OK https://export.arxiv.org/api/query?id_list=2612.20381},
+}
+
+@misc{zheng2024inputsnatch,
+  author        = {Zheng, Xinyao and Han, Husheng and Shi, Shangyi and Fang, Qiyan and Du, Zidong and Hu, Xing and Guo, Qi},
+  title         = {{InputSnatch}: Stealing Input in {LLM} Services via Timing Side-Channel Attacks},
+  year          = {2024},
+  howpublished  = {arXiv:2411.18191 [cs.CR]},
+  eprint        = {2411.18191},
+  archivePrefix = {arXiv},
+  primaryClass  = {cs.CR},
+  url           = {https://arxiv.org/abs/2411.18191},
+}
+
+@inproceedings{saxena2022medes,
+  author     = {Saxena, Divyanshu and Ji, Tao and Singhvi, Arjun and Khalid, Junaid and Akella, Aditya},
+  title      = {Memory deduplication for serverless computing with {Medes}},
+  booktitle  = {Proceedings of the Seventeenth European Conference on Computer Systems},
+  series     = {EuroSys '22},
+  pages      = {714--729},
+  publisher  = {ACM},
+  year       = {2022},
+  doi        = {10.1145/3492321.3524272},
+  url        = {https://doi.org/10.1145/3492321.3524272},
+}
+
+@misc{firecracker2026snapshotdocv111,
+  author       = {{Firecracker contributors}},
+  title        = {{Firecracker} Snapshotting (docs/snapshotting/snapshot-support.md)},
+  year         = {2025},
+  howpublished = {{Firecracker} repository documentation, tag v1.11.0},
+  url          = {https://github.com/firecracker-microvm/firecracker/blob/v1.11.0/docs/snapshotting/snapshot-support.md},
+  note         = {Accessed 2026-12-19},
+}
+
+@misc{firecracker2026balloondoc,
+  author       = {{Firecracker contributors}},
+  title        = {{Firecracker} balloon device (docs/ballooning.md)},
+  year         = {2026},
+  howpublished = {{Firecracker} repository documentation, main branch at commit 3478dd5},
+  url          = {https://github.com/firecracker-microvm/firecracker/blob/3478dd544fcbbd55a535e573049fbfadb797b04d/docs/ballooning.md},
+  note         = {Accessed 2026-12-19. The document at tag v1.11.0 does not describe free page reporting},
+}
+
+@book{gorman2004understanding,
+  author       = {Mel Gorman},
+  title        = {Understanding the {Linux} Virtual Memory Manager},
+  publisher    = {Prentice Hall},
+  year         = {2004},
+  url          = {https://www.kernel.org/doc/gorman/html/understand/understand014.html},
+  note         = {Section 11.2, Mapping Page Table Entries to Swap Entries. Accessed 2026-12-19},
 }

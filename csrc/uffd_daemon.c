@@ -9,6 +9,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/file.h>
 #include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <sys/socket.h>
@@ -66,6 +67,7 @@ typedef struct {
 } pager_stats_t;
 
 static volatile sig_atomic_t g_stop = 0;
+static uint64_t g_bad_page = UINT64_MAX; /* page index of the last fatal error */
 
 static void handle_signal(int sig) {
     (void)sig;
@@ -207,12 +209,92 @@ static int find_region_for_offset(const fc_mem_region_t *regions, int nreg, uint
     return -1;
 }
 
+/* Exit codes: 0 clean stop, 1 setup error, 3 snapshot integrity error (the
+ * snapshot must not be served), 4 read error, 5 userfaultfd error. */
+#define EXIT_INTEGRITY 3
+#define EXIT_READ_ERR  4
+#define EXIT_UFFD_ERR  5
+#define READ_RETRIES   3
+
+static uint64_t now_ns(void) {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+static uint64_t g_gate_stale_ns = 120ULL * 1000000000ULL;
+
+static bool io_gate_busy(const coloc_io_gate_t *gate) {
+    if (!gate) return false;
+    if (__atomic_load_n(&gate->active_kv_reads, __ATOMIC_ACQUIRE) <= 0) return false;
+    /* Same rule as NVMeIOGate.yield_if_kv_busy(): a holder that last entered
+     * more than the stale timeout ago is treated as crashed. */
+    if (g_gate_stale_ns > 0) {
+        uint64_t last = __atomic_load_n(&gate->last_kv_ns, __ATOMIC_RELAXED);
+        uint64_t now = now_ns();
+        if (last > 0 && now > last && (now - last) > g_gate_stale_ns) return false;
+    }
+    return true;
+}
+
+static inline bool page_is_zero(const uint8_t *p) {
+    uint64_t first;
+    memcpy(&first, p, sizeof(first));
+    return first == 0 && memcmp(p, p + sizeof(first), PAGE_SIZE_4K - sizeof(first)) == 0;
+}
+
+/* True when [off, off + 4 KiB) of the delta holds no data (a hole or past EOF).
+ * A filesystem without SEEK_DATA reports the whole file as data. */
+static bool delta_page_is_hole(int fd, uint64_t off) {
+#ifdef SEEK_DATA
+    off_t d = lseek(fd, (off_t)off, SEEK_DATA);
+    if (d < 0) return errno == ENXIO;
+    return (uint64_t)d >= off + PAGE_SIZE_4K;
+#else
+    (void)fd;
+    (void)off;
+    return false;
+#endif
+}
+
+/* Walk every run of set bits and require data behind all of it.
+ * Returns the first bad page index, or UINT64_MAX when the delta is sound. */
+static uint64_t first_hole_behind_bit(int delta_fd, uint64_t delta_size,
+                                      const uint8_t *bm, uint64_t total_pages) {
+    uint64_t data_end = 0; /* [.., data_end) is known to be data */
+    for (uint64_t p = 0; p < total_pages; p++) {
+        if ((p & 7U) == 0 && bm[p >> 3] == 0) {
+            p += 7;
+            continue;
+        }
+        if ((bm[p >> 3] & (uint8_t)(1U << (p & 7U))) == 0) continue;
+        uint64_t off = p * PAGE_SIZE_4K;
+        if (delta_fd < 0 || off + PAGE_SIZE_4K > delta_size) return p;
+        if (off + PAGE_SIZE_4K <= data_end) continue;
+#ifdef SEEK_DATA
+        off_t d = lseek(delta_fd, (off_t)off, SEEK_DATA);
+        if (d < 0) {
+            if (errno == ENXIO) return p;
+            return UINT64_MAX; /* SEEK_DATA unsupported here: cannot check */
+        }
+        if ((uint64_t)d != off) return p;
+        off_t h = lseek(delta_fd, (off_t)off, SEEK_HOLE);
+        if (h < 0) return UINT64_MAX;
+        if ((uint64_t)h < off + PAGE_SIZE_4K) return p;
+        data_end = (uint64_t)h;
+#endif
+    }
+    return UINT64_MAX;
+}
+
 static ssize_t pread_full_aligned(int fd, void *buf, size_t len, uint64_t off) {
     size_t done = 0;
+    int tries = 0;
     while (done < len) {
         ssize_t r = pread(fd, (uint8_t *)buf + done, len - done, (off_t)(off + done));
         if (r < 0) {
             if (errno == EINTR) continue;
+            if (errno == EIO && ++tries < READ_RETRIES) continue;
             return -1;
         }
         if (r == 0) {
@@ -234,6 +316,12 @@ static int copy_range_to_guest(int uffd, int golden_fd, int delta_fd,
                                pager_stats_t *stats) {
     size_t len = (size_t)(n_pages * PAGE_SIZE_4K);
     uint64_t src_size = from_delta ? delta_size : golden_size;
+
+    if (from_delta && (delta_fd < 0 || file_off + len > src_size)) {
+        /* A set bit that points past the end of the delta: never serve zeros. */
+        g_bad_page = file_off / PAGE_SIZE_4K;
+        return -3;
+    }
 
     if (zero_fastpath && file_off >= src_size) {
         struct uffdio_zeropage zp;
@@ -259,9 +347,21 @@ static int copy_range_to_guest(int uffd, int golden_fd, int delta_fd,
             ssize_t r = pread_full_aligned(fd, io_buf, len, file_off);
             if (r < 0) {
                 perror("pread");
-                return -1;
+                g_bad_page = file_off / PAGE_SIZE_4K;
+                return -4;
             }
             stats->read_bytes += (uint64_t)r;
+            if (from_delta) {
+                /* A real zero page is stored as data. An all-zero read that
+                 * comes from a hole means the bitmap points at nothing. */
+                for (uint64_t k = 0; k < n_pages; k++) {
+                    if (page_is_zero((const uint8_t *)io_buf + k * PAGE_SIZE_4K) &&
+                        delta_page_is_hole(fd, file_off + k * PAGE_SIZE_4K)) {
+                        g_bad_page = file_off / PAGE_SIZE_4K + k;
+                        return -3;
+                    }
+                }
+            }
         }
     }
 
@@ -296,7 +396,8 @@ static void usage(const char *prog) {
     fprintf(stderr,
             "Usage: %s --sock PATH --golden PATH --delta PATH --bitmap PATH\n"
             "          [--io-gate PATH] [--hot-bitmap PATH] [--cluster-kb N]\n"
-            "          [--prefetch-hot] [--zero-fastpath] [--stats-out PATH]\n",
+            "          [--prefetch-hot] [--zero-fastpath] [--stats-out PATH]\n"
+            "          [--verify-holes] [--gate-stale-ms N]\n",
             prog);
 }
 
@@ -311,6 +412,7 @@ int main(int argc, char **argv) {
     int cluster_kb = 4;
     bool prefetch_hot = false;
     bool zero_fastpath = false;
+    bool verify_holes = false;
 
     for (int i = 1; i < argc; i++) {
         if (strcmp(argv[i], "--sock") == 0 && i + 1 < argc) {
@@ -333,6 +435,11 @@ int main(int argc, char **argv) {
             prefetch_hot = true;
         } else if (strcmp(argv[i], "--zero-fastpath") == 0) {
             zero_fastpath = true;
+        } else if (strcmp(argv[i], "--verify-holes") == 0) {
+            verify_holes = true;
+        } else if (strcmp(argv[i], "--gate-stale-ms") == 0 && i + 1 < argc) {
+            long ms = strtol(argv[++i], NULL, 10);
+            g_gate_stale_ns = (ms > 0) ? (uint64_t)ms * 1000000ULL : 0;
         } else {
             usage(argv[0]);
             return 2;
@@ -361,6 +468,12 @@ int main(int argc, char **argv) {
     (void)stats_out_path;
     (void)prefetch_hot;
     (void)zero_fastpath;
+    (void)verify_holes;
+    (void)now_ns;
+    (void)io_gate_busy;
+    (void)page_is_zero;
+    (void)delta_page_is_hole;
+    (void)first_hole_behind_bit;
     (void)cluster_pages;
     (void)bm_test;
     (void)bm_set;
@@ -401,6 +514,26 @@ int main(int argc, char **argv) {
         }
     }
 
+    /* Hold a shared lock on the delta for as long as it is served. merge_diff
+     * takes the exclusive lock, so no merge can rewrite pages under a running
+     * pager, and the pager cannot start while a merge is still running. */
+    if (delta_fd >= 0 && flock(delta_fd, LOCK_SH | LOCK_NB) != 0) {
+        fprintf(stderr, "uffd_daemon: REFUSE %s: a merge is still running on the delta\n", delta_path);
+        return EXIT_INTEGRITY;
+    }
+
+    /* A committed but unfinished merge (<delta>.redo) means the delta, the
+     * bitmap and the vmstate may belong to different generations. Refuse. */
+    char redo_path[1200];
+    struct stat rst;
+    if (snprintf(redo_path, sizeof(redo_path), "%s.redo", delta_path) < (int)sizeof(redo_path) &&
+        lstat(redo_path, &rst) == 0) {
+        fprintf(stderr,
+                "uffd_daemon: REFUSE %s: unfinished merge journal %s; run merge_diff --recover first\n",
+                delta_path, redo_path);
+        return EXIT_INTEGRITY;
+    }
+
     int bm_fd = open(bitmap_path, O_RDONLY | O_NOFOLLOW);
     uint8_t *dirty_bm = NULL;
     if (bm_fd >= 0) {
@@ -408,6 +541,41 @@ int main(int argc, char **argv) {
         if (fstat(bm_fd, &bst) == 0 && (size_t)bst.st_size >= bm_bytes && bm_bytes > 0) {
             void *p = mmap(NULL, bm_bytes, PROT_READ, MAP_SHARED, bm_fd, 0);
             if (p != MAP_FAILED) dirty_bm = (uint8_t *)p;
+        }
+    }
+    if (dirty_bm == NULL && bm_bytes > 0) {
+        /* Without the bitmap every page would be served from golden. */
+        fprintf(stderr, "uffd_daemon: REFUSE %s: dirty bitmap %s is missing or too short\n",
+                delta_path, bitmap_path);
+        return EXIT_INTEGRITY;
+    }
+    if (dirty_bm != NULL) {
+        /* Always: no set bit may point past the end of the delta (O(bitmap)). */
+        uint64_t hi = UINT64_MAX;
+        for (size_t b = bm_bytes; b-- > 0;) {
+            if (dirty_bm[b] != 0) {
+                for (int bit = 7; bit >= 0; bit--) {
+                    if (dirty_bm[b] & (uint8_t)(1U << bit)) {
+                        hi = (uint64_t)b * 8ULL + (uint64_t)bit;
+                        break;
+                    }
+                }
+                break;
+            }
+        }
+        uint64_t bad = UINT64_MAX;
+        if (hi != UINT64_MAX && hi < total_pages &&
+            (delta_fd < 0 || (hi + 1) * PAGE_SIZE_4K > delta_size)) {
+            bad = hi;
+        } else if (verify_holes) {
+            bad = first_hole_behind_bit(delta_fd, delta_size, dirty_bm, total_pages);
+        }
+        if (bad != UINT64_MAX) {
+            fprintf(stderr,
+                    "uffd_daemon: REFUSE %s: page %" PRIu64 " is marked dirty in %s but the delta holds "
+                    "no data there\n",
+                    delta_path, bad, bitmap_path);
+            return EXIT_INTEGRITY;
         }
     }
 
@@ -532,6 +700,8 @@ int main(int argc, char **argv) {
 
     pager_stats_t stats;
     memset(&stats, 0, sizeof(stats));
+    int exit_code = 0;
+    const char *exit_reason = "";
 
     uint64_t pf_cursor = 0;
     bool pf_active = prefetch_hot && (prev_hot_bm != NULL);
@@ -542,8 +712,7 @@ int main(int argc, char **argv) {
     while (!g_stop) {
         /* If prefetching has work and NVMe I/O gate is clear, use 0ms poll
          * so demand faults ALWAYS preempt prefetch immediately. */
-        bool gate_busy = (io_gate != NULL &&
-                          __atomic_load_n(&io_gate->active_kv_reads, __ATOMIC_ACQUIRE) > 0);
+        bool gate_busy = io_gate_busy(io_gate);
         int timeout_ms = (pf_active && !gate_busy) ? 0 : (pf_active ? 5 : 200);
 
         struct pollfd pfd = { .fd = uffd, .events = POLLIN };
@@ -554,8 +723,17 @@ int main(int argc, char **argv) {
         }
 
         if (pr > 0) {
-            if (pfd.revents & (POLLHUP | POLLERR | POLLNVAL)) {
+            if (pfd.revents & (POLLERR | POLLNVAL)) {
+                /* The userfaultfd is unusable (for example opened without
+                 * O_NONBLOCK). Faults would stay unserved: say so, exit non-zero. */
+                fprintf(stderr, "uffd_daemon: ERROR %s: userfaultfd poll failed (revents=0x%x)\n",
+                        delta_path, (unsigned)pfd.revents);
+                exit_code = EXIT_UFFD_ERR;
+                exit_reason = "uffd_poll_error";
                 break;
+            }
+            if (pfd.revents & POLLHUP) {
+                break; /* the VM is gone */
             }
             if (pfd.revents & POLLIN) {
                 struct uffd_msg msg;
@@ -644,6 +822,31 @@ int main(int argc, char **argv) {
                     run_pages = 1;
                 }
                 if (rc == -2) break;
+                if (rc == -3 || rc == -4 || rc == -1) {
+                    /* The fault cannot be served correctly. Leaving it pending
+                     * and carrying on would hang the vCPU without a trace, and
+                     * serving zeros would corrupt the guest. Stop loudly; the
+                     * coordinator sees the exit code and tears the VM down. */
+                    if (rc == -3) {
+                        fprintf(stderr,
+                                "uffd_daemon: FATAL %s: page %" PRIu64 " is marked dirty in %s but the "
+                                "delta holds no data there; refusing to serve zeros\n",
+                                delta_path, g_bad_page, bitmap_path);
+                        exit_code = EXIT_INTEGRITY;
+                        exit_reason = "hole_behind_bit";
+                    } else if (rc == -4) {
+                        fprintf(stderr, "uffd_daemon: FATAL %s: read error at page %" PRIu64 " (%s)\n",
+                                delta_path, g_bad_page, is_delta ? "delta" : "golden");
+                        exit_code = EXIT_READ_ERR;
+                        exit_reason = "read_error";
+                    } else {
+                        fprintf(stderr, "uffd_daemon: FATAL %s: UFFDIO_COPY failed at page %" PRIu64 "\n",
+                                delta_path, pidx);
+                        exit_code = EXIT_UFFD_ERR;
+                        exit_reason = "uffd_copy_error";
+                    }
+                    break;
+                }
                 if (rc == 0) {
                     if (run_pages > 1) {
                         stats.coalesced_extra_pages += (run_pages - 1);
@@ -710,8 +913,21 @@ int main(int argc, char **argv) {
                                          dst, start_off, run_pages, is_delta,
                                          io_buf, zero_fastpath, &stats);
             if (rc == -2) break;
-            for (uint64_t k = 0; k < run_pages; k++) {
-                bm_set(served_bm, total_pages, pf_cursor + k);
+            if (rc == -3) {
+                fprintf(stderr,
+                        "uffd_daemon: FATAL %s: page %" PRIu64 " is marked dirty in %s but the delta "
+                        "holds no data there; refusing to serve zeros\n",
+                        delta_path, g_bad_page, bitmap_path);
+                exit_code = EXIT_INTEGRITY;
+                exit_reason = "hole_behind_bit";
+                break;
+            }
+            if (rc == 0 || rc == 1) {
+                /* A failed prefetch read is not marked served: the demand
+                 * fault for that page retries and reports the error. */
+                for (uint64_t k = 0; k < run_pages; k++) {
+                    bm_set(served_bm, total_pages, pf_cursor + k);
+                }
             }
             if (rc == 0) {
                 stats.prefetch_pages += run_pages;
@@ -734,11 +950,11 @@ int main(int argc, char **argv) {
                     ",\"prefetch_pages\":%" PRIu64
                     ",\"io_gate_yields\":%" PRIu64
                     ",\"eexist_races\":%" PRIu64
-                    ",\"read_bytes\":%" PRIu64 "}\n",
+                    ",\"read_bytes\":%" PRIu64 ",\"exit_code\":%d,\"error\":\"%s\"}\n",
                     stats.demand_faults, stats.golden_pages, stats.delta_pages,
                     stats.zero_pages, stats.coalesced_extra_pages,
                     stats.prefetch_pages, stats.io_gate_yields,
-                    stats.eexist_races, stats.read_bytes);
+                    stats.eexist_races, stats.read_bytes, exit_code, exit_reason);
             close(sfd);
         }
     }
@@ -755,6 +971,6 @@ int main(int argc, char **argv) {
     if (hot_fd >= 0) close(hot_fd);
     if (gate_fd >= 0) close(gate_fd);
     unlink(sock_path);
-    return 0;
+    return exit_code;
 #endif
 }

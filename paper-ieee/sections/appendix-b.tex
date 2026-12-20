@@ -58,9 +58,9 @@ Agentix~\cite{luo2026agentix-nsdi}
 CoPack
   & \raggedright Sandbox memory; eviction order of the CPU KV tier
   & \raggedright Exits; memory kept as a delta
-  & \raggedright \pending{RW3; E-COLO-1}{Same host}
+  & \raggedright Same host, in one pilot run
   & \raggedright None: policy hook and priority field
-  & \raggedright \pending{RW4; E-MEM-4, E-KV-1}{1,024 microVMs under a 5\,GiB cap; one L4 GPU, 48--96 agents} \tabularnewline
+  & \raggedright \kformneeds{Park}{Copack}{Vms}{\pending{RW4; E-MEM-4; rows of the first kit}{\kv{Copack}{Vms} microVMs under a 5\,GiB limit; the KV order in a simulator only}}{\pv{CopackCreated} microVMs created under a 5\,GiB limit\kmixed{ (pilot, 65,536 open files)}; the KV order in a simulator only} \tabularnewline
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -91,3 +91,5 @@ CoPack
 % src: cited:li2026continuum :: 1; 8
 % src: cited:jaiswal2026triplekv :: 3000; 12; 20
 % src: cited:luo2026agentix-nsdi :: 1; 8
+% src: code:benchmarks/density_stress.py :: 5
+% src: pilot:kvm_rows.csv :: 65536

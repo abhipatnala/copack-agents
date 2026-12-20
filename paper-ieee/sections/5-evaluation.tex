@@ -1,140 +1,322 @@
-% Section V. V-A states the method. V-B to V-E are a skeleton: for each, the
-% question, the setup, the float as a placeholder with its final caption, and
-% the result sentences as \pending marks with a placeholder such as [x] for
-% each number that no run has given yet. The evaluation of the earlier draft
-% (its text, Tables I to III and Figs. 2 to 5) is in the history of this
-% folder.
+% Section V. Every experiment of the plan has a slot here or in Section II:
+% a table whose numbers are a \pendingblock, and a caption with the host
+% type, the seeds and the versions.
+% Certain slots (the first kit; rows in results/runs/<experiment id>/, through
+% analysis/out/numbers.tex): F2 and T1 of the outline are in Section II
+% (E-MEM-1 and the limit cells of E-MEM-6); F3 is Table "tab:park" here
+% (E-MEM-3, 3c, 3d and E-MEM-4), as a table; the staging-buffer sentence of
+% E-KV-3 is Table "tab:reload" here. Their working numbers are the pilot's.
+% Conditional slots: one group of experiments each, switched in
+% experiments.tex. \condslot prints the table when the group is on (and in a
+% draft build). \cond{Group}{with}{without} holds the two forms of a claim.
+% A wider form may name a conditional table; a narrower form never does.
 \section{Evaluation}
 \label{sec:eval}
 
 \subsection{Setup and Method}
 \label{sec:eval-setup}
 
-The evaluation has three parts, and each runs where it can be isolated. The memory experiments of Sections~\ref{sec:floor} and~\ref{sec:eval-freeze} run on a bare-metal host with no GPU, because they need KVM and no model. The single-factor experiments of Section~\ref{sec:eval-kv} run on a host with one GPU. Their sandboxes are plain OS processes, because these experiments need the LLM server and no KVM. The one-host experiment of Section~\ref{sec:eval-onehost} runs Firecracker sandboxes and the LLM server together on a bare-metal host with a GPU. A number is compared only with numbers from the same host.
+\knoaws{Every measurement of this paper on a real host is a \emph{pilot}: one run of a setting, or a few, with no seeds. The text and each caption give the count of runs. A pilot number is the value of one run, or the range or the mean of a few runs. It has no interval: it shows that something ran, and not how large an effect is. Only the simulation of Section~\ref{sec:eval-kv} has seeds, \sv{Seeds} for each setting.}{The measurements are of two kinds, and the text says for each number which kind it is. \emph{Seeded runs} have several seeds, and each table gives its count. On the memory side each seed runs on a machine of its own, so a mean over seeds is also a mean over machines. \emph{Pilots} ran once. A pilot number has no interval: it shows that something ran, and not how large an effect is.}\arxivonly{ Appendix~\ref{app:earlier} prints earlier single runs of idle microVMs on a second host type, which was not on AWS. They are context, and no claim of this paper rests on them.}
 
-\draftnote{Table T2 comes here: for each part, the host, the kernel, the Firecracker and vLLM versions, the model, the workload and the seeds. It waits for the provenance columns of the runs. So far only the swap pilot of Section~\ref{sec:floor} has run.}
+The memory runs of Section~\ref{sec:floor}\knoaws{}{ and Section~\ref{sec:eval-freeze}} use a bare-metal host with no GPU, because they need KVM and no model. The reload runs of Section~\ref{sec:eval-kv} use a host with one GPU and no microVM\notran{Onehost}{, and the one-host pilot of Section~\ref{sec:eval-pilots} a bare-metal host with GPUs}. A number is compared only with numbers from the same host type. Each table of a run on a real host names its host type and its \knoaws{runs}{seeds}, and each table of a GPU run also its vLLM version.\ifksimtable{} The simulator's table has neither.\fi{} \knoaws{The memory host type is \texttt{c5d.metal}, with Firecracker \texttt{v1.11.0}. The reload pilot ran on \texttt{g6.8xlarge}, with one L4 GPU, and the one-host pilot on \texttt{g4dn.metal}, with one of its T4 GPUs.}{\pending{C-MEM-4; plan of the kits, confirmed by the provenance columns of the rows}{The memory host type is \texttt{c5d.metal}, with Firecracker v1.11.0\knoaws{}{ and one machine for each seed}. The reload \knoaws{pilot ran}{sweep runs} on \texttt{g6.8xlarge}, with one L4 GPU.\cond{GpuFleet}{ The fleet cells on a GPU run on \fleethosttype{} with \fleetgpu{} and a 7B coder model\kqopt{FleetRuns}{\ksufGpuKvGb}{, with \kq{FleetRuns}{\ksufGpuKvGb}\,GiB of GPU memory for KV}.}{}\cond{Onehost}{ The one-host type is \onehosttype{}, of which the runs use one GPU.}{}}}
 
-\textbf{Workload.} The agents are scripted: a tool step does not depend on what the model wrote. \pending{C-WL; E-WL-1}{The sessions replay one day of a public trace of coding-agent sessions. Tool durations and idle times come from the trace, and the idle time between user turns is divided by a stated factor. Each agent's context is capped at the model's limit. The replay therefore has the tool waits and idle times of real sessions, and not the trace's context sizes (Section~\ref{sec:limits}). We report the distance between the replayed and the source distributions, with the token sums beside it.} \pendingnote{C-WL; E-WL-2}{a cross-check with a live agent whose actions depend on model output is conditional.}
+\textbf{Workload.} The memory runs use the test guest of Section~\ref{sec:floor}, which writes $36.5$\,MiB and runs no tool. \cond{Fleet}{The fleet experiments replay sessions of a public trace of coding-agent sessions~\cite{liu2026agenticcodingwildcharacterizing}. A fleet file holds the sessions of one window of the trace for one seed, and its replay ends at a horizon. \cond{CutFleet}{\pending{C-WL; plan of the kit, confirmed by the workload ids of the rows}{The cells on a GPU and on the one host \kqopt{FleetRuns}{\ksufHorizonS}{have a horizon of \kq{FleetRuns}{\ksufHorizonS}\,s and }run a cut form of their file. Every agent keeps its first \fleetfirstcalls{} calls. That is the largest count at which the file of every seed asks for at most 150,000 output tokens. The files of the map are not cut.}}{} The agents are scripted: a tool step does not depend on what the model wrote. Tool durations and idle times come from the trace, and the idle time between user turns is divided by a factor that each run records. A prompt is filler text with the trace's token count, cut to the model's context limit. So the replay has the tool waits and idle times of real sessions, and not their context sizes or their prompt text.}{No result of this paper comes from a replay of agent sessions. The artifact holds a harness that replays a public trace of coding-agent sessions~\cite{liu2026agenticcodingwildcharacterizing} with scripted tool steps, and we ran no experiment with it.} \cond{Replay}{\kqopt{Replay}{\ksufCachedPct}{\kqopt{Replay}{\ksufTraceCachedPct}{\pending{C-WL; E-WL-1}{In one window of one hour at \kgpuagents{} agents, in one run on a file that is not cut, the replay kept a cached share of \kq{Replay}{\ksufCachedPct}\% of its prompt tokens, against \kq{Replay}{\ksufTraceCachedPct}\% in the trace.}}}}{} \cond{Fit}{\pending{C-WL; E-WL-3}{On sessions that fit the context limit, so that no prompt is cut, each agent keeps its first \fitfirstcalls{} calls. \kpartial{FitLru,FitOurs}{\ksufKvReadGb}{\kcell{FitLru}{\ksufKvReadGb}{LRU on these sessions}{The SSD reads of KV blocks under arrival order were then \kqci{FitLru}{\ksufKvReadGb}\,GiB with LRU. }\kcell{FitOurs}{\ksufKvReadGb}{our order on these sessions}{The SSD reads of KV blocks under arrival order were then \kqci{FitOurs}{\ksufKvReadGb}\,GiB with our order. }}{The SSD reads of KV blocks under arrival order were then \kqci{FitLru}{\ksufKvReadGb}\,GiB with LRU and \kqci{FitOurs}{\ksufKvReadGb}\,GiB with our order.}\roomy{ \kifanynotrun{IdleTenLru,IdleTenOurs}{\ksufKvReadGb}{The two cells with the idle time divided by 10 did not both run.}{With the idle time divided by 10 and not by 60, and the first \idletenfirstcalls{} calls, they were \kqci{IdleTenLru}{\ksufKvReadGb}\,GiB and \kqci{IdleTenOurs}{\ksufKvReadGb}\,GiB.}} A window that holds a whole session of the trace did not run.}}{}
+% src: code:benchmarks/density_stress.py :: 36.5
 
-\textbf{Repeats.} \pending{C-KV-1, C-COLO-1, C-MEM-4; E-KV-1, E-COLO-1, E-MEM-4}{Each comparison has five seeds at first, and five more where the 95\% interval of a difference is wider than half the difference. A cell value on a ratio scale is a geometric mean over seeds, with its 95\% interval. A gain is the change between two geometric means, from runs paired by seed. We call a difference that is still inside its interval ``no difference shown''. An OOM point has three repeats.}
+\textbf{Measures.} \knoaws{}{A \emph{density} is the largest count of VMs, in batches of $8$, at which every VM so far had answered and passed its check, with no OOM kill. }\emph{Prefill} is the server's pass over the new tokens of a prompt, before the first output token. \ifkoffline The \emph{offline reference} is the least number of misses of the CPU tier for one recorded stream of block accesses, with blocks of one size.\fi{} \cond{Fleet}{\emph{TTFT} is the time from the submission of a request to its first token. \emph{Makespan} is the time from the first arrival to the end of the last session. The \emph{next-command slowdown} is, for each tool command, the time from the arrival of its turn to its end, over that time in a run with all VMs in DRAM.}{}
+% src: code:benchmarks/density_stress.py :: 8
 
-\textbf{Which run is shown.} Every run of every experiment is kept with its commit, host, versions and seed, and no result file is overwritten. Failed runs are counted and listed. A table or a figure shows all repeats or their geometric mean, never a chosen run. \draftnote{this rule is a proposal of this draft. The working numbers of Section~\ref{sec:floor} have one to three runs at each setting, and the text gives the range of the repeats.}
+\cond{Aswap}{\textbf{Swap that follows the agent's phase.} This baseline is the speculative swapping rule of TideSand~\cite{li2026tidesand}, without TideSand's admission. The rule acts when the memory in use passes $90$\% of the limit. It takes the idle VMs with the largest resident memory first, and asks the kernel to reclaim $80$\% of each to swap. It looks every $250$\,ms, and it reads a VM's swapped pages back before the VM's next turn. Our form differs from the source in three ways. It selects a VM once after each turn end. It has no admission, where the source stops admission at $80$\% of the memory. And its read-back uses another kernel interface, which waits for the pages.\ifran{Map}{\cond{AswapSignals}{ In the map, the baseline is told of the same four phases as \sys{}: the pause before a call, the LLM call, the pause after a tool and the end pause. It starts no read-back at an agent's last answer.}{}}{}}{}
+% src: cited:li2026tidesand :: 90; 80; 250
+% check: arXiv 2611.31118v1, HTML, opened for this text. Section 4.3: "Admission stops at 80% of memory capacity (Equation 4), but the sandboxes already admitted keep growing. When their growth pushes the memory in use past 90%, the scheduler selects sandboxes waiting for model responses, prioritizing those with the largest resident working sets. For each selected sandbox, the scheduler asks the kernel to reclaim 80% of the sandbox's resident memory to swap, without stopping its processes." Section 5: "The daemon samples every sandbox at 250 ms intervals"; "Speculative swapping uses the kernel's reclaim and process_madvise interfaces on the sandbox's processes". The three differences are those of the read of the baseline's code (selected once after each turn end; no admission; read-back by another interface, which waits).
 
-\subsection{Freeze Against the Alternatives}
+% The paragraph on statistics is for seeded runs. With no such run the
+% first paragraph of this subsection says all that holds for pilots.
+\knoaws{}{\textbf{Statistics.} \pending{C-MEM-4; E-MEM-1, E-MEM-3, E-MEM-4, E-MEM-6, E-KV-3; rules of the analysis for the first kit}{A density is the mean over the seeds, with the smallest and the largest value. It has no interval, and the same holds for any other count of VMs. A time or a kernel-memory size of the memory runs is a geometric mean over the seeds with its 95\% interval. A value of the reload sweep is the geometric mean over the repeats with the smallest and the largest value, and has no interval.} These runs give no gain and no ratio between two cells: we set two values side by side, each with its spread. \roomy{An interval is for the mean over the machines that ran.} \roomy{Every run is kept with its commit, host type, versions and seed. }\roomy{A failed run is listed with its cause, and a table shows all repeats, their range or their mean, never a chosen run.}}
+
+% If no run of the first set happened and no group is on, this subsection
+% holds one pilot run and nothing else. Section II reports that run, so the
+% heading, the setup, the table and the results do not print here (\knoaws),
+% and the run is reported once. Every \ref to this subsection or to its
+% table stands in a form that prints only with a run or a group.
+\knoaws{}{%
+\subsection{\kpilot{Park}{Freeze Against Stock Ways to Park a VM}{The Freeze Under the Memory Limit}}
 \label{sec:eval-freeze}
 
-\textbf{Question.} What does the exit of the VM process buy against the other ways to park an idle sandbox? What does it cost in SSD bytes and in wake time?
+% If the numbers file says that the experiment Park did not run, and a
+% group of the second set is on, the heading stays for that group's
+% paragraphs, and one sentence points to Section II in place of the
+% question, the setup, the table and the results (\kpilot, second form).
+\kpilot{Park}{%
+\textbf{Question.} Under one memory limit, how many sandboxes does \kpilot{Park}{each way to park an idle VM}{the freeze} hold, and what does it store on the SSD?
 
-\textbf{Setup.} All modes run in the harness of Section~\ref{sec:floor}, with the same golden snapshot, memory limit, reaper and admission, and the same check at wake. \pending{C-MEM-5, C-MEM-4, C-MEM-2; E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4, E-MEM-2}{Each mode creates up to 2,048 sandboxes, with five seeds for each of two guest workloads. There are six modes. The first is \sys{}. Two are stock: a full snapshot followed by an exit, and a diff snapshot merged into a full one. One is a delta that keeps the VM process alive. One is teardown with a rebuild from the golden snapshot. The last is tuned swap.} At the end of a run the harness checks every sandbox against a host-side ledger, by tag and generation.
+\textbf{Setup.} \kpilot{Park}{All modes run}{The run is} in the harness of Section~\ref{sec:floor}, with the same golden snapshot, memory limit, reaper and admission, the same check at wake, and no swap. \kpilot{Park}{\pending{C-MEM-5, C-MEM-4; E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4}{Each mode creates up to 2,048 sandboxes, or stops earlier. \sys{} runs as described and with clustered reads. Two modes are stock Firecracker: a full snapshot followed by an exit, and a diff snapshot merged into a full file. One is a delta that keeps the VM process alive and trims its clean file pages. One is teardown with a rebuild from the golden snapshot, which keeps no memory of the sandbox.}}{It creates up to \pv{CopackCreated} sandboxes, without clustered reads. The harness also has four stock ways to park an idle VM: a full snapshot followed by an exit, a diff snapshot merged into a full file, a delta that keeps the VM process alive, and teardown with a rebuild from the golden snapshot. None of them ran (Section~\ref{sec:limits}).} At the end of a run the harness checks every sandbox against a host-side ledger, by tag and generation. \cond{Tuned}{The swap modes are in Section~\ref{sec:floor}.}{\kpilot{Park}{The comparison has no swap mode: }{}Section~\ref{sec:floor} has the untuned swap baseline, and no tuned swap was run.}
 
-\begin{figure*}[t]
-  \centering
-  \wideplaceholder{\draftnote{Fig. F3, three panels. It waits for E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4 and E-MEM-2.}}
-  \caption{Six ways to park an idle sandbox under one memory limit. (a) Sandboxes created, resident and frozen at the end of a run. (b) SSD bytes written for each freeze. (c) Wake time, split into restore, admission wait and first verified touch. \pending{C-MEM-5; E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4, E-MEM-2}{Bars are geometric means over five seeds with 95\% intervals, and points are the seeds.}}
-  \label{fig:freeze}
-\end{figure*}
+% Slot F3 of the outline (E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4), as a table.
+% results/runs/E03/, E03c/, E03d/ and E04/, through numbers.tex.
+% Group Stop (E-MEM-4b, results/runs/E04b/) is one sentence of the results,
+% because its rows give a density and no other column of this table.
+% With the numbers of the kit the table has one column less (no column of OOM
+% kills: a density counts no run with a kill), and the row of the merged diff
+% snapshot prints only if the kit ran that mode.
+% It then also has the re-wake time of each mode at p50 and p95, and spans
+% both columns of the page.
+\kifdef{DiffMerged}{Vms}{\def\diffrow{Diff merged to full & \kmm{DiffMerged}{Vms} & \kv{DiffMerged}{FrozenVms} & \kv{DiffMerged}{PeakLiveVms} & \kv{DiffMerged}{SsdMbPerFreeze} & \kciopt{DiffMerged}{WakePFiveZeroMs} & \kciopt{DiffMerged}{WakePNineFiveMs} \\}}{\def\diffrow{Diff merged to full & \multicolumn{6}{l}{no run of this mode} \\}}
+\kformof{Park}{\begin{table*}[t]}{\begin{table}[t]}
+\centering
+\caption{\kformof{Park}{Ways to park an idle sandbox under a memory limit of $5$\,GiB. The density is the mean over the seeds, with the smallest and the largest value. The frozen sandboxes, the largest count of live VMs and the SSD bytes for each freeze are means over the seeds. \pending{C-MEM-5; E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4; rows of the first kit}{A re-wake time is a geometric mean over the seeds with its 95\% interval.}}{Ways to park an idle sandbox under a memory limit of $5$\,GiB, at the end of a run: sandboxes created, live and frozen, SSD space for each frozen sandbox, and OOM kills.\kmixed{ This is a pilot run at a limit of 65,536 open files.}} \kformof{Park}{\pending{C-MEM-5; E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4; plan of the first kit, confirmed by the provenance columns of its rows}{Host type \texttt{c5d.metal}, seeds: \kvz{CopackRuns}{Seeds} for \sys{}, \kvz{StockRuns}{Seeds} for the snapshot modes, \kvz{KeepAlive}{Seeds} for the delta and \kvz{Teardown}{Seeds} for teardown, no vLLM on this host.}}{Host type \texttt{c5d.metal}, \kpilot{Park}{[n] seeds}{one run, its last row with the status \texttt{ok}}, no vLLM on this host.} \pendingnote{C-MEM-4; E-MEM-4}{certain slot, first kit. Until its rows are back the first row is one run of the swap pilot, without clustered reads. The other rows have no pilot.}}
+\label{tab:park}
+\footnotesize
+\kformof{Park}{\setlength{\tabcolsep}{4pt}\pendingblock{C-MEM-5, C-MEM-4; E-MEM-3, E-MEM-3c, E-MEM-3d, E-MEM-4; rows of the first kit}{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+Mode & Density (VMs) & Frozen & Peak live & SSD (MiB) & Re-wake p50 (ms) & Re-wake p95 (ms) \\
+\midrule
+\kparkrow{\sys{}}{Copack}
+\kparkrow{\sys{}, clustered reads}{CopackClustered}
+\kparkrow{Full snapshot, exit}{FullSnapshot}
+\diffrow
+\kparkrow{Delta, process kept}{KeepAlive}
+\kparkrow{Teardown, rebuild}{Teardown}
+\bottomrule
+\end{tabular}}\kleftoutnote{Not run on any seed:}}{{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Mode & Created & Live & Frozen & SSD & OOM \\
+ & & & & (MiB) & kills \\
+\midrule
+\sys{} & \pv{CopackCreated} & \pv{CopackLiveAtTarget} & \pv{CopackFrozenAtTarget} & \pv{CopackDiskMibPerFrozenVm} & \pv{CopackOomKills} \\
+\kpilot{Park}{\sys{}, clustered reads & [n] & [n] & [n] & [b] & [n] \\
+Full snapshot, exit & [n] & [n] & [n] & [b] & [n] \\
+Diff merged to full & [n] & [n] & [n] & [b] & [n] \\
+Delta, process kept & [n] & [n] & [n] & [b] & [n] \\
+Teardown, rebuild & [n] & [n] & [n] & [b] & [n] \\}{}
+\bottomrule
+\end{tabular}}}
+\kformof{Park}{\end{table*}}{\end{table}}
+% src: code:benchmarks/density_stress.py :: 5
+% src: pilot:kvm_rows.csv :: 65536
 
+\textbf{Results.} \kformof{Park}{\pending{C-MEM-4, C-MEM-5; E-MEM-4, E-MEM-3, E-MEM-3c, E-MEM-3d; rows of the first kit}{\kifnotrun{Copack}{Vms}{Table~\ref{tab:park} has the modes that ran.}{\sys{} held \kmm{Copack}{Vms} sandboxes with at most \kmm{Copack}{PeakLiveVms} live (Table~\ref{tab:park}). The fourth admission condition of Section~\ref{sec:design-freeze} does not hold at that count of live VMs. So these are runs in which no kill was seen, and not a bound.} \kifanynotrun{FullSnapshot,Copack}{Vms}{}{The full snapshot with exit held \kmm{FullSnapshot}{Vms} sandboxes and wrote \kv{FullSnapshot}{SsdMbPerFreeze}\,MiB for each freeze, against \kv{Copack}{SsdMbPerFreeze}\,MiB for \sys{}.} \kifanynotrun{KeepAlive,Teardown}{Vms}{}{The delta that keeps the process held \kmm{KeepAlive}{Vms} sandboxes, and teardown \kmm{Teardown}{Vms}.} \kifanynotrun{Copack,FullSnapshot,KeepAlive}{Vms}{}{The other side of the trade is the re-wake time. At p50 it was \kci{Copack}{WakePFiveZeroMs}\,ms for \sys{}, \kci{FullSnapshot}{WakePFiveZeroMs}\,ms for the full snapshot and \kci{KeepAlive}{WakePFiveZeroMs}\,ms for the delta that keeps the process. The table has the p95.}}}{\sys{} created \pv{CopackCreated} sandboxes, its target, with \pv{CopackLiveMin} to \pv{CopackLiveMax} live during the run, \pv{CopackOomKills} OOM kills and a swap peak of \pv{CopackSwapPeakMb}\,MiB (Table~\ref{tab:park}; Section~\ref{sec:floor} has its peak memory). The fourth admission condition of Section~\ref{sec:design-freeze} did not hold at that count of live VMs, so this is a run in which no kill was seen, and not a bound. \kpilot{Park}{\pending{C-MEM-5; E-MEM-3, E-MEM-3c, E-MEM-3d}{The full snapshot with exit held [n] sandboxes at [b]\,MiB of SSD for each, the merged diff snapshot [n] at [b]\,MiB, the delta that keeps the process [n], and teardown [n].}}{No pilot ran the other modes.}} \cond{Stop}{\pending{C-MEM-4; E-MEM-4b}{With a target of 4,095 sandboxes and a limit of 65,536 open files, \sys{} held \kqmm{CopackStop}{Vms}.}}{The count of \sys{} is the target of the run, so the table does not say where \sys{} stops.} \kformof{Park}{}{The table \kpilot{Park}{compares}{gives} counts and bytes. It has no wake time, because the harness column mixes first starts with wakes (Section~\ref{sec:floor}).}
+}{\textbf{The freeze run.} Section~\ref{sec:floor} reports the pilot run of the freeze.}% end of \kpilot: the fold for a first set that did not run
+}% end of \knoaws
+% src: derived :: 5120
+
+\cond{Faults}{\textbf{Faults.} \pending{C-MEM-6; E-MEM-5}{We injected the three kinds of fault of Table~\ref{tab:faults} during freezes and wakes of real VMs. A wake after a fault gave the old state, the new state, a refusal or no answer, and the check reads whole pages. A mixed state is a wake with a mix of old and new pages. \kpartial{FaultHelper,FaultPager,FaultDisk}{\ksufFaultCount}{\kcell{FaultHelper}{\ksufFaultCount}{the kill of the merge helper}{The runs had \kq{FaultHelper}{\ksufFaultMixed} of them after a kill of the merge helper. }\kcell{FaultPager}{\ksufFaultCount}{the kill of the pager}{They had \kq{FaultPager}{\ksufFaultMixed} after a kill of the pager. }\kcell{FaultDisk}{\ksufFaultCount}{the full disk}{They had \kq{FaultDisk}{\ksufFaultMixed} with a full disk in a merge. }}{The runs had \kq{FaultHelper}{\ksufFaultMixed}, \kq{FaultPager}{\ksufFaultMixed} and \kq{FaultDisk}{\ksufFaultMixed} of them, in the order of the table.} ``No mixed state'' means that no wake gave one. A VM whose wake was refused can still have a half-written file on its disk. Five other kinds did not run: two kills of the coordinator, an I/O error, a power cut and a crash of a gate holder.}}{}
+
+% Conditional slot (group Faults): T3 of the outline. The four counts beside
+% the verdict, and the mixed states. Macros through k2-slots.tex. A kind
+% that did not run has no row, and the line under the table names it. The
+% row macro is in main.tex.
+\condslot{Faults}{%
 \begin{table}[t]
 \centering
-\caption{Faults during a freeze: for each fault, the runs, the sandboxes that woke with the content they had before the freeze, and the sandboxes that the coordinator refused to wake.}
+\caption{\pending{C-MEM-6; E-MEM-5}{Faults during a freeze or a wake: the faults injected, and the wakes by their outcome.} \memhostcap{FaultRuns} \slottag{Faults}}
 \label{tab:faults}
 \footnotesize
-\pendingblock{C-MEM-6; E-MEM-5}{%
-\begin{tabular}{@{}lrrr@{}}
+\setlength{\tabcolsep}{4pt}
+\pendingblock{C-MEM-6; E-MEM-5}{\fitcol{%
+\begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
-Fault & Runs & Restored & Refused \\
+Fault & Faults & Old & New & Refused & No answer & Mixed & Seeds \\
 \midrule
-Kill during the merge & [n] & [n] & [n] \\
-Power cut & [n] & [n] & [n] \\
-Crash of a gate holder & [n] & [n] & [n] \\
+\faultrow{None (control)}{FaultNone}
+\faultrow{Merge helper killed}{FaultHelper}
+\faultrow{Pager killed}{FaultPager}
+\faultrow{Disk full in a merge}{FaultDisk}
 \bottomrule
-\end{tabular}}
-\end{table}
+\end{tabular}}}\kleftoutnote{Not run on any seed:}
+\end{table}}
 
-\textbf{Results.} \pending{C-MEM-4; E-MEM-4}{\sys{} kept [n] of [n] sandboxes created and frozen, with at most [r] resident (Fig.~\ref{fig:freeze}a). It had [n] OOM kills and [n] bytes of swap, and [n] sandboxes failed the final check.} \pending{C-MEM-5; E-MEM-3, E-MEM-3c, E-MEM-3d}{Against the stock full snapshot with exit, \sys{} wrote [k] times fewer SSD bytes for each freeze and woke in [t]\,ms against [t]\,ms. Against the keep-alive delta its density was [d] against [d] at a wake time of [t]\,ms against [t]\,ms. Teardown woke in [t]\,ms and lost the sandbox state.} \pending{C-MEM-2; E-MEM-2, E-MEM-2b}{Tuned swap reached [n] live VMs at a wake p95 of [t]\,ms.} \pending{C-MEM-6; E-MEM-5}{Table~\ref{tab:faults} gives the outcome of [n] injected faults: [n] sandboxes woke with their content, [n] were refused, and [n] woke with content of two generations.}
+\cond{Cycles}{\pending{C-MEM-5; E-MEM-10}{In 10 cycles of freeze and wake, each of 32 sandboxes ran beside a clone that was never frozen. After its first command a woken VM had \kq{Cycles}{\ksufCycledCmdKb}\,KiB resident, and its clone \kq{Cycles}{\ksufCloneCmdKb}\,KiB.\roomy{ After the work of the turn the two had \kq{Cycles}{\ksufCycledWorkKb}\,KiB and \kq{Cycles}{\ksufCloneWorkKb}\,KiB.} The check after each wake reads every written page back, so the first figure of a woken VM holds those pages.}}{}
 
-\subsection{One Host on AWS}
-\label{sec:eval-onehost}
+% Groups Wakecost (E-MEM-7), Burst (E-MEM-7b) and Loss (E-MEM-5b): sentences,
+% to stay inside the page limit. Macros through k2-slots.tex.
+\cond{Wakecost}{\pending{C-MEM-5; E-MEM-7}{On \kq{CostRuns}{Seeds} hosts, one VM was frozen and woken 10 times for each heap size and restore path. Its first command after a wake checks the whole heap. \kpartial{CostPagerSmall,CostPagerMid,CostPagerLarge,CostClusteredSmall,CostClusteredMid,CostClusteredLarge,CostFileSmall,CostFileMid,CostFileLarge}{\ksufCostWakeMs}{The time of a wake at the p50 of a run follows, in ms, for a heap of 64, 512 and 1,024\,MiB, the last in a guest of 2,048\,MiB. \kcell{CostPagerSmall}{\ksufCostWakeMs}{the pager at 64\,MiB}{Through the pager it was \kq{CostPagerSmall}{\ksufCostWakeMs} at 64\,MiB. }\kcell{CostPagerMid}{\ksufCostWakeMs}{the pager at 512\,MiB}{Through the pager it was \kq{CostPagerMid}{\ksufCostWakeMs} at 512\,MiB. }\kcell{CostPagerLarge}{\ksufCostWakeMs}{the pager at 1,024\,MiB}{Through the pager it was \kq{CostPagerLarge}{\ksufCostWakeMs} at 1,024\,MiB. }\kcell{CostClusteredSmall}{\ksufCostWakeMs}{clustered reads at 64\,MiB}{With clustered reads it was \kq{CostClusteredSmall}{\ksufCostWakeMs} at 64\,MiB. }\kcell{CostClusteredMid}{\ksufCostWakeMs}{clustered reads at 512\,MiB}{With clustered reads it was \kq{CostClusteredMid}{\ksufCostWakeMs} at 512\,MiB. }\kcell{CostClusteredLarge}{\ksufCostWakeMs}{clustered reads at 1,024\,MiB}{With clustered reads it was \kq{CostClusteredLarge}{\ksufCostWakeMs} at 1,024\,MiB. }\kcell{CostFileSmall}{\ksufCostWakeMs}{a merged file at 64\,MiB}{From a merged file it was \kq{CostFileSmall}{\ksufCostWakeMs} at 64\,MiB. }\kcell{CostFileMid}{\ksufCostWakeMs}{a merged file at 512\,MiB}{From a merged file it was \kq{CostFileMid}{\ksufCostWakeMs} at 512\,MiB. }\kcell{CostFileLarge}{\ksufCostWakeMs}{a merged file at 1,024\,MiB}{From a merged file it was \kq{CostFileLarge}{\ksufCostWakeMs} at 1,024\,MiB. }}{At the p50 of a run, a wake through the pager took \kq{CostPagerSmall}{\ksufCostWakeMs}, \kq{CostPagerMid}{\ksufCostWakeMs} and \kq{CostPagerLarge}{\ksufCostWakeMs}\,ms for a heap of 64, 512 and 1,024\,MiB, the last in a guest of 2,048\,MiB. With clustered reads it took \kq{CostClusteredSmall}{\ksufCostWakeMs}, \kq{CostClusteredMid}{\ksufCostWakeMs} and \kq{CostClusteredLarge}{\ksufCostWakeMs}\,ms. From a merged file it took \kq{CostFileSmall}{\ksufCostWakeMs}, \kq{CostFileMid}{\ksufCostWakeMs} and \kq{CostFileLarge}{\ksufCostWakeMs}\,ms.}\roomy{\kifanynotrun{CostPagerMid,CostClusteredMid,CostFileMid}{\ksufCostFirstCmdMs}{}{ The first command, which pages the heap in, took \kq{CostPagerMid}{\ksufCostFirstCmdMs}, \kq{CostClusteredMid}{\ksufCostFirstCmdMs} and \kq{CostFileMid}{\ksufCostFirstCmdMs}\,ms at 512\,MiB on the three paths.}}}}{}
+\cond{Burst}{\pending{C-MEM-4; E-MEM-7b}{A pool of 256 frozen VMs under the 5\,GiB limit got 1, 8, 32 or 96 wake calls, on \kq{BurstRuns}{Seeds} seeds. The calls of a cell started within \burstatoncems{}\,ms. Each woken VM then ran a command that reads its saved pages. \kpartial{BurstOnOne,BurstOnEight,BurstOnThirtyTwo,BurstOnNinetySix,BurstOffOne,BurstOffEight,BurstOffThirtyTwo,BurstOffNinetySix}{\ksufBurstKills}{The p95 of a wake in ms and the OOM kills of each burst follow. \kcell{BurstOnOne}{\ksufBurstKills}{1 wake with the reserve on}{With the admission reserve on, 1 wake took \kq{BurstOnOne}{\ksufBurstWakeMs} and had \kq{BurstOnOne}{\ksufBurstKills} kills. }\kcell{BurstOnEight}{\ksufBurstKills}{8 wakes with the reserve on}{With the reserve on, 8 wakes took \kq{BurstOnEight}{\ksufBurstWakeMs} and had \kq{BurstOnEight}{\ksufBurstKills} kills. }\kcell{BurstOnThirtyTwo}{\ksufBurstKills}{32 wakes with the reserve on}{With the reserve on, 32 wakes took \kq{BurstOnThirtyTwo}{\ksufBurstWakeMs} and had \kq{BurstOnThirtyTwo}{\ksufBurstKills} kills. }\kcell{BurstOnNinetySix}{\ksufBurstKills}{96 wakes with the reserve on}{With the reserve on, 96 wakes took \kq{BurstOnNinetySix}{\ksufBurstWakeMs} and had \kq{BurstOnNinetySix}{\ksufBurstKills} kills. }\kcell{BurstOffOne}{\ksufBurstKills}{1 wake with the reserve off}{With the reserve off, 1 wake took \kqor{BurstOffOne}{\ksufBurstWakeMs}{no value} and had \kq{BurstOffOne}{\ksufBurstKills} kills. }\kcell{BurstOffEight}{\ksufBurstKills}{8 wakes with the reserve off}{With the reserve off, 8 wakes took \kqor{BurstOffEight}{\ksufBurstWakeMs}{no value} and had \kq{BurstOffEight}{\ksufBurstKills} kills. }\kcell{BurstOffThirtyTwo}{\ksufBurstKills}{32 wakes with the reserve off}{With the reserve off, 32 wakes took \kqor{BurstOffThirtyTwo}{\ksufBurstWakeMs}{no value} and had \kq{BurstOffThirtyTwo}{\ksufBurstKills} kills. }\kcell{BurstOffNinetySix}{\ksufBurstKills}{96 wakes with the reserve off}{With the reserve off, 96 wakes took \kqor{BurstOffNinetySix}{\ksufBurstWakeMs}{no value} and had \kq{BurstOffNinetySix}{\ksufBurstKills} kills. }}{With the admission reserve on, the p95 of a wake was \kq{BurstOnOne}{\ksufBurstWakeMs}, \kq{BurstOnEight}{\ksufBurstWakeMs}, \kq{BurstOnThirtyTwo}{\ksufBurstWakeMs} and \kq{BurstOnNinetySix}{\ksufBurstWakeMs}\,ms, and the bursts had \kq{BurstOnOne}{\ksufBurstKills}, \kq{BurstOnEight}{\ksufBurstKills}, \kq{BurstOnThirtyTwo}{\ksufBurstKills} and \kq{BurstOnNinetySix}{\ksufBurstKills} OOM kills. With the reserve off it was \kqor{BurstOffOne}{\ksufBurstWakeMs}{no value}, \kqor{BurstOffEight}{\ksufBurstWakeMs}{no value}, \kqor{BurstOffThirtyTwo}{\ksufBurstWakeMs}{no value} and \kqor{BurstOffNinetySix}{\ksufBurstWakeMs}{no value}\,ms, with \kq{BurstOffOne}{\ksufBurstKills}, \kq{BurstOffEight}{\ksufBurstKills}, \kq{BurstOffThirtyTwo}{\ksufBurstKills} and \kq{BurstOffNinetySix}{\ksufBurstKills} kills.}\kifanynotrun{BurstOnNinetySix,BurstOffNinetySix}{\ksufBurstKills}{}{\roomy{ The peak of a cell is the peak of its whole run. At 96 wakes it was \kq{BurstOnNinetySix}{\ksufBurstPeakBeforeMb}\,MiB before the burst and \kq{BurstOnNinetySix}{\ksufBurstPeakMb}\,MiB at the end with the reserve on, and \kq{BurstOffNinetySix}{\ksufBurstPeakBeforeMb} and \kq{BurstOffNinetySix}{\ksufBurstPeakMb}\,MiB with it off. Where the two values are equal, the burst did not raise the peak.}} A claim on the reserve is for the burst alone. We make it only for some counts of wakes. At such a count the cell with the reserve off, in the same launch, ended with a kill or reached the limit. \kifanynotrun{BurstOnOne,BurstOnEight,BurstOnThirtyTwo,BurstOnNinetySix,BurstOffOne,BurstOffEight,BurstOffThirtyTwo,BurstOffNinetySix}{\ksufBurstKills}{We make no claim for a count of which a cell did not run.\kifanynotrun{BurstOnOne,BurstOffOne}{\ksufBurstKills}{}{ At 1 wake \cond{HoldOne}{the reserve held the limit}{the reserve had nothing to hold}.}\kifanynotrun{BurstOnEight,BurstOffEight}{\ksufBurstKills}{}{ At 8 wakes \cond{HoldEight}{the reserve held the limit}{the reserve had nothing to hold}.}\kifanynotrun{BurstOnThirtyTwo,BurstOffThirtyTwo}{\ksufBurstKills}{}{ At 32 wakes \cond{HoldThirtyTwo}{the reserve held the limit}{the reserve had nothing to hold}.}\kifanynotrun{BurstOnNinetySix,BurstOffNinetySix}{\ksufBurstKills}{}{ At 96 wakes \cond{HoldNinetySix}{the reserve held the limit}{the reserve had nothing to hold}.}}{So at 1 wake \cond{HoldOne}{the reserve held the limit}{the reserve had nothing to hold}, at 8 \cond{HoldEight}{it held the limit}{it had nothing to hold}, at 32 \cond{HoldThirtyTwo}{it held the limit}{it had nothing to hold}, and at 96 \cond{HoldNinetySix}{it held the limit}{it had nothing to hold}.}}}{}
+\cond{Loss}{\pending{C-MEM-6; E-MEM-5b}{Today's freeze is kill first: it kills the VM and commits the new pages after that. In \kq{LossRuns}{Seeds} runs to 512 sandboxes, the time from the start of the kill to the durable commit was \kq{Loss}{\ksufLossPFiveZero}\,ms at p50, \kq{Loss}{\ksufLossPNineFive}\,ms at p95 and \kq{Loss}{\ksufLossMax}\,ms at most. The slot that holds the pages of a freeze had \kq{Loss}{\ksufSlotMb}\,MiB at the kill. These are the slot's bytes alone, without the journal and the buffers of the merge.}}{}
 
-\textbf{Question.} Firecracker sandboxes and the LLM server share one host, one RAM budget and one SSD. What do the freeze, the phase signal and the gate each change there?
+\cond{Map}{\textbf{Where the freeze wins.} \pending{C-MEM-5, C-COLO-4; E-MEM-9}{A fleet of 256 agents with a tool guest runs the replay against a stand-in for the LLM, which answers each call after its recorded time. The sandbox budget is 50\% or 20\% of the peak of a run with all VMs in DRAM. The idle time is divided by 4, 20 or 60, and the horizon is \kq{MapRuns}{\ksufHorizonS}\,s. Table~\ref{tab:map} gives the next-command slowdown\cond{MapTuned}{, also for swap with all nine screening settings on}{}. \kqopt{MapRuns}{\ksufIdlePerActiveMin}{The cells had \kq{MapRuns}{\ksufIdlePerActiveMin} to \kq{MapRuns}{\ksufIdlePerActiveMax} idle agents for each active one. }None of the cells is at the kernel-memory floor. The seeds draw their sessions from one window of the trace, and two draws share 38\% to 60\% of their sessions. Three cells did not run: a delta that keeps the VM process, a cell with the admission reserve off, and a cell under untuned swap.\cond{MapTuned}{}{ Swap with the screening settings on did not run either.}}}{}
 
-\textbf{Setup.} \pending{C-COLO-1, C-COLO-2, C-COLO-4; E-COLO-0, E-COLO-1}{One bare-metal GPU host runs 96 agents on the replay of Section~\ref{sec:eval-setup}. One parent cgroup of 6\,GiB holds the sandboxes and the CPU KV tier, split 3 and 3. One NVMe drive holds the deltas, the KV offload files and, where used, the swap. Each cell has five seeds.} Cells~A and~B are stock stacks: live VMs under swap, or a stock snapshot with exit, each with stock vLLM. Cell~C is \sys{}. Cell~D is C with the gate off, and cell~I is C with LRU eviction, so without the phase signal. Cell~J keeps every VM in DRAM with no sandbox limit, as the reference. Cells~K and~L replace the freeze of C by tuned swap and by the keep-alive delta. So A and B compare whole stacks, and J, K and L hold the LLM side fixed. The \emph{next-command slowdown} is a ratio for each tool command. Its numerator is the time from the arrival of the command's turn to the command's end, with any wake included. Its denominator is the time of the same command in cell~J.
-
-\begin{figure*}[t]
-  \centering
-  \wideplaceholder{\draftnote{Fig. F5, four panels. It waits for E-COLO-0 and E-COLO-1.}}
-  \caption{One host, cells A to D and I to L: makespan, time to first token at p50 and p95, and next-command slowdown. \pending{C-COLO-1, C-COLO-4; E-COLO-1}{Bars are geometric means over five seeds with 95\% intervals, and points are the seeds.}}
-  \label{fig:onehost}
-\end{figure*}
-
+% Conditional slot (group Map): the new figure of the plan for E-MEM-9, as a
+% table. Macros through k2-slots.tex. The row of tuned swap prints only with
+% the switch MapTuned.
+% A cell is its value with the cell's count of seeds as a small number. A
+% cell that did not run prints "(not run)". A row of which no cell ran is
+% left out, and the line under the table names it. The row macro is in
+% main.tex.
+\condrowdef{\maptunedrow}{MapTuned}{\maprow{Swap, nine settings on}{Tuned}}
+\condslot{Map}{%
 \begin{table}[t]
 \centering
-\caption{The NVMe gate on one host: gate on (cell C), gate off (cell D) and the engine core of the server pinned (cell M).}
-\label{tab:gate}
+\caption{\pending{C-MEM-5, C-COLO-4; E-MEM-9}{Next-command slowdown at p50 against all VMs in DRAM, for 256 agents, by sandbox budget (share of the peak with all VMs in DRAM) and by the divisor of the idle time. The small number is the cell's count of seeds.} \memhostcap{MapSeeds} \slottag{Map}}
+\label{tab:map}
 \footnotesize
-\pendingblock{C-COLO-2; E-COLO-1}{%
-\begin{tabular}{@{}lrrr@{}}
+\setlength{\tabcolsep}{4pt}
+\pendingblock{C-MEM-5, C-COLO-4; E-MEM-9}{\fitcol{%
+\begin{tabular}{@{}lrrrrrr@{}}
 \toprule
- & C & D & M \\
+Budget & 50\% & 50\% & 50\% & 20\% & 20\% & 20\% \\
+Idle time divided by & 4 & 20 & 60 & 4 & 20 & 60 \\
 \midrule
-KV reload time (ms) & [t] & [t] & [t] \\
-Delta write time (ms) & [t] & [t] & [t] \\
-Wake p95 (ms) & [t] & [t] & [t] \\
-TTFT p95 (ms) & [t] & [t] & [t] \\
+\maprow{\sys{}}{Copack}
+\maprow{Speculative swapping}{Aswap}
+\maptunedrow
 \bottomrule
-\end{tabular}}
-\end{table}
+\end{tabular}}}\kleftoutnote{Not run on any seed:}
+\end{table}}
 
-\textbf{Results.} \pending{C-COLO-1; E-COLO-1}{Against the stock stacks A and B, \sys{} changed makespan by [x]\% and TTFT p50 by [x]\% (Fig.~\ref{fig:onehost}). The phase signal alone, C against I, changed them by [y]\%.} \pending{C-COLO-2; E-COLO-1}{With the gate off, TTFT p95 changed by [x]\%, the KV reload time by [x]\% and the wake p95 by [x]\% (Table~\ref{tab:gate}). With the engine core pinned, [z]\% of the TTFT rise remained.} \pending{C-COLO-4; E-COLO-1}{The next-command slowdown against all-in-DRAM was [x] for \sys{}, [y] for tuned swap and [z] for the keep-alive delta.} \pendingnote{C-COLO-3; E-COLO-1}{the cells with other static splits of the RAM budget have three seeds and give one sentence here.}
+\subsection{One Host and a Managed Reference}
+\label{sec:eval-pilots}
 
-\subsection{Lambda MicroVMs Baseline}
-\label{sec:eval-lambda}
+\cond{Onehost}{\textbf{One host.} \pending{C-COLO-1, C-COLO-2, C-COLO-4; E-COLO-1}{One bare-metal GPU host runs 48 agents on the replay, with the sandboxes and the LLM server in one parent cgroup and on one NVMe drive, for \kq{OnehostRuns}{Seeds} seeds.\kqopt{OnehostRuns}{\ksufGpuKvGb}{ The server has \kq{OnehostRuns}{\ksufGpuKvGb}\,GiB of GPU memory for KV.} \cond{CFirst}{Cell~C ran before cell~A on \kqor{OnehostRuns}{SeedsCFirst}{some} of the seeds, and after it on the others.}{Every seed ran the cells in one order, so the order and the cell cannot be told apart.} The CPU tier is half of the KV working set that the reference cell measured, so the tier binds. Cell~J keeps every VM in DRAM. Cell~A is the stock stack: live VMs under untuned swap, LRU and arrival order. Cell~C is \sys{}, and cell~T is C at the tight budget. Cell~D is C with the gate off, and cell~I is C with LRU, and so without the phase table on the KV side (Table~\ref{tab:onehost}). \kpartial{OnehostC,OnehostI,OnehostD}{\ksufMakespanS}{\kcell{OnehostC}{\ksufMakespanS}{cell~C}{In cell~C the SSD reads of KV blocks were \kqci{OnehostC}{\ksufKvReadGb}\,GiB and the p95 of TTFT was \kqci{OnehostC}{\ksufTtftPNineFive}\,ms. }\kcell{OnehostI}{\ksufMakespanS}{cell~I}{In cell~I, without the phase table, the SSD reads were \kqci{OnehostI}{\ksufKvReadGb}\,GiB. }\kcell{OnehostD}{\ksufMakespanS}{cell~D}{In cell~D, without the gate, the p95 of TTFT was \kqci{OnehostD}{\ksufTtftPNineFive}\,ms. }}{With the phase table the SSD reads of KV blocks were \kqci{OnehostC}{\ksufKvReadGb}\,GiB, and without it \kqci{OnehostI}{\ksufKvReadGb}\,GiB. With the gate the p95 of TTFT was \kqci{OnehostC}{\ksufTtftPNineFive}\,ms, and without it \kqci{OnehostD}{\ksufTtftPNineFive}\,ms.} \kifnotrun{OnehostC}{\ksufMakespanS}{}{In cell~C at least one LLM request waited for its first token in \kq{OnehostC}{\ksufGateShare}\% of the time. That time holds the wait in the server's queue and the prefill, and not only reads of KV data from the drive. \roomy{Sandbox I/O does not stand still for all of it, because a merge waits a bounded time before each chunk and then goes on. }}The fourth admission condition did not hold for 48 agents, so no bound is claimed here. Three cells did not run: swap that follows the agent's phase in place of the freeze, at both budgets, and the tight cell with the admission reserve off.}}{\textbf{One host.} The one-host run is a pilot of one run, so its numbers have no interval. On one \texttt{g4dn.metal} host, the freeze mode of the harness, with clustered reads, created \pv{OneHostVms} microVMs, \pv{OneHostLiveMin} to \pv{OneHostLiveMax} live at a time, under the 5\,GiB limit while vLLM \texttt{0.35.0} served \pv{OneHostStreams} closed-loop streams of a 0.5B model on one T4 GPU, with its KV offload to a file tier on the local SSD. The VM run had \pv{OneHostOomKills} OOM kills and the server \pv{OneHostLlmErrors} failed requests. The time to first token at p95 was \pv{OneHostTtftPNineFiveMsAloneBefore}, \pv{OneHostTtftPNineFiveMsBeside} and \pv{OneHostTtftPNineFiveMsAloneAfter}\,ms in the load phases before, beside and after the VM runs, so it shows no effect of the VMs. The ramp to \pv{OneHostVms} VMs took \pv{OneHostRampSecBeside}\,s beside the server and \pv{OneHostRampSecAlone}\,s alone. Mean user and system CPU use was \pv{OneHostCpuPctBeside}\%, and the kernel's memory pressure, the share of time in which a task waits for memory, was at most \pv{OneHostMemoryPressureMax}. The server was stock vLLM with its own LRU: it loaded neither the eviction order nor the phase table. So the two sides ran together on a lightly loaded host, and the pilot shows no more than that. It was not built to show what the phase table or the gate change.}
+% src: code:benchmarks/density_stress.py :: 5
+% src: pilot:one_host_host.csv :: 0.5
 
-\textbf{Question.} How do the wake time, the bytes and the price of \sys{} stand beside a managed service that suspends and resumes microVMs?
-
-\textbf{Setup.} \pending{C-LAM; E-LAMBDA-1, E-MEM-7; pilot, 10 resumes in each cell}{On AWS Lambda MicroVMs we ran, suspended and resumed a function on ARM64. Its heap was 0 to 1,024\,MiB, and its idle gap was 10\,s to 60\,min. On the bare-metal host, one \sys{} sandbox builds the same heap at 0, 256 and 1,024\,MiB and is frozen and woken 10 times at each size.} The two sides differ in hardware, in architecture and in what a wake is, so this is a reference and not a like-for-like comparison.
-
-\begin{figure}[t]
-  \centering
-  \colplaceholder{\draftnote{Fig. F4. It waits for E-MEM-7 and for the extension of E-LAMBDA-1.}}
-  \caption{CDF of the wake time of \sys{} at three heap sizes, and of the resume time of Lambda MicroVMs at the same sizes. The two sides differ in hardware, in architecture and in what a wake is.}
-  \label{fig:lambda}
-\end{figure}
-
+% Conditional slot (group Onehost): F5 and T5 of the outline, as one table.
+% Macros through k2-slots.tex. A cell that did not run has no row, and the
+% line under the table names it. Arguments of a row: the cell's letter, its
+% slot, its slowdown cell and its gate cell. The row macro is in main.tex.
+\condslot{Onehost}{%
 \begin{table}[t]
 \centering
-\caption{Lambda MicroVMs beside \sys{}: resume or wake time by heap size, bytes for each freeze and each wake, and price for each agent-hour.}
-\label{tab:lambda}
+\caption{\pending{C-COLO-1, C-COLO-2, C-COLO-4; E-COLO-1}{One host with 48 agents, by cell. The last column is the share of time in which at least one LLM request waited for its first token. Cells A and D run no gate, so they have no such share.} \onehostcap{} \slottag{Onehost}}
+\label{tab:onehost}
 \footnotesize
-\pendingblock{C-LAM; E-LAMBDA-1, E-MEM-7}{%
-\begin{tabular}{@{}lrr@{}}
+\setlength{\tabcolsep}{3pt}
+\pendingblock{C-COLO-1, C-COLO-2, C-COLO-4; E-COLO-1}{\fitcol{%
+\begin{tabular}{@{}lrrrrrrr@{}}
 \toprule
- & Lambda MicroVMs & \sys{} \\
+Cell & Makespan & TTFT p50 & TTFT p95 & KV reads & Slow- & Request & Seeds \\
+ & (s) & (ms) & (ms) & (GiB) & down & waits (\%) & \\
 \midrule
-Resume or wake p50, small heap (s) & [t] & [t] \\
-Resume or wake p50, large heap (s) & [t] & [t] \\
-Bytes for each freeze (MiB) & [b] & [b] \\
-Bytes for each wake (MiB) & [b] & [b] \\
-Price for each agent-hour (USD) & [p] & [p] \\
+\onehostrow{J}{OnehostJ}{1}{\kq{OnehostJ}{\ksufGateShare}}
+\onehostrow{A}{OnehostA}{\kq{OnehostA}{\ksufSlowdown}}{no gate}
+\onehostrow{C}{OnehostC}{\kq{OnehostC}{\ksufSlowdown}}{\kq{OnehostC}{\ksufGateShare}}
+\onehostrow{T}{OnehostT}{\kq{OnehostT}{\ksufSlowdown}}{\kq{OnehostT}{\ksufGateShare}}
+\onehostrow{D}{OnehostD}{\kq{OnehostD}{\ksufSlowdown}}{no gate}
+\onehostrow{I}{OnehostI}{\kq{OnehostI}{\ksufSlowdown}}{\kq{OnehostI}{\ksufGateShare}}
 \bottomrule
-\end{tabular}}
-\end{table}
+\end{tabular}}}\kleftoutnote{Not run on any seed: cells}
+\end{table}}
 
-\textbf{Results.} \pending{C-LAM; E-LAMBDA-1; pilot, 10 resumes in each cell}{A suspended Lambda MicroVM resumed in about 0.6\,s, and the time did not grow with the heap size or with the idle gap.} \pending{C-LAM; E-MEM-7}{\sys{} woke the same heaps in [t]\,ms at p50 (Fig.~\ref{fig:lambda}), and wrote [b]\,MiB for each freeze. At [n] agents on one host its price for each agent-hour was [p] against [p] (Table~\ref{tab:lambda}).}
+\textbf{Managed reference.} In a pilot on AWS Lambda MicroVMs we ran, suspended and resumed a function, with a heap of 0 to \pv{LambdaHeapMibMax}\,MiB and an idle gap of 10 to \pv{LambdaGapSecMax}\,s, in \pv{LambdaResumesPerCellMin} resumes for each cell. The median resume of a cell took \pvto{LambdaResumeSecShortGap}\,s after idle gaps of up to 5\,min and \pvto{LambdaResumeSecLongGap}\,s after gaps of 15\,min or more. \roomy{Over the heap sizes it took \pvto{LambdaResumeSecByHeap}\,s, at a gap of 60\,s. }\kformof{Park}{The re-wake times of Table~\ref{tab:park} stand beside it only as context. The two differ in hardware and in what a wake is.}{We measured no wake time of \sys{} to set beside it, and the two differ in hardware and in what a wake is.\roomy{ This is context, not a baseline.}}
+% src: pilot:lambda_resumes.csv :: 0; 10; 60
+% src: derived :: 5; 15
 
-\subsection{KV Policy and Scheduler, Single Factors}
+\subsection{\kvsectitle}
 \label{sec:eval-kv}
 
-\textbf{Question.} What does the eviction order change under one scheduler? What does the deadline key change under one eviction order? How far is the eviction order from the offline reference?
+\textbf{Reload against prefill.} Offload pays only where a reload of a prompt's KV from the tiers is faster than a prefill from an empty cache. \kformof{Reload}{We time both for each prompt length at seven sizes of the CPU tier (Table~\ref{tab:reload}). A size is a multiple of the KV size of that same prompt. \kifanynotrun{ReloadASixteen,ReloadESixteen}{SpeedupVsCold}{}{\pending{C-KV-5; E-KV-3; rows of the first kit}{For a prompt of 16,384 tokens and a tier of 0.75 times the KV of the prompt, the speed-up of a reload over a prefill was \kmm{ReloadASixteen}{SpeedupVsCold}. With a tier of 1.5 times it was \kmm{ReloadESixteen}{SpeedupVsCold}. \kifdef{ReloadTwoAtOnce}{SpeedupVsCold}{With two reloads at once in that last cell it was \kmm{ReloadTwoAtOnce}{SpeedupVsCold}, and with four \kmm{ReloadFourAtOnce}{SpeedupVsCold}.}{}}}}{We time both for three prompt lengths at two sizes of the CPU tier (Table~\ref{tab:reload}). In the pilot the reload of a prompt of 8,192 tokens was faster at both sizes. For 16,384 and 24,576 tokens it was slower than the prefill with a tier of 2.0\,GiB, at \pv{ReloadTierTwoCtxSixteenKRatio} and \pv{ReloadTierTwoCtxTwentyFourKRatio} times its speed, and faster with 6.0\,GiB, at \pv{ReloadTierSixCtxSixteenKRatio} and \pv{ReloadTierSixCtxTwentyFourKRatio} times. At 2.0\,GiB those two reloads read more from the drive than the tier holds (\pv{ReloadTierTwoCtxSixteenKReadMib} and \pv{ReloadTierTwoCtxTwentyFourKReadMib}\,MiB), so we do not say that the tier served them. The sweep times one reload at a time, so it says nothing on reloads that run together.}
+% src: pilot:reload_sweep.csv :: 8192; 16384; 24576; 2.0; 6.0
 
-\textbf{Setup.} \pending{C-KV-1, C-KV-3, C-KV-4; E-KV-1, E-KV-2, E-KV-8}{The replay runs with 48 and 96 agents and five seeds, with a fresh server for each cell. The cells cross the eviction orders (LRU, ARC and ours) with three schedulers (arrival order, shortest prompt first, and the deadline key). Further cells change one factor of the full configuration: the gate, the admission order, the offload, or the eviction order to LRU with closed sessions first.} For the offline reference, the server logs each access to a block of the CPU tier, and a simulator replays that stream (Section~\ref{sec:limits}). The slowdown of an agent is its turn time over the time of the same turn when the agent runs alone. \draftnote{the order under test is a revised estimate of the one in Section~\ref{sec:design-kv}, and the cells also hold the unrevised one. That section will describe the order that runs.}
+% Slot for E-KV-3 (the outline gives it one sentence and no float id).
+% results/runs/E13/, through numbers.tex.
+% The rows of the smallest and of the largest tier print only if the numbers
+% file holds their macros.
+\kifhas{ReloadZEight}{SpeedupVsCold}{\def\reloadrowlow{\kreloadrow{\kreloadlowest}{Z}}}{\def\reloadrowlow{}}
+\kifhas{ReloadFEight}{SpeedupVsCold}{\def\reloadrowhigh{\kreloadrow{\kreloadhighest}{F}}}{\def\reloadrowhigh{}}
+\begin{table}[t]
+\centering
+\caption{\kformof{Reload}{Speed-up of a reload of offloaded KV over a prefill from an empty cache (prefill time over reload time), with one reload at a time. \pending{C-KV-5; E-KV-3; command lines of the first kit}{The runs time seven sizes of the CPU tier, from 0.5 to 2.0 times the KV size of the prompt. The prompts have 4,096 to 24,576 tokens. Each size is taken from the row's own prompt length.} The table shows three of the four prompt lengths. A cell is the geometric mean over the repeats with the smallest and the largest value.}{Reload of offloaded KV against a prefill from an empty cache, by size of the CPU tier and prompt length. The ratio is prefill time over reload time.} \kformof{Reload}{\pending{C-KV-5; E-KV-3; plan of the first kit, confirmed by the provenance columns of its rows}{Host type \texttt{g6.8xlarge}, \kv{ReloadRuns}{Seeds} repeats, vLLM 0.35.0, a 14B coder model with AWQ quantisation.}}{Host type \texttt{g6.8xlarge}, one run for each cell, vLLM \texttt{0.35.0}, model \texttt{\pv{ReloadModel}}.} \pendingnote{C-KV-5; E-KV-3}{certain slot, first kit. Until its rows are back the table prints the GPU pilot on the same host type. The kit may sweep more tier sizes.}}
+\label{tab:reload}
+\footnotesize
+\kformof{Reload}{\setlength{\tabcolsep}{4pt}\pendingblock{C-KV-5; E-KV-3; rows of the first kit}{%
+\begin{tabular}{@{}rrrr@{}}
+\toprule
+Tier & 8,192 tokens & 16,384 tokens & 24,576 tokens \\
+\midrule
+\reloadrowlow
+\kreloadrow{0.75}{A}
+\kreloadrow{1.0}{B}
+\kreloadrow{1.1}{C}
+\kreloadrow{1.25}{D}
+\kreloadrow{1.5}{E}
+\reloadrowhigh
+\bottomrule
+\end{tabular}}\kleftoutnote{Not run on any repeat:}}{{%
+\begin{tabular}{@{}rrrrrr@{}}
+\toprule
+Tier & Prompt & & Prefill & Reload & Ratio \\
+(GiB) & (tokens) & Runs & (ms) & (ms) & \\
+\midrule
+\preloadrow{2.0}{8,192}{TierTwoCtxEightK}
+\preloadrow{2.0}{16,384}{TierTwoCtxSixteenK}
+\preloadrow{2.0}{24,576}{TierTwoCtxTwentyFourK}
+\preloadrow{6.0}{8,192}{TierSixCtxEightK}
+\preloadrow{6.0}{16,384}{TierSixCtxSixteenK}
+\preloadrow{6.0}{24,576}{TierSixCtxTwentyFourK}
+\bottomrule
+\end{tabular}}}
+\end{table}
+% src: pilot:reload_sweep.csv :: 2.0; 6.0; 8192; 16384; 24576
 
-\begin{figure}[t]
-  \centering
-  \colplaceholder{\draftnote{Fig. F6. It waits for E-KV-1, E-KV-2 and E-KV-4.}}
-  \caption{Eviction order crossed with scheduler on the replay: NVMe block reads and makespan, and the share of the miss gap between LRU and the offline reference that our order closes. \pending{C-KV-1, C-KV-2; E-KV-1, E-KV-4}{Bars are geometric means over five seeds with 95\% intervals.}}
-  \label{fig:kv}
-\end{figure}
+% \simnogpu ends the simulation paragraph with what no GPU run measured, so
+% that these one-sentence limits are no paragraphs of their own.
+\newcommand{\simnogpu}{\ifran{Kvorder}{}{ \ifran{Key}{No run on a GPU measured the eviction order.}{No run on a GPU measured the eviction order or the deadline key.}}}
+% With spare pages and no run of the eviction order on a GPU, the
+% simulator's results are a table and the paragraph points to it
+% (\ifksimtable, main.tex). In the other builds the paragraph lists them.
+% Source of every number: the run of the simulator's study on seeds 200 to
+% 209, 46 settings, at commit 7a2bba2 (see results/kv-sim-study46/README.md).
+\ifksimtable
+\textbf{Simulation, with no GPU and no disk.} The eviction order has run only in a simulator of the CPU tier. A setting there is a simulated workload, a size of the CPU tier and a queue order. There are \sv{Pairs} pairs of a workload and a tier size, each under two orders of the simulator's request queue, so \sv{Settings} settings, each on \sv{Seeds} seeds. The two queue orders are arrival order and \emph{priority}: earliest deadline first, where the deadline grows with the new prompt tokens and is shorter for a warm agent (the key of Section~\ref{sec:design-kv}). The base setting has \sv{BaseAgents} agents and a CPU tier of \sv{BaseTierGib}\,GiB. The simulator counts the misses of the CPU tier in blocks (Table~\ref{tab:sim}). It reads nothing from a disk, and a miss costs a fixed time, so these counts support no claim on time. LRU does not read a published session end. So the first two rows have one reference, with the same counts, and it gets no more information in the first row. Only our order changes: with published ends it evicts the blocks of an ended session first. Where our order showed no difference to LRU, the tool times are heavy-tailed or the human waits are mixed. The \sv{EndsClosedFirstMore} settings with more misses than LRU with closed sessions first, by \sv{EndsClosedFirstMorePctMin}\% and \sv{EndsClosedFirstMorePctMax}\%, are \sv{EndsClosedFirstMoreNames}. One of them is at the edge: its interval starts \sv{EndsClosedFirstMoreIntervalLowPctMin}\% above zero.\arxivonly{ A second measure is the share of the miss gap that our order closes: the gap between LRU's misses and the offline reference on the stream of each LRU run, when our order is replayed on that stream. In the base setting the share is \sv{GapShareEndsArrivalPct}\% under arrival order and \sv{GapShareEndsPriorityPct}\% under priority with session ends, the table's first row, and \sv{GapShareNoEndArrivalPct}\% and \sv{GapShareNoEndPriorityPct}\% with no session end, its second row.} LRU with closed sessions first adds to LRU the end-of-workflow signal that Interlace uses~\cite{zhao2026interlace}.\simnogpu
 
-\textbf{Results.} \pending{C-KV-1; E-KV-1; review of the policy code, simulator only, 10 seeds}{So far only a simulator with mock I/O has run. There, without the closed-session signal, our order read 42.5\% fewer NVMe blocks than LRU under arrival order and 30.0\% fewer under priority scheduling. It closed 43\% to 68\% of the miss gap between LRU and the offline reference on the base trace, and less on other traces.} \pending{C-KV-1; E-KV-1, E-KV-2}{On the GPU host, our order changed NVMe reads by [x]\% and makespan by [x]\% against LRU under each scheduler (Fig.~\ref{fig:kv}), and by [x]\% against LRU with closed sessions first.} \pending{C-KV-2; E-KV-4}{On the recorded streams it closed [y]\% of the miss gap to the offline reference.} \pending{C-KV-3; E-KV-1, E-KV-8}{The largest arrival gap that a request overtook was [t]\,s. Shortest prompt first timed out [n] requests of the largest class, and the deadline key [n]. The slowdown of an agent against its solo run was [s].} \pending{C-KV-4; E-KV-2}{Of the gain of the full configuration, the gate gave [a]\%, the admission order [b]\% and the eviction order [c]\%.} \pending{C-KV-5; E-KV-3}{A reload beat a cold prefill only when the CPU tier held at least [k] times the KV of one prompt.} \pending{C-ADM; E-KV-6}{With hard admission, a ramp to [n] agents had [n] OOM kills.}
+\begin{table}[t]
+\centering
+\caption{The eviction order in the simulator against LRU and against LRU with closed sessions first: of \sv{Settings} settings, those in which our order had fewer misses, showed no difference or had more, and by how much it lowered the misses in the base setting under each queue order. A row names its reference and whether our order saw published session ends. A difference counts if the 95\% bootstrap interval of its mean over the seeds does not hold zero.}
+\label{tab:sim}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+ & \multicolumn{3}{c}{Settings: ours has} & \multicolumn{2}{c}{Base: fewer misses} \\
+Reference; our order & fewer & no diff. & more & arrival & priority \\
+\midrule
+\simrow{LRU; with ends}{EndsLru}
+\simrow{LRU; with no end}{NoEndLru}
+\simrow{LRU, closed first; with ends}{EndsClosedFirst}
+\bottomrule
+\end{tabular}
+\end{table}
+% src: code:analysis/simstudy.py :: 95
+\else
+\textbf{Simulation, with no GPU and no disk.} {\cond{Kvorder}{Before the GPU runs, the eviction order ran in a simulator of the CPU tier.}{The eviction order has run only in a simulator of the CPU tier.} \notran{Kvorder}{A setting there is a simulated workload, a tier size and a queue order.} The simulator counts the misses of the CPU tier in blocks. It reads nothing from a disk, and a miss costs a fixed time, so these counts support no claim on time. When agents publish the end of a session, our order had fewer misses than LRU in all \sv{Settings} settings. \notran{Kvorder}{Without that signal it had fewer in \sv{NoEndLruFewer} and showed no difference in \sv{NoEndLruNoDiff}, those with heavy-tailed tool times or mixed human waits.} \ifran{Kvorder}{\roomy{\simclosedfirst}}{\simclosedfirst} \notran{Kvorder}{In the base setting without the signal, the misses fell by \sv{NoEndLruBaseArrivalPct}\% under arrival order and by \sv{NoEndLruBasePriorityPct}\% under the simulator's priority order, the deadline key of Section~\ref{sec:design-kv}.}} LRU with closed sessions first adds to LRU the end-of-workflow signal that Interlace uses~\cite{zhao2026interlace}.\simnogpu
+\fi
 
+\cond{Kvorder}{\textbf{Eviction order on a GPU.} \pending{C-KV-1; E-KV-1b}{The replay runs with \kgpuagents{} agents, with a fresh server for each cell, a CPU tier of \kq{KvorderRuns}{\ksufCpuTierGb}\,GiB and sandboxes that are OS processes. Table~\ref{tab:kvorder} gives seven orders, of which vLLM ships LRU and ARC. Each scheduler ran in launches of its own, so the table sets the two side by side and makes no contrast between them. \kpartial{KvLruFcfs,KvClosedFcfs,KvOursFcfs}{\ksufMakespanS}{The SSD reads of KV blocks under arrival order follow, in GiB. \kcell{KvLruFcfs}{\ksufMakespanS}{LRU under arrival order}{They were \kqci{KvLruFcfs}{\ksufKvReadGb} with LRU. }\kcell{KvClosedFcfs}{\ksufMakespanS}{closed sessions first under arrival order}{They were \kqci{KvClosedFcfs}{\ksufKvReadGb} with closed sessions first. }\kcell{KvOursFcfs}{\ksufMakespanS}{our order under arrival order}{They were \kqci{KvOursFcfs}{\ksufKvReadGb} with our order. }}{Under arrival order the SSD reads of KV blocks were \kqci{KvLruFcfs}{\ksufKvReadGb}\,GiB with LRU, \kqci{KvClosedFcfs}{\ksufKvReadGb}\,GiB with closed sessions first and \kqci{KvOursFcfs}{\ksufKvReadGb}\,GiB with our order.} \roomy{Each row records whether the server itself named its eviction level, and the size of the CPU tier in chunks. }\kqopt{KvorderRuns}{\ksufEvictServer}{The server named the level in \kq{KvorderRuns}{\ksufEvictServer} of \kq{KvorderRuns}{\ksufEvictRows} rows, and the tier held \kq{KvorderRuns}{\ksufTierChunks} chunks.} An order fed with the true return times did not run, because the replay publishes no true time. An order with an estimate for each tool class is not built.}}{} \condneeds{Gap}{KvOursFcfs,KvLruLogFcfs}{\ksufMakespanS}{\kqopt{KvLruLogFcfs}{\ksufGapPerK}{\kqopt{KvOursFcfs}{\ksufGapPerK}{\pending{C-KV-2; E-KV-4}{The gap of an order to the offline reference is counted on that order's own request sequence. For each 1,000 requests, logged LRU had \kq{KvLruLogFcfs}{\ksufGapPerK} misses more than the reference, and our order \kq{KvOursFcfs}{\ksufGapPerK}.}}}}{}
+
+% Conditional slot (group Kvorder): F6 of the outline, as a table.
+% Macros through k2-slots.tex. A row is one order under two schedulers. A
+% row of which neither cell ran is left out, and the line under the table
+% names it. A cell that did not run in a row that stays prints "(not run)",
+% with 0 seeds. The row macro is in main.tex.
+\condslot{Kvorder}{%
+\begin{table}[t]
+\centering
+\caption{\pending{C-KV-1; E-KV-1b}{Eviction order under two schedulers at \kgpuagents{} agents on the replay: SSD reads of KV blocks and makespan, each with the count of seeds of its cell.} \gpuhostcap{KvorderRuns} \slottag{Kvorder}}
+\label{tab:kvorder}
+\footnotesize
+\pendingblock{C-KV-1; E-KV-1b}{\fitcol{%
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{2}{c}{KV reads (GiB)} & \multicolumn{2}{c}{Makespan (s)} & \multicolumn{2}{c}{Seeds} \\
+Eviction order & Arrival & Key & Arrival & Key & Arrival & Key \\
+\midrule
+\kvorderrow{LRU}{KvLruFcfs}{KvLruKey}
+\kvorderrow{LRU, access log on}{KvLruLogFcfs}{KvLruLogKey}
+\kvorderrow{ARC}{KvArcFcfs}{KvArcKey}
+\kvorderrow{Closed sessions first}{KvClosedFcfs}{KvClosedKey}
+\kvorderrow{Ours}{KvOursFcfs}{KvOursKey}
+\kvorderrow{Time-to-live hold}{KvTtlFcfs}{KvTtlKey}
+\kvorderrow{Idle share}{KvIdleFcfs}{KvIdleKey}
+\bottomrule
+\end{tabular}}}\kleftoutnote{Not run on any seed:}
+\end{table}}
+
+\cond{Kvparts}{\pending{C-KV-4; E-KV-2}{A factorial of the eviction order, the gate and the order of admission ran at \kgpuagents{} agents under the deadline key, on \kq{PartsRuns}{Seeds} seeds. \kpartial{PartsLruGateWarm,PartsOursGateWarm,PartsLruGateFifo,PartsOursGateFifo,PartsLruNogateWarm,PartsOursNogateWarm,PartsLruNogateFifo,PartsOursNogateFifo}{\ksufMakespanS}{Makespan follows, in seconds. A cell is LRU or our order, with the gate on or off, and with warm sessions first or arrival order at admission. \kcell{PartsLruGateWarm}{\ksufMakespanS}{LRU, gate on, warm first}{It was \kq{PartsLruGateWarm}{\ksufMakespanS} for LRU with the gate on and warm sessions first. }\kcell{PartsOursGateWarm}{\ksufMakespanS}{our order, gate on, warm first}{It was \kq{PartsOursGateWarm}{\ksufMakespanS} for our order with the gate on and warm sessions first. }\kcell{PartsLruGateFifo}{\ksufMakespanS}{LRU, gate on, arrival order}{It was \kq{PartsLruGateFifo}{\ksufMakespanS} for LRU with the gate on and arrival order. }\kcell{PartsOursGateFifo}{\ksufMakespanS}{our order, gate on, arrival order}{It was \kq{PartsOursGateFifo}{\ksufMakespanS} for our order with the gate on and arrival order. }\kcell{PartsLruNogateWarm}{\ksufMakespanS}{LRU, gate off, warm first}{It was \kq{PartsLruNogateWarm}{\ksufMakespanS} for LRU with the gate off and warm sessions first. }\kcell{PartsOursNogateWarm}{\ksufMakespanS}{our order, gate off, warm first}{It was \kq{PartsOursNogateWarm}{\ksufMakespanS} for our order with the gate off and warm sessions first. }\kcell{PartsLruNogateFifo}{\ksufMakespanS}{LRU, gate off, arrival order}{It was \kq{PartsLruNogateFifo}{\ksufMakespanS} for LRU with the gate off and arrival order. }\kcell{PartsOursNogateFifo}{\ksufMakespanS}{our order, gate off, arrival order}{It was \kq{PartsOursNogateFifo}{\ksufMakespanS} for our order with the gate off and arrival order. }}{With the gate on and warm sessions first at admission, makespan was \kq{PartsLruGateWarm}{\ksufMakespanS}\,s with LRU and \kq{PartsOursGateWarm}{\ksufMakespanS}\,s with our order. With arrival order at admission it was \kq{PartsLruGateFifo}{\ksufMakespanS}\,s and \kq{PartsOursGateFifo}{\ksufMakespanS}\,s. With the gate off, the same four cells gave \kq{PartsLruNogateWarm}{\ksufMakespanS}, \kq{PartsOursNogateWarm}{\ksufMakespanS}, \kq{PartsLruNogateFifo}{\ksufMakespanS} and \kq{PartsOursNogateFifo}{\ksufMakespanS}\,s.}\roomy{ \kifanynotrun{PartsGraphsLru,PartsGraphsOurs}{\ksufMakespanS}{The two cells with CUDA graphs on did not both run.}{With CUDA graphs on, makespan was \kq{PartsGraphsLru}{\ksufMakespanS}\,s with LRU and \kq{PartsGraphsOurs}{\ksufMakespanS}\,s with our order.} \kifanynotrun{PartsSaltLru,PartsSaltOurs}{\ksufMakespanS}{The two cells with one shared salt did not both run.}{With one shared salt it was \kq{PartsSaltLru}{\ksufMakespanS}\,s and \kq{PartsSaltOurs}{\ksufMakespanS}\,s.}} A cell with the phase table stopped in mid-run is not built.}}{}
+\cond{Key}{\pending{C-KV-3; E-KV-1d}{Six scheduler keys ran under our eviction order at \kgpuagents{} agents, on \kq{KeyRuns}{Seeds} seeds. \kpartial{KeyOurs,KeyFcfs,KeySrpf,KeyAging,KeyAttained,KeyVtc}{\ksufTtftPNineFive}{The p95 of TTFT follows, in ms. \kcell{KeyOurs}{\ksufTtftPNineFive}{the deadline key}{It was \kqci{KeyOurs}{\ksufTtftPNineFive} for the deadline key. }\kcell{KeyFcfs}{\ksufTtftPNineFive}{arrival order}{It was \kqci{KeyFcfs}{\ksufTtftPNineFive} for arrival order. }\kcell{KeySrpf}{\ksufTtftPNineFive}{shortest remaining prefill first}{It was \kq{KeySrpf}{\ksufTtftPNineFive} for shortest remaining prefill first. }\kcell{KeyAging}{\ksufTtftPNineFive}{an aging key}{It was \kq{KeyAging}{\ksufTtftPNineFive} for an aging key. }\kcell{KeyAttained}{\ksufTtftPNineFive}{least attained service per agent}{It was \kq{KeyAttained}{\ksufTtftPNineFive} for least attained service per agent. }\kcell{KeyVtc}{\ksufTtftPNineFive}{a token counter in a stamp-time form}{It was \kq{KeyVtc}{\ksufTtftPNineFive} for a token counter in a stamp-time form. }}{The p95 of TTFT was \kqci{KeyOurs}{\ksufTtftPNineFive}\,ms for the deadline key and \kqci{KeyFcfs}{\ksufTtftPNineFive}\,ms for arrival order. It was \kq{KeySrpf}{\ksufTtftPNineFive}\,ms for shortest remaining prefill first, \kq{KeyAging}{\ksufTtftPNineFive}\,ms for an aging key, \kq{KeyAttained}{\ksufTtftPNineFive}\,ms for least attained service per agent and \kq{KeyVtc}{\ksufTtftPNineFive}\,ms for a token counter in a stamp-time form.}\kifanynotrun{KeyOurs,KeyFcfs,KeySrpf,KeyAging,KeyAttained,KeyVtc}{\ksufTtftPNineFive}{}{\roomy{ Makespan was \kq{KeyOurs}{\ksufMakespanS}, \kq{KeyFcfs}{\ksufMakespanS}, \kq{KeySrpf}{\ksufMakespanS}, \kq{KeyAging}{\ksufMakespanS}, \kq{KeyAttained}{\ksufMakespanS} and \kq{KeyVtc}{\ksufMakespanS}\,s in the same order.}} The spread of slowdown over agents is not measured, because no run of a single agent gives its reference.}}{\ifran{Kvorder}{No run on a GPU measured the deadline key.}{}}
+
+% Groups Kvparts (E-KV-2) and Key (E-KV-1d) have no table: the two
+% paragraphs above give their cells in sentences, to stay inside the page
+% limit with the groups of E-MEM-7, E-MEM-7b and E-MEM-5b on.

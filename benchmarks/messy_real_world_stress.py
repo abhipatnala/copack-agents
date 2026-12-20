@@ -27,26 +27,46 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import csv
+import datetime
+import errno
+import hashlib
 import json
+import math
+import os
 import random
+import re
 import shutil
 import sys
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from copack_agents import __version__ as HARNESS_VERSION
+from copack_agents import leak_check as _leak, phase_shm as _phase_shm, provenance as _prov
 from copack_agents.io_gate import NVMeIOGate
 from copack_agents.nvme_kv_gc import NVMeKVGarbageCollector
 from copack_agents.phase_shm import PhaseMapSHM
-from copack_agents.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
+from copack_agents.priority_proxy import SCHED_KEYS, CacheSaltRegistry, PrioritySchedulerHelper, check_sched_key
 from copack_agents.rebalancer import scrape_vllm_metrics
-from copack_agents.vllm_phase_policy import PHASE_ACTING, PHASE_CLOSED, PHASE_IDLE, PHASE_THINKING
+from copack_agents.vllm_phase_policy import (
+    PHASE_ACTING,
+    PHASE_CLOSED,
+    PHASE_IDLE,
+    PHASE_THINKING,
+    VALID_MODES as PLUGIN_EVICT_MODES,
+)
 
 from .density_stress import detect_block_device, get_block_rw_bytes, percentile
-from .real_agent_stress import CoLocatedSandboxCoordinator, GpuTelemetrySampler, unix_json_rpc
+from .real_agent_stress import (
+    CoLocatedSandboxCoordinator,
+    GpuTelemetrySampler,
+    parent_cgroup_name,
+    record_run_names,
+    unix_json_rpc,
+)
 from .vllm_bench import stream_vllm_completion
 
 
@@ -64,6 +84,16 @@ class MessyAgentProfile:
     idle_pause_s: float
     arrival_delay_s: float
     extra_pytest_passes: int  # 1 for simple/medium, 2 for complex heavy builds
+
+
+def agent_rng(seed: int, agent_id: str, purpose: str = "") -> random.Random:
+    """Per-agent generator that is the same in every process.
+
+    Python seeds a str through SHA-512. hash() of a str or of a tuple that
+    holds one changes from process to process, so it must never be a seed.
+    """
+    key = f"{seed}:{purpose}:{agent_id}" if purpose else f"{seed}:{agent_id}"
+    return random.Random(key)
 
 
 def sample_messy_fleet(
@@ -233,9 +263,1028 @@ def _build_unique_repo_dossier(repo_dir: Path, agent_id: str, target_chars: int,
     return "".join(chunks)[:target_chars]
 
 
+SYNTHETIC_FLEET_SCHEMA = "copack-synthetic-fleet/1"
+
+
+def synthetic_workload_sha(profiles: list[MessyAgentProfile], repos: list[Path], workload_seed: int) -> str:
+    """The workload_sha of a generated fleet: the first 16 hex of a SHA-256 over what the agents are given.
+
+    It covers the name and the .py files of every repo (the dossier and the
+    sandbox tools read them), every drawn profile (which fixes the agent's
+    tool steps), and each agent's first prompt as the run builds it. No path
+    of this host is in it. The same arguments and seed give the same value in
+    every process. It does not cover what a sandbox command prints at run
+    time, such as the time line of pytest.
+    """
+    h = hashlib.sha256(f"{SYNTHETIC_FLEET_SCHEMA}\nseed={workload_seed}\n".encode("utf-8"))
+    for repo in repos:
+        h.update(f"repo={repo.name}\n".encode("utf-8"))
+        for p in sorted(q for q in repo.rglob("*.py") if ".git" not in q.parts and "__pycache__" not in q.parts):
+            h.update(f"{p.relative_to(repo).as_posix()}\n".encode("utf-8"))
+            try:
+                h.update(hashlib.sha256(p.read_bytes()).digest())
+            except OSError:
+                h.update(b"unreadable\n")  # the dossier skips such a file too
+    for prof in profiles:
+        dossier = _build_unique_repo_dossier(
+            repos[prof.repo_idx], prof.agent_id, prof.init_context_chars, agent_rng(workload_seed, prof.agent_id)
+        )
+        h.update(json.dumps(asdict(prof), sort_keys=True).encode("utf-8") + b"\n")
+        h.update(hashlib.sha256(dossier.encode("utf-8")).digest())
+    return h.hexdigest()[:16]
+
+
+PLUGIN_POLICY_CLASS = "VLLMPhaseAwareCachePolicy"
+# Where the row's eviction level comes from. "server": the server's side said
+# it and it is the cell's level. "launched": nothing on the server's side said
+# it, so the level is the one that was launched and was not read back.
+EVICT_SOURCES = ("server", "launched")
+# `eviction_policy` as the server prints it: in a dict, in JSON, or in JSON inside a quoted string.
+_PRINTED_POLICY_RE = re.compile(r"""eviction_policy[\\'"]*\s*[:=]\s*[\\'"]*([A-Za-z_][A-Za-z0-9_]*)""")
+
+
+_UTC_FORM = "%Y-%m-%dT%H:%M:%SZ"
+
+
+def _utc_seconds(text: str) -> float:
+    """Seconds since the epoch of a UTC time in the form 2026-01-01T00:00:00Z. Raises ValueError."""
+    return datetime.datetime.strptime(text, _UTC_FORM).replace(tzinfo=datetime.timezone.utc).timestamp()
+
+
+def _printed_policy(server_log: str, not_before: float) -> str | None:
+    """The last `eviction_policy` that this run's server printed into its log, or None.
+
+    A log that was last written before the server started is an earlier run's.
+    """
+    if not server_log:
+        return None
+    try:
+        if os.stat(server_log).st_mtime < not_before:
+            return None
+        text = Path(server_log).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    found = _PRINTED_POLICY_RE.findall(text)
+    return found[-1] if found else None
+
+
+def _plugin_level(access_log: str, not_before: float) -> str | None:
+    """`policy` in the last start line that this run's server wrote into the access log's side file, or None.
+
+    The plugin writes that line when the server builds it, with the level it
+    took from its own environment and with the time. A start line from before
+    the server started, or with no time, is an earlier run's and does not count.
+    """
+    if not access_log:
+        return None
+    level: str | None = None
+    try:
+        with open(access_log + ".aux.jsonl", encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"start"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                    fresh = _utc_seconds(str(rec.get("start_utc"))) >= not_before
+                except (json.JSONDecodeError, ValueError, AttributeError):
+                    continue
+                if fresh and rec.get("ev") == "start" and isinstance(rec.get("policy"), str):
+                    level = rec["policy"]
+    except OSError:
+        return None
+    return level or None
+
+
+def read_tier_size(access_log: str, server_started: float | None) -> dict[str, Any]:
+    """What this run's server said of its CPU KV tier in the access log's first line.
+
+    `kv_capacity_blocks` is the number of chunks that the server made, and
+    `kv_chunk_bytes` the chunk size that the run script named. The tier's
+    budget divided by the chunk size must give the number of chunks; a reader
+    checks that from the row. Nothing stops here. Both are "" when this run's
+    server wrote no such line.
+    """
+    out: dict[str, Any] = {"kv_capacity_blocks": "", "kv_chunk_bytes": ""}
+    if not access_log or server_started is None:
+        return out
+    try:
+        with open(access_log, encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if '"start"' not in line:
+                    continue
+                try:
+                    rec = json.loads(line)
+                    if rec.get("ev") == "start" and _utc_seconds(str(rec.get("start_utc"))) >= server_started:
+                        out = {"kv_capacity_blocks": int(rec["capacity_blocks"]),
+                               "kv_chunk_bytes": int(rec["block_bytes"])}
+                except (json.JSONDecodeError, ValueError, AttributeError, KeyError, TypeError):
+                    continue
+    except OSError:
+        pass
+    return out
+
+
+GIB = 1024 ** 3
+# vLLM 0.35.0 prints the KV memory of the GPU that it really took, with two decimals.
+_KV_MEMORY_RE = re.compile(r"Available KV cache memory: ([0-9]+(?:\.[0-9]+)?) GiB")
+KV_MEMORY_TOLERANCE = 0.01  # a printed size more than 1% from the asked size is not the asked server
+
+
+def _server_log_text(server_log: str, server_started: float | None) -> str | None:
+    """The text of this run's server log, or None when there is no such log.
+
+    A log that was last written before the server started is an earlier run's.
+    Without the server's start time nothing can be told apart, so nothing is read.
+    """
+    if not server_log or server_started is None:
+        return None
+    try:
+        if os.stat(server_log).st_mtime < server_started:
+            return None
+        return Path(server_log).read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+
+
+def read_kv_memory(server_log: str, server_started: float | None, asked_bytes: int | None) -> dict[str, Any]:
+    """The GPU KV memory that was asked for, and the one that the server printed.
+
+    `kv_memory_log_gib` is the last "Available KV cache memory" line of this
+    run's server log, "" when the log has none. `kv_memory_ok` is 1 when the
+    printed size is within 1% of the asked size and 0 when it is not; it is ""
+    when no size was asked for or none was printed. A row with 0 is not a row
+    of the asked server. Nothing stops here: the run's time is not lost, and
+    the reader of the row decides.
+    """
+    out: dict[str, Any] = {
+        "kv_memory_asked_bytes": "" if asked_bytes is None else int(asked_bytes),
+        "kv_memory_log_gib": "", "kv_memory_ok": "",
+    }
+    text = _server_log_text(server_log, server_started)
+    found = _KV_MEMORY_RE.findall(text) if text else []
+    if found:
+        printed = float(found[-1])
+        out["kv_memory_log_gib"] = printed
+        if asked_bytes is not None:
+            out["kv_memory_ok"] = int(abs(printed * GIB - asked_bytes) <= KV_MEMORY_TOLERANCE * asked_bytes)
+    return out
+
+
+# What vLLM prints of its CUDA graphs. 0.35.0 gives the graphs' memory in its
+# start line ("... and 0.0 GiB for CUDAGraph memory" with eager mode on).
+_GRAPH_MEMORY_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?) GiB for CUDAGraph memory")
+_GRAPH_DONE_RE = re.compile(r"Graph capturing finished")
+_SERVER_START_MARK = "non-default args:"  # one such line for each start of a server
+
+
+def read_run_facts(
+    server_log: str, server_started: float | None, access_log: str, phase_table: str, uses_phase_table: bool
+) -> dict[str, Any]:
+    """Three facts of a finished run, each read from the server's log or from the run's files.
+
+    cuda_graphs            1: the server's log says that it captured CUDA graphs; 0: it says that
+                           the graphs took no memory; "": the log says neither, or there is no log
+    access_log_bytes       the size of this run's access log; "" when there is none
+    phase_table_published  1: the phase table holds an agent; 0: it holds none; "": the cell
+                           uses no table, or the table cannot be read
+    A fact that cannot be read is "", never 0. No value comes from the command line.
+    """
+    out: dict[str, Any] = {"cuda_graphs": "", "access_log_bytes": "", "phase_table_published": ""}
+    text = _server_log_text(server_log, server_started)
+    if text:
+        # The lines of the last server start only, if the log holds more than one start.
+        text = text[max(0, text.rfind(_SERVER_START_MARK)):]
+        memory = _GRAPH_MEMORY_RE.findall(text)
+        if _GRAPH_DONE_RE.search(text) or (memory and float(memory[-1]) > 0):
+            out["cuda_graphs"] = 1
+        elif memory:
+            out["cuda_graphs"] = 0
+    if access_log and server_started is not None:
+        try:
+            st = os.stat(access_log)
+            if st.st_mtime >= server_started:  # an older file is an earlier run's
+                out["access_log_bytes"] = int(st.st_size)
+        except OSError:
+            pass
+    if uses_phase_table and phase_table:
+        try:
+            table = _phase_shm.PhaseMapSHM(phase_table, create=False)
+            try:
+                snapshot = table.read_if_changed(force=True)
+            finally:
+                table.close()
+            if snapshot is not None:
+                out["phase_table_published"] = int(len(snapshot.agents) > 0)
+        except (OSError, ValueError, AssertionError):
+            pass  # no table file, or not a table: the fact cannot be read
+    return out
+
+
+def read_server_level(
+    evict: str, access_log: str = "", server_log: str = "", server_started: float | None = None
+) -> str:
+    """Read the eviction level back from the server's side. Returns one of EVICT_SOURCES.
+
+    A stock level (lru, arc) is the `eviction_policy` in the server's log. A
+    plugin level is the plugin's own word in the access log's side file, and
+    the server's log, if it prints a policy, must name the plugin's class.
+    Raises ValueError when the server's side names another level than the cell.
+    Never returns "server" for a level that nothing on the server's side named.
+
+    Only this run's server counts: `server_started` is the time at which the
+    run script started it, in whole seconds. A line or a log from before that
+    time is an earlier run's. Without the time nothing can be told apart, so
+    nothing is read and the answer is "launched".
+    """
+    if server_started is None:
+        return "launched"
+    printed = _printed_policy(server_log, server_started)
+    if evict in EVICT_STOCK or evict == "none":
+        if printed is None:
+            return "launched"
+        if printed != evict:
+            raise ValueError(f"the cell says --evict {evict}, but the server's log says eviction_policy {printed}")
+        return "server"
+    if printed is not None and printed != PLUGIN_POLICY_CLASS:
+        raise ValueError(
+            f"the cell says --evict {evict}, a level of the plugin, but the server's log says eviction_policy {printed}"
+        )
+    level = _plugin_level(access_log, server_started)
+    if level is None:
+        return "launched"
+    if level != evict:
+        raise ValueError(f"the cell says --evict {evict}, but the plugin in the server says that it runs {level}")
+    return "server"
+
+
+def require_answer(agent_id: str, turn: int, tokens: int) -> None:
+    """A turn whose stream held no token got no answer. It fails its agent.
+
+    The LLM client returns 0 tokens for such a stream and raises nothing.
+    Without this check the turn counts as done and the row says target_reached.
+    """
+    if tokens <= 0:
+        raise RuntimeError(f"turn {turn} of agent {agent_id} got no answer: the stream held no token")
+
+
+# --- one-factor switches ------------------------------------------------------
+# At df43d56 one --mode value chose the sandbox runtime, the I/O gate, the phase
+# table, the KV garbage collector and the admission order together. The four
+# switches below choose each of them alone. A switch that is not given keeps
+# what its --mode chose at df43d56.
+LEGACY_MODES = ("unscheduled", "delta_lru_fcfs", "coloc_v22", "coloc_v23", "coloc_v24")
+MODES = LEGACY_MODES + ("delta",)  # "delta": the delta runtime with no bundle; needs all four switches
+EVICT_STOCK = ("lru", "arc")  # vLLM's own classes; they read no phase table
+EVICT_CHOICES = EVICT_STOCK + tuple(PLUGIN_EVICT_MODES) + ("none",)  # "none": no KV connector
+# The `sched` token of a cell -> the key of the priority helper that stamps its
+# requests. `vft` is the helper's default key, `deadline`. `fcfs` has no key:
+# the server runs arrival order and nothing is stamped.
+SCHED_KEY_OF = {check_sched_key(key): key for key in SCHED_KEYS}
+SCHED_CHOICES = ("fcfs", "srpf", "vft") + tuple(t for t in SCHED_KEY_OF if t not in ("srpf", "vft"))
+ADMIT_CHOICES = ("fifo", "warm", "none")  # none: a VM runtime, which applies no order
+SANDBOX_RUNTIMES = ("process", "firecracker", "mock")
+SALT_SCOPES = ("agent", "repo", "none")  # none: no cache_salt is sent
+CLIENT_TIMEOUT_S = 600  # the default of stream_vllm_completion; recorded in cell_extra
+
+
+@dataclass(frozen=True)
+class CellConfig:
+    """One cell of the experiment grid, with every factor spelled out."""
+
+    mode: str               # the --mode value, also the results column `mode`
+    coordinator_mode: str   # what the sandbox coordinator is given
+    evict: str              # label of the server's eviction policy
+    sched: str
+    io_gate: bool
+    admit_order: str
+    offload: bool           # False: the server has no KV connector
+    use_phase_shm: bool     # the shared phase table that a plugin policy reads
+    use_kv_gc: bool
+    pass_admit_order: bool  # False: the coordinator picks the order from its mode
+    sandbox_runtime: str = "process"  # the coordinator owns its meaning
+
+
+def resolve_cell(
+    mode: str,
+    evict: str | None = None,
+    sched: str | None = None,
+    io_gate: bool | None = None,
+    admit_order: str | None = None,
+    priority: bool = False,
+    sandbox_runtime: str = "process",
+) -> CellConfig:
+    """Turn --mode and the switches into one explicit cell. Raises ValueError."""
+    if mode not in MODES:
+        raise ValueError(f"unknown --mode {mode!r}; expected one of {MODES}")
+    if sandbox_runtime not in SANDBOX_RUNTIMES:
+        raise ValueError(f"unknown --sandbox-runtime {sandbox_runtime!r}; expected one of {SANDBOX_RUNTIMES}")
+    if evict is not None and evict not in EVICT_CHOICES:
+        raise ValueError(f"unknown --evict {evict!r}; expected one of {EVICT_CHOICES}")
+    if sched is not None and sched not in SCHED_CHOICES:
+        raise ValueError(f"unknown --sched {sched!r}; expected one of {SCHED_CHOICES}")
+    if admit_order is not None and admit_order not in ADMIT_CHOICES:
+        raise ValueError(f"unknown --admit-order {admit_order!r}; expected one of {ADMIT_CHOICES}")
+    if mode == "delta" and (
+        evict is None or sched is None or io_gate is None
+        or (admit_order is None and sandbox_runtime == "process")
+    ):
+        raise ValueError(
+            "--mode delta bundles nothing: give --evict, --sched, --admit-order and --io-gate or --no-io-gate"
+        )
+    if priority and sched == "fcfs":
+        raise ValueError("--priority contradicts --sched fcfs")
+    vm_runtime = sandbox_runtime != "process"
+    if vm_runtime and admit_order not in (None, "none"):
+        # A microVM coordinator applies no admit order, and a row must not name
+        # an order that the runtime did not apply.
+        raise ValueError(
+            f"--sandbox-runtime {sandbox_runtime} applies no admit order: use --admit-order none or leave it out"
+        )
+    if not vm_runtime and admit_order == "none":
+        raise ValueError("--admit-order none is for a VM runtime; the process runtime applies fifo or warm")
+    is_v23_plus = mode in ("coloc_v23", "coloc_v24")
+    if evict is None:
+        # The harness of df43d56 did not know the server's policy. The label is
+        # the policy that run_messy_real_world_gpu.sh paired with each mode.
+        evict_label = "auto_belady" if mode in ("coloc_v22", "coloc_v23", "coloc_v24") else "lru"
+        use_phase_shm = is_v23_plus
+        use_kv_gc = is_v23_plus
+    else:
+        evict_label = evict
+        use_phase_shm = evict in PLUGIN_EVICT_MODES
+        use_kv_gc = evict != "none"
+    return CellConfig(
+        mode=mode,
+        coordinator_mode="coloc_v24" if mode == "delta" else mode,
+        evict=evict_label,
+        sched=sched if sched is not None else ("vft" if priority else "fcfs"),
+        io_gate=is_v23_plus if io_gate is None else bool(io_gate),
+        admit_order=(
+            "none" if vm_runtime
+            else admit_order if admit_order is not None
+            else ("warm" if is_v23_plus else "fifo")
+        ),
+        offload=evict_label != "none",
+        use_phase_shm=use_phase_shm,
+        use_kv_gc=use_kv_gc,
+        pass_admit_order=admit_order is not None and not vm_runtime,
+        sandbox_runtime=sandbox_runtime,
+    )
+
+
+# --- results row and provenance ------------------------------------------------
+# The leak rule and the common columns come from the shared modules
+# (copack_agents/leak_check.py and copack_agents/provenance.py). This file lists no
+# deny pattern. The names below are this harness's names for the shared rule.
+RESULTS_SCHEMA = _prov.RESULTS_SCHEMA
+HARNESS_NAME = "messy"
+REPO_DIR = Path(__file__).resolve().parent.parent
+EXPERIMENT_ID_RE = re.compile(r"(DRY|OLD|E\d\d[a-z]?)")  # used with fullmatch
+LEAK_PATTERNS = tuple(_leak.GENERIC_LEAK_PATTERNS)
+PATH_RULE = _leak.PATH_RULE
+ACCOUNT_RULE = _leak.GROUPED_ACCOUNT_RULE
+FAKE_HOST = dict(_prov.FAKE_HOST)
+# On-off switches that come from the environment. Each takes 0 or 1 and nothing else.
+FLAG_VARS = ("COPACK_PROVENANCE_FAKE", "COPACK_ENFORCE_EAGER", "RUN_V24_ONLY")
+
+
+def env_flag(name: str, default: bool) -> bool:
+    """An on-off switch: unset or empty gives the default; a set value must be 0 or 1."""
+    return _leak.on_off(name, "1" if default else "0")
+
+
+def leak_patterns() -> list[Any]:
+    """The shared deny patterns, with one pattern for each line of the site's file."""
+    return _leak.load_leak_patterns()
+
+
+def sanitize_error(text: str) -> str:
+    """For free-text columns: the shared rule for free text.
+
+    A path becomes <path>, an address other than the local ones <ip>, and the
+    text has at most 160 characters. A text that still matches a pattern after
+    that becomes one fixed token, so that the row is kept.
+    """
+    return _leak.free_text(text)
+
+
+FREE_TEXT_REFUSED = _leak.REDACTED
+# Free-text columns: first_error of a results row, error of a commands row.
+FREE_TEXT_COLUMNS = ("first_error", "error")
+
+
+def free_text(value: str) -> str:
+    """A free-text value that still matches a pattern becomes a fixed token; the row is kept."""
+    return FREE_TEXT_REFUSED if _leak.find_leak(value, leak_patterns()) is not None else value
+
+
+def keep_free_text(row: dict[str, Any]) -> dict[str, Any]:
+    """The row with its free-text columns passed through free_text() once more."""
+    return {
+        k: free_text(v) if k in FREE_TEXT_COLUMNS and isinstance(v, str) else v
+        for k, v in row.items()
+    }
+
+
+def check_row_leaks(row: dict[str, Any]) -> None:
+    """Raise if a value breaks the shared leak rule. The caller then writes nothing.
+
+    A value is a string, a number or None. A number is checked as the text
+    that the file holds. A flag, a list or a nested object is refused.
+    """
+    _leak.check_row(row)
+
+
+def check_diff_leaks(diff: str) -> None:
+    """Raise if new text of the uncommitted change breaks the shared leak rule (added lines and file names)."""
+    _leak.check_diff(diff)
+
+
+def raw_dir_for(out_p: Path, experiment_id: str) -> Path:
+    """The folder for raw logs and refused rows: <COPACK_RAW_DIR>/runs/<experiment id>.
+
+    Raw files are not checked against the leak rule, so the folder must not be
+    inside the results folder.
+    """
+    root = os.environ.get("COPACK_RAW_DIR") or "raw"
+    if not os.path.realpath(root).strip("/"):
+        # "/", "//" or a path that leads there: a real run would make folders
+        # and delete a statistics file at the top of the file system.
+        raise ValueError("COPACK_RAW_DIR must not be the root folder")
+    raw = Path(root) / "runs" / experiment_id
+    # The shared rule: every link is followed, and a results folder on the path is refused.
+    try:
+        resolved = _prov.check_raw_path(raw, REPO_DIR)
+    except _prov.ProvenanceError:
+        raise ValueError("COPACK_RAW_DIR must not be inside the results folder") from None
+    out_dir = out_p.resolve().parent
+    # Forbidden: the folder of the results file, the working folder's results/,
+    # and every folder named results on the way to the results file.
+    forbidden = [out_dir, Path("results").resolve()] + [p for p in out_dir.parents if p.name == "results"]
+    if any(resolved == f or f in resolved.parents for f in forbidden):
+        raise ValueError("COPACK_RAW_DIR must not be inside the results folder")
+    return raw
+
+
+def save_refused_row(raw_dir: Path, row: dict[str, Any], commands: list[dict[str, Any]], reason: str) -> Path:
+    """Keep the row of a finished run that the results file did not take."""
+    raw_dir.mkdir(parents=True, exist_ok=True)
+    path = raw_dir / f"refused-row-{row['run_id']}.json"
+    payload = {"reason": reason, "row": row, "commands": commands}
+    path.write_text(json.dumps(payload, indent=2, default=str) + "\n", encoding="utf-8")
+    return path
+
+
+def git_state(repo_dir: Path = REPO_DIR) -> dict[str, Any]:
+    """Commit, dirty flag and patch hash of the code that runs. Read once, at the start.
+
+    The shared provenance module reads them. Git gives them in a clone. A tree
+    with no .git (a kit ships one) takes them from COPACK_COMMIT and
+    COPACK_PATCH_SHA, and its diff is then empty.
+    """
+    state = _prov.source_state(repo_dir)
+    return {"commit": state.commit, "dirty": state.dirty, "patch_sha": state.patch_sha, "diff": state.diff}
+
+
+def fetch_server_version(base_url: str) -> str:
+    """The `version` field of the server's GET /version, or `unknown`."""
+    try:
+        with urllib.request.urlopen(f"{base_url.rstrip('/')}/version", timeout=5.0) as resp:
+            version = json.loads(resp.read().decode("utf-8")).get("version")
+    except Exception:
+        return "unknown"
+    if isinstance(version, str) and re.fullmatch(r"[A-Za-z0-9.+_-]{1,40}", version):
+        return version
+    return "unknown"
+
+
+def fetch_server_name(base_url: str) -> str:
+    """The row's `server`: the `server` field of the server's GET /version.
+
+    A real vLLM gives no such field, and its row says `vllm`. A stand-in names
+    itself, so its row can never be taken for a real server's. `unknown` when
+    the field is no plain name, or when three tries got no JSON object: a
+    server that did not say what it is must not be written as vLLM.
+    """
+    for _ in range(3):
+        try:
+            with urllib.request.urlopen(f"{base_url.rstrip('/')}/version", timeout=5.0) as resp:
+                body = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            continue
+        if not isinstance(body, dict):
+            continue
+        name = body.get("server", "vllm")
+        return name if isinstance(name, str) and re.fullmatch(r"[a-z0-9_]{1,24}", name) else "unknown"
+    return "unknown"
+
+
+def utc_now() -> str:
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def format_cell_extra(extra: dict[str, Any]) -> str:
+    """`key=value` pairs joined with `;`, keys sorted (the column cell_extra)."""
+    for k, v in extra.items():
+        if not re.fullmatch(r"[a-z0-9_]+", k) or not str(v) or re.search(r"[;=,]", str(v)):
+            raise ValueError(f"cell_extra entry {k}={v} breaks the rule: key [a-z0-9_]+, no ; = or , in the value")
+    return ";".join(f"{k}={extra[k]}" for k in sorted(extra))
+
+
+def provenance(
+    seed: int,
+    cell: CellConfig,
+    *,
+    git: dict[str, Any],
+    fleet_n: int,
+    workload_id: str,
+    workload_sha: str = "",
+    cell_extra: dict[str, Any] | None = None,
+    server_version: str = "unknown",
+    model: str = "",
+    start_utc: str = "",
+    server: str = "vllm",
+) -> dict[str, Any]:
+    """The 30 common columns, in the contract's order. The shared module builds and checks the row."""
+    extra = dict(cell_extra or {})
+    format_cell_extra(extra)  # this harness's own message for an entry that breaks the rule
+    # The state that git_state() read at the start of the run. The diff of a dirty tree is
+    # checked once, at the start (check_diff_leaks), so it is not given again for each row.
+    state = _prov.SourceState(str(git["commit"]), str(git["patch_sha"]), "", "git")
+    return _prov.provenance(
+        HARNESS_NAME,
+        seed,
+        {
+            "evict": cell.evict if cell.offload else "none",
+            "sched": cell.sched,
+            "io_gate": int(cell.io_gate),
+            "admit_order": cell.admit_order,
+            "sandbox_runtime": cell.sandbox_runtime,
+            "offload": int(cell.offload),
+            "fleet_n": int(fleet_n),
+            "workload_id": workload_id,
+            "workload_sha": workload_sha,
+            "cell_extra": extra,
+        },
+        server=server,
+        server_version=server_version,
+        model=model,
+        harness_version=HARNESS_VERSION,
+        state=state,
+        # This harness's own --cell-extra block=N wins over COPACK_BLOCK.
+        block=int(extra["block"]) if str(extra.get("block", "")).isdigit() else None,
+        start_utc=start_utc,
+    )
+
+
+COMMON_COLUMNS = (
+    "schema", "run_id", "experiment_id", "harness", "commit", "dirty", "patch_sha", "harness_version",
+    "server", "server_version", "fc_version", "model", "gpu_class", "host_class", "instance_type",
+    "kernel", "seed", "hash_seed", "start_utc", "evict", "sched", "io_gate", "admit_order",
+    "sandbox_runtime", "offload", "enforce_eager", "fleet_n", "workload_id", "workload_sha", "cell_extra",
+)
+
+
+# The metric columns, with the names and the order they have at df43d56.
+METRIC_COLUMNS = (
+    "mode", "n_agents", "mix_simple", "mix_medium", "mix_complex", "mix_sleeper", "completed_turns",
+    "nominal_sb_gb", "makespan_s", "turns_per_min", "gen_toks_per_s", "ttft_p50_ms", "ttft_p95_ms",
+    "simple_ttft_p95_ms", "medium_ttft_p95_ms", "complex_ttft_p95_ms", "complex_cold_t0_p50_ms",
+    "complex_warm_p50_ms", "complex_kv_speedup_x", "max_ctx_est_toks", "vllm_gpu_kv_hit_pct",
+    "vllm_offload_kv_hit_pct", "vllm_total_kv_hit_pct", "vllm_kv_tokens_reused_m", "vllm_gpu_kv_peak_pct",
+    "wake_p50_ms", "wake_p95_ms", "simple_avg_done_s", "complex_avg_done_s", "gpu_util_avg_pct",
+    "gpu_util_p95_pct", "gpu_mem_bw_avg_pct", "gpu_vram_peak_mb", "gpu_vram_total_mb", "gpu_power_avg_w",
+    "gpu_temp_max_c", "host_cpu_avg_pct", "sb_ram_peak_mb", "sb_kernel_peak_mb", "peak_live_sandboxes",
+    "kv_gc_files_deleted", "freezes", "restores", "avg_freeze_mb", "io_gate_yields", "oom_kills",
+    "verified_agents", "errors", "first_error", "nvme_read_gb", "nvme_write_gb", "nvme_used_pct",
+    # The stamps of the scheduler key (one for each request under a key, 0 under fcfs)
+    # and the finished requests that were reported to it.
+    "sched_stamps", "sched_service_reports",
+    # The turns that the fleet was to make, and the agents that the harness was to verify.
+    "planned_turns", "verify_planned",
+    # The chunks of the server's CPU KV tier and the chunk size that the run script
+    # named, from the first line of this run's access log. "" when there is no such line.
+    "kv_capacity_blocks", "kv_chunk_bytes",
+    # The GPU KV memory that the run script asked the server for (bytes, "" when it asked
+    # for none), the size that the server printed (GiB), and 1 or 0: the two agree within 1%.
+    "kv_memory_asked_bytes", "kv_memory_log_gib", "kv_memory_ok",
+    # Three facts of the run, from the server's log and the run's files (read_run_facts).
+    # "" means that the fact could not be read.
+    "cuda_graphs", "access_log_bytes", "phase_table_published",
+    # Whether `evict` was read back from the server's side. One value of EVICT_SOURCES.
+    "evict_source",
+    # What ended the run. One value of END_CAUSES.
+    "end_cause",
+)
+# The shared closed list of end causes. The order is the order of choice when a
+# run has errors of several kinds (after oom_kill, which the cgroup reports).
+END_CAUSES = (
+    "oom_kill", "disk_full", "admission_timeout", "rpc_timeout", "step_timeout", "ttft_limit",
+    "sweep_failed", "harness_error", "target_reached",
+)
+
+
+def error_cause(exc: BaseException) -> str:
+    """The end cause that one failed agent stands for."""
+    tagged = getattr(exc, "copack_end_cause", "")
+    if tagged in END_CAUSES:
+        return tagged
+    if any(c.__name__ == "AdmissionTimeoutError" for c in type(exc).__mro__):
+        return "admission_timeout"
+    if isinstance(exc, OSError) and exc.errno == errno.ENOSPC:
+        return "disk_full"
+    reason = getattr(exc, "reason", None)
+    if isinstance(exc, TimeoutError) or isinstance(reason, TimeoutError):
+        # Not tagged as a sandbox call, so it is the LLM call: the client's time
+        # limit ran out before the stream gave a token.
+        return "ttft_limit"
+    return "harness_error"
+# Columns a replay adds. A generated fleet writes them as "" (not measured), so
+# that every row of one file has one header.
+# Send lateness of a replay: how long after the fleet file's time a thread of
+# this harness hands an LLM call to its HTTP client. The file's time is the end
+# of the step before (the fleet's start, a tool, an answer) plus the file's
+# pauses. Late thread starts, late wake-ups and the prompt build are in it.
+# shortcut: the client's own connect and write are not in it; the server's log
+# has that part. Upgrade when the client reports the end of its write.
+SEND_LATE_COLUMNS = ("send_late_p50_ms", "send_late_p99_ms", "send_late_max_ms")
+# The horizon of a replay (scaling.horizon_ms of the fleet file, on the clock of
+# arrival_ms). At the horizon the run ends in every mode: an LLM call that has
+# no whole answer yet is closed and counted in open_turns, and a call that was
+# not sent yet is counted in unstarted_turns. Neither is a failed turn, sets an
+# end cause or gives a latency sample. A file with no horizon has "" in all three.
+# shortcut: a wake that waits for admission at the horizon is not cut; it ends
+# by the sandbox mode's own limit. Upgrade when acquire_hot takes a deadline.
+HORIZON_COLUMNS = ("horizon_ms", "open_turns", "unstarted_turns")
+# An answer that was due less than this before the horizon can still be on its
+# way at the horizon: the stand-in may send up to 0.1 s late, and the client
+# reads a long answer after that. Such a call is open, not failed.
+HORIZON_SLACK_S = 1.0
+REPLAY_COLUMNS = (
+    "mix_trace", "usage_calls", "usage_prompt_tokens", "usage_completion_tokens",
+    *SEND_LATE_COLUMNS, *HORIZON_COLUMNS,
+)
+
+
+class HorizonReached(Exception):
+    """The run's clock reached the horizon in an agent's thread. Not an error."""
+# Names of the coordinator that return extra result columns. The coordinator
+# owns the column names; this file holds none of them.
+COORDINATOR_COLUMN_SOURCES = ("parent_cgroup_columns", "runtime_columns")
+
+
+class _NoCoordinator:
+    """Stands for `self` when no coordinator exists yet: every attribute is None."""
+
+    def __getattr__(self, name: str) -> None:
+        return None
+
+
+def coordinator_column_names(coordinator_class: Any) -> tuple[str, ...]:
+    """The extra column names of the coordinator, read before a coordinator exists.
+
+    The check before the server starts has no coordinator, so each source is
+    called on the class: with no argument (a static or class method), and if
+    that needs `self`, with a stand-in whose every attribute is None. The
+    source must then return its keys, with empty values.
+    """
+    names: list[str] = []
+    for source in COORDINATOR_COLUMN_SOURCES:
+        fn = getattr(coordinator_class, source, None)
+        if fn is None:
+            continue
+        try:
+            try:
+                cols = fn()
+            except TypeError:
+                cols = fn(_NoCoordinator())
+            names.extend(str(k) for k in dict(cols))
+        except Exception as exc:
+            raise ValueError(
+                f"the coordinator's {source}() cannot name its columns before a run "
+                f"({type(exc).__name__}); nothing was started"
+            ) from exc
+    return tuple(names)
+
+
+def result_columns(extra: tuple[str, ...] = ()) -> tuple[str, ...]:
+    """The one header of the results file: common, metric, coordinator and replay columns.
+
+    It is known before a run, so it is checked before a server starts.
+    """
+    fixed = COMMON_COLUMNS + METRIC_COLUMNS + REPLAY_COLUMNS
+    for name in extra:
+        if name in fixed or extra.count(name) > 1 or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
+            raise ValueError(f"coordinator column {name} is a column already, or is not a column name")
+    return COMMON_COLUMNS + METRIC_COLUMNS + tuple(extra) + REPLAY_COLUMNS
+
+
+def check_csv_header(path: Path, fields: list[str] | tuple[str, ...]) -> bool:
+    """True if `path` needs a header line. Raises if its header is not `fields`.
+
+    main() checks the full header before a run starts, so that a wrong file
+    stops the run and not its last line.
+    """
+    if not path.exists() or path.stat().st_size == 0:
+        return True
+    with path.open(newline="", encoding="utf-8") as f:
+        header = next(csv.reader(f), [])
+    if header != list(fields):
+        raise RuntimeError(
+            f"{path.name} exists and its header is not this writer's; nothing was written. "
+            "Rows of this schema go under results/runs/<experiment id>/."
+        )
+    return False
+
+
+def result_row(common: dict[str, Any], metrics: dict[str, Any], columns: tuple[str, ...]) -> dict[str, Any]:
+    """One row with exactly `columns`. A column that was not measured is ""."""
+    merged = {**common, **metrics}
+    for name in merged:
+        if name not in columns:
+            raise ValueError(f"column {name} is not in the results header; nothing was written")
+    return {name: merged.get(name, "") for name in columns}
+
+
+def append_csv_row(path: Path, row: dict[str, Any], columns: tuple[str, ...] | None = None) -> None:
+    """Append one row. Checks the leak rule and the header first."""
+    fields = tuple(columns) if columns is not None else tuple(row)
+    for name in row:
+        if name not in fields:
+            raise ValueError(f"column {name} is not in the results header; nothing was written")
+    check_row_leaks(row)
+    write_hdr = check_csv_header(path, fields)
+    with path.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(fields), restval="")
+        if write_hdr:
+            w.writeheader()
+        w.writerow(row)
+
+
+# --- fleet file replay (schema copack-fleet/1) ----------------------------------
+FLEET_SCHEMA = "copack-fleet/1"
+TOOL_OPS = ("analyze", "patch_and_test", "patch_and_test+analyze", "sleep")
+_FLEET_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")      # used with fullmatch
+_WORKLOAD_RE = re.compile(r"[A-Za-z0-9_.-]{1,48}")      # used with fullmatch
+# The replay starts one thread per agent, and the fleet loop has at most this
+# many threads. The largest planned replay fleet has 768 agents.
+# A fleet of hundreds starts late, so each replay row
+# gives the send lateness of these threads (SEND_LATE_COLUMNS).
+MAX_FLEET_THREADS = 1024
+
+
+@dataclass(frozen=True)
+class ReplayAgent:
+    """One agent of a fleet file, with the fields the batch setup reads."""
+
+    agent_id: str
+    tier: str
+    repo_idx: int       # already reduced modulo the number of repos
+    target_rss_mb: float
+    turns: int          # number of calls
+    spec: dict[str, Any]
+
+
+def _num(v: Any, what: str, minimum: float = 0.0, integer: bool = False) -> None:
+    ok_type = isinstance(v, int) if integer else isinstance(v, (int, float))
+    # NaN compares false with every number and Infinity is above every minimum,
+    # so both need their own test (json.loads reads the tokens NaN and Infinity).
+    if isinstance(v, bool) or not ok_type or not math.isfinite(v) or v < minimum:
+        raise ValueError(
+            f"fleet file: {what} must be {'an integer' if integer else 'a finite number'} >= {minimum}"
+        )
+
+
+def _check_tool(tool: Any, where: str) -> None:
+    if tool is None:
+        return
+    if not isinstance(tool, dict) or tool.get("op") not in TOOL_OPS:
+        raise ValueError(f"fleet file: {where} tool op must be one of {TOOL_OPS}")
+    if tool.get("ms") is None:
+        if tool["op"] == "sleep":
+            raise ValueError(f"fleet file: {where} a sleep tool needs ms")
+    else:
+        _num(tool["ms"], f"{where} tool ms")
+    _num(tool.get("n_calls"), f"{where} tool n_calls", 1, integer=True)
+
+
+def validate_fleet(d: Any) -> None:
+    """The rules of a fleet file. Raises ValueError on the first broken rule."""
+    if not isinstance(d, dict) or d.get("schema") != FLEET_SCHEMA:
+        raise ValueError(f"fleet file: schema must be {FLEET_SCHEMA}")
+    if not isinstance(d.get("workload_id"), str) or not _WORKLOAD_RE.fullmatch(d["workload_id"]):
+        raise ValueError("fleet file: workload_id must match [A-Za-z0-9_.-]{1,48}")
+    # random.Random takes the absolute value of an integer seed, so -42 would
+    # draw the fleet of 42 under another name.
+    _num(d.get("seed"), "seed", 0, integer=True)
+    sc = d.get("scaling")
+    if not isinstance(sc, dict):
+        raise ValueError("fleet file: scaling is missing")
+    _num(sc.get("max_context_tokens"), "scaling.max_context_tokens", 1, integer=True)
+    _num(sc.get("chars_per_token"), "scaling.chars_per_token", 0.01)
+    if "horizon_ms" in sc:
+        _num(sc["horizon_ms"], "scaling.horizon_ms", 1e-9)
+    agents = d.get("agents")
+    if not isinstance(agents, list) or not 1 <= len(agents) <= 4095:
+        raise ValueError("fleet file: agents must hold 1 to 4095 entries")
+    if len(agents) > MAX_FLEET_THREADS:
+        raise ValueError(
+            f"fleet file: {len(agents)} agents, but the replay starts at most {MAX_FLEET_THREADS} on time"
+        )
+    ids: set[str] = set()
+    nums: set[int] = set()
+    for a in agents:
+        aid = a.get("agent_id") if isinstance(a, dict) else None
+        if not isinstance(aid, str) or not _FLEET_ID_RE.fullmatch(aid) or aid in ids:
+            raise ValueError("fleet file: agent_id must be unique and match [A-Za-z0-9_.-]{1,32}")
+        ids.add(aid)
+        _num(a.get("numeric_id"), f"{aid} numeric_id", 1, integer=True)
+        if a["numeric_id"] in nums:
+            raise ValueError("fleet file: numeric_id must be unique")
+        nums.add(a["numeric_id"])
+        if not isinstance(a.get("tier"), str) or a.get("prompt_content") not in ("filler", "repo"):
+            raise ValueError(f"fleet file: {aid} tier or prompt_content")
+        _num(a.get("repo_idx"), f"{aid} repo_idx", 0, integer=True)
+        _num(a.get("arrival_ms"), f"{aid} arrival_ms")
+        _num(a.get("target_rss_mb"), f"{aid} target_rss_mb", 1e-9)
+        calls = a.get("calls")
+        if not isinstance(calls, list) or not calls:
+            raise ValueError(f"fleet file: {aid} needs at least one call")
+        prev = 0
+        for k, c in enumerate(calls):
+            where = f"{aid} call {k}"
+            if not isinstance(c, dict) or c.get("initiator") not in ("user", "agent"):
+                raise ValueError(f"fleet file: {where} initiator must be user or agent")
+            _num(c.get("gap_ms"), f"{where} gap_ms")
+            _num(c.get("gap_after_tool_ms"), f"{where} gap_after_tool_ms")
+            _num(c.get("prompt_tokens"), f"{where} prompt_tokens", 0, integer=True)
+            _num(c.get("cached_tokens"), f"{where} cached_tokens", 0, integer=True)
+            _num(c.get("output_tokens"), f"{where} output_tokens", 1, integer=True)
+            if c["cached_tokens"] > min(prev, c["prompt_tokens"]):
+                raise ValueError(f"fleet file: {where} cached_tokens above the previous or this prompt")
+            if c["prompt_tokens"] + c["output_tokens"] > sc["max_context_tokens"]:
+                raise ValueError(f"fleet file: {where} prompt_tokens + output_tokens above max_context_tokens")
+            _check_tool(c.get("tool"), where)
+            prev = c["prompt_tokens"]
+        end = a.get("end")
+        if not isinstance(end, dict):
+            raise ValueError(f"fleet file: {aid} end is missing")
+        _check_tool(end.get("tool"), f"{aid} end")
+        _num(end.get("gap_ms"), f"{aid} end gap_ms")
+
+
+def load_fleet_file(path: str | Path) -> tuple[dict[str, Any], str]:
+    """Read and check one fleet file. Returns the fleet and its workload_sha."""
+    raw = Path(path).read_bytes()
+    try:
+        d = json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"fleet file is not UTF-8 JSON: {exc}") from exc
+    validate_fleet(d)
+    return d, hashlib.sha256(raw).hexdigest()[:16]
+
+
+def _filler_text(seed: int, agent_id: str, call_idx: int, n: int) -> str:
+    """`n` characters of new text that start with a tag unique to the agent and call."""
+    tag = f"\n# AGENT={agent_id} CALL={call_idx}\n"
+    rng = agent_rng(seed, agent_id, f"filler{call_idx}")
+    words: list[str] = [tag]
+    used = len(tag)
+    while used < n:
+        w = f"tok{rng.getrandbits(24):06x} "
+        words.append(w)
+        used += len(w)
+    return "".join(words)[:n]
+
+
+def stream_completion_with_usage(
+    base_url: str,
+    model: str,
+    prompt: str,
+    max_tokens: int,
+    priority: int | None = None,
+    cache_salt: str | None = None,
+    agent_id: str | None = None,
+    io_gate: Any | None = None,
+    timeout_s: float = float(CLIENT_TIMEOUT_S),
+    deadline: float | None = None,
+) -> tuple[float, float, int, dict[str, int]]:
+    """As stream_vllm_completion, and also return the server's `usage` field.
+
+    The request asks for a last chunk that carries usage. That chunk has no
+    choices and is not counted as an output token.
+
+    `deadline` is the run's horizon on time.monotonic(). With it, the limit on
+    silence is the time left to the horizon and not `timeout_s`, and a stream
+    that is still open at the horizon ends with TimeoutError.
+    """
+    if deadline is not None:
+        timeout_s = max(0.001, deadline - time.monotonic())
+    payload: dict[str, Any] = {
+        "model": model,
+        "prompt": prompt,
+        "max_tokens": max_tokens,
+        "temperature": 0.0,
+        "stream": True,
+        "stream_options": {"include_usage": True},
+    }
+    if priority is not None:
+        payload["priority"] = int(priority)
+    if cache_salt is not None:
+        payload["cache_salt"] = cache_salt
+    if agent_id is not None:
+        payload["kv_transfer_params"] = {"agent_id": agent_id}
+    req = urllib.request.Request(
+        f"{base_url.rstrip('/')}/v1/completions",
+        data=json.dumps(payload).encode("utf-8"),
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    t0 = time.monotonic()
+    ttft_ms = 0.0
+    toks = 0
+    usage: dict[str, int] = {}
+    gate_entered = False
+    if io_gate is not None:
+        io_gate.enter_kv_read()
+        gate_entered = True
+    try:
+        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+            for raw in resp:
+                if deadline is not None and time.monotonic() >= deadline:
+                    raise TimeoutError("the call is open at the run's horizon")
+                line = raw.decode("utf-8", errors="ignore").strip()
+                if not line.startswith("data: "):
+                    continue
+                body = line[6:]
+                if body == "[DONE]":
+                    break
+                try:
+                    chunk = json.loads(body)
+                except json.JSONDecodeError:
+                    chunk = {}
+                if isinstance(chunk.get("usage"), dict):
+                    u = chunk["usage"]
+                    usage = {k: int(u[k]) for k in ("prompt_tokens", "completion_tokens") if isinstance(u.get(k), int)}
+                if not chunk.get("choices") and "usage" in chunk:
+                    continue
+                if ttft_ms == 0.0:
+                    ttft_ms = (time.monotonic() - t0) * 1000.0
+                    if gate_entered:
+                        io_gate.exit_kv_read()
+                        gate_entered = False
+                toks += 1
+    finally:
+        if gate_entered:
+            io_gate.exit_kv_read()
+    total_ms = (time.monotonic() - t0) * 1000.0
+    return ttft_ms or total_ms, total_ms, toks, usage
+
+
+# --- per-command timing ---------------------------------------------------------
+COMMANDS_SCHEMA = "copack-commands/1"
+COMMANDS_FILE = "commands.csv"
+COMMAND_COLUMNS = (
+    "schema", "run_id", "agent_id", "turn", "step", "op", "arrival_s", "start_s", "end_s",
+    "wake_ms", "cmd_ms", "since_arrival_ms", "ok", "error",
+)
+
+
+def number_command_steps(raw: list[dict[str, Any]], run_id: str) -> list[dict[str, Any]]:
+    """Rows in key order, with `step` = the command's place in its turn by start time.
+
+    A command that starts with another and ends later (a sleep tool that holds
+    the slot around VERIFY) comes first.
+    """
+    rows = sorted(raw, key=lambda r: (r["agent_id"], r["turn"], r["_t0"], -r["_t1"], r["_seq"]))
+    out: list[dict[str, Any]] = []
+    last: tuple[str, int] | None = None
+    step = 0
+    for r in rows:
+        key = (r["agent_id"], r["turn"])
+        step = 0 if key != last else step + 1
+        last = key
+        row = {"schema": COMMANDS_SCHEMA, "run_id": run_id, **{k: v for k, v in r.items() if not k.startswith("_")}}
+        row["step"] = step
+        out.append({k: row[k] for k in COMMAND_COLUMNS})
+    return out
+
+
+def append_csv_rows(path: Path, rows: list[dict[str, Any]], fields: tuple[str, ...]) -> None:
+    """Append rows with a fixed header. Every row is checked before the first is written."""
+    for row in rows:
+        check_row_leaks(row)
+    write_hdr = check_csv_header(path, list(fields))
+    with path.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=list(fields))
+        if write_hdr:
+            w.writeheader()
+        w.writerows(rows)
+
+
 def run_messy_batch(
     total_n: int,
-    mode: str,  # "unscheduled" | "coloc_v22" | "coloc_v23"
+    mode: str,  # one of MODES
     base_url: str,
     model: str,
     sandbox_ram_mb: int,
@@ -248,15 +1297,60 @@ def run_messy_batch(
     use_priority: bool,
     seed: int,
     salt_scope: str = "agent",
+    cell: CellConfig | None = None,
+    fleet: dict[str, Any] | None = None,
+    command_log: list[dict[str, Any]] | None = None,
+    trace_seed: int | None = None,
+    run_record: str = "",
 ) -> dict[str, Any]:
-    profiles = sample_messy_fleet(total_n=total_n, num_repos=len(repos), seed=seed)
+    # Without `cell` the call means what it meant at df43d56: the mode's bundle.
+    if cell is None:
+        cell = resolve_cell(mode, priority=use_priority)
+    if salt_scope not in SALT_SCOPES:
+        raise ValueError(f"unknown salt scope {salt_scope!r}; expected one of {SALT_SCOPES}")
+    use_priority = cell.sched != "fcfs"
+    # The workload (fleet draw, dossier, filler text) follows the trace seed,
+    # which defaults to the run seed as at df43d56.
+    wseed = seed if trace_seed is None else int(trace_seed)
+    profiles: list[Any]
+    if fleet is None:
+        profiles = sample_messy_fleet(total_n=total_n, num_repos=len(repos), seed=wseed)
+    else:
+        # The fleet size is the file's; the caller's total_n is ignored.
+        validate_fleet(fleet)
+        profiles = [
+            ReplayAgent(
+                agent_id=a["agent_id"],
+                tier=a["tier"],
+                repo_idx=a["repo_idx"] % len(repos),
+                target_rss_mb=float(a["target_rss_mb"]),
+                turns=len(a["calls"]),
+                spec=a,
+            )
+            for a in fleet["agents"]
+        ]
+        total_n = len(profiles)
     tier_counts = {
         t: sum(1 for p in profiles if p.tier == t)
         for t in ("simple", "medium", "complex", "sleeper")
     }
+    if fleet is not None:
+        # Per-tier lists for every tier the file names; the row keeps the four
+        # columns of df43d56 and counts the rest in mix_trace.
+        for p in profiles:
+            tier_counts.setdefault(p.tier, 0)
+            if p.tier not in ("simple", "medium", "complex", "sleeper"):
+                tier_counts[p.tier] += 1
     nominal_sb_gb = round(sum(p.target_rss_mb for p in profiles) / 1024.0, 2)
+    # The agents that the harness verifies. A generated agent is verified in its
+    # last turn. A replayed agent is verified at its last tool step,
+    # so one with no tool step is never verified.
+    verify_planned = total_n if fleet is None else sum(
+        1 for p in profiles
+        if any(c.get("tool") is not None for c in p.spec["calls"]) or p.spec["end"].get("tool") is not None
+    )
     print(
-        f"Sampled messy fleet N={total_n} (seed={seed}): {tier_counts}, "
+        f"Sampled messy fleet N={total_n} (seed={wseed}): {tier_counts}, "
         f"nominal_sb_ram={nominal_sb_gb} GiB, total_planned_turns={sum(p.turns for p in profiles)}",
         flush=True,
     )
@@ -267,17 +1361,17 @@ def run_messy_batch(
     if not Path(pytest_bin).exists():
         pytest_bin = shutil.which("pytest") or "pytest"
 
-    is_v23_plus = mode in ("coloc_v23", "coloc_v24")
-    is_v24 = mode == "coloc_v24"
-    uses_delta_runtime = mode in ("coloc_v23", "coloc_v24", "delta_lru_fcfs")
+    uses_delta_runtime = mode in ("coloc_v23", "coloc_v24", "delta_lru_fcfs", "delta")
     io_gate: NVMeIOGate | None = None
     phase_shm: PhaseMapSHM | None = None
     kv_gc: NVMeKVGarbageCollector | None = None
-    if is_v23_plus:
+    if cell.io_gate:
         io_gate = NVMeIOGate(io_gate_path, create=True, mode=0o660)
         io_gate.reset()
+    if cell.use_phase_shm:
         phase_shm = PhaseMapSHM(phase_shm_path, create=True, mode=0o644)
         phase_shm.reset()
+    if cell.use_kv_gc:
         kv_gc = NVMeKVGarbageCollector(
             kv_dir=Path(nvme_mount) / "coloc" / "kvcache",
             mount_path=nvme_mount,
@@ -289,16 +1383,33 @@ def run_messy_batch(
         kv_gc.start()
 
     cg_name = f"messy_{mode}_n{total_n}_{int(time.time())}"
-    coord = CoLocatedSandboxCoordinator(
-        mode=mode,
+    if run_record:
+        # Before the step makes any of them: the names that a clean-up after a
+        # killed run needs, in the lines that the real-agent harness writes.
+        parent_name = parent_cgroup_name()
+        recorded = {"cgroup": f"{parent_name}/{cg_name}" if parent_name else cg_name}
+        if cell.sandbox_runtime == "firecracker":
+            from .fc_sandbox_runtime import diff_slot_path
+
+            recorded["diff_slot"] = diff_slot_path(recorded["cgroup"])
+        recorded["work_dir"] = str((work_dir / f"messy_{mode}_n{total_n}").resolve())
+        record_run_names(run_record, recorded)
+    coord_kwargs: dict[str, Any] = dict(
+        mode=cell.coordinator_mode,
         cgroup_name=cg_name,
         sandbox_ram_mb=sandbox_ram_mb,
         work_dir=work_dir / f"messy_{mode}_n{total_n}",
         daemon_script=daemon_script,
         python_bin=python_bin,
         pytest_bin=pytest_bin,
-        io_gate_path=io_gate_path if is_v23_plus else "",
+        io_gate_path=io_gate_path if cell.io_gate else "",
     )
+    if cell.pass_admit_order:
+        coord_kwargs["use_smart_admit_order"] = cell.admit_order == "warm"
+    if cell.sandbox_runtime != "process":
+        # Only a non-default runtime names the keyword.
+        coord_kwargs["sandbox_runtime"] = cell.sandbox_runtime
+    coord = CoLocatedSandboxCoordinator(**coord_kwargs)
     # Only write JSON phase map on modes that actually consume it (coloc_v22);
     # coloc_v23/v24 use PhaseMapSHM, and LRU controls must not pay unused JSON fsyncs!
     write_json_phase_map = mode == "coloc_v22"
@@ -307,6 +1418,7 @@ def run_messy_batch(
         phase_map_mode=0o644,
         phase_shm=phase_shm,
         priority_enabled=use_priority,
+        sched_key=SCHED_KEY_OF.get(cell.sched, "deadline"),
     )
     salt_reg = CacheSaltRegistry()
 
@@ -320,7 +1432,25 @@ def run_messy_batch(
         for f in reg_futs:
             f.result()
 
-    coord.start()
+    # A replayed `repo` agent's text is built here, before the run's clock starts.
+    # Built in the agent's thread, the build time would add to its arrival_ms.
+    replay_pools: dict[str, str] = {}
+    if fleet is not None:
+        chars_per_token = float(fleet["scaling"]["chars_per_token"])
+        for p in profiles:
+            if p.spec["prompt_content"] == "repo":
+                pool_chars = int(max(c["prompt_tokens"] for c in p.spec["calls"]) * chars_per_token) + 1
+                replay_pools[p.agent_id] = _build_unique_repo_dossier(
+                    repos[p.repo_idx], p.agent_id, pool_chars, agent_rng(wseed, p.agent_id)
+                )
+
+    try:
+        coord.start()
+    except BaseException:
+        # The sandboxes are registered: a start that failed must not leave
+        # their sockets, their threads or a host setting behind.
+        coord.stop()
+        raise
     block_dev = detect_block_device(nvme_mount)
     r0, w0 = get_block_rw_bytes(block_dev)
     kv0 = scrape_vllm_kv_metrics(base_url)
@@ -341,6 +1471,7 @@ def run_messy_batch(
     verified_ok = 0
     idle_slot_releases = 0
     errors: list[str] = []
+    error_causes: list[str] = []  # one END_CAUSES value per entry of `errors`
     kv_usage_samples: list[float] = []
 
     tuner_stop = threading.Event()
@@ -372,22 +1503,377 @@ def run_messy_batch(
     tuner_thread = threading.Thread(target=_tuner_loop, daemon=True)
     tuner_thread.start()
 
+    # One timing row per sandbox command, keyed by agent, turn and step.
+    # Times are seconds since the run started; nothing here names the host.
+    def _turn_ctx(aid: str, turn: int, arrival: float, wake_ms: float) -> dict[str, Any]:
+        return {"aid": aid, "turn": turn, "arrival": arrival, "wake_ms": wake_ms}
+
+    def _log_cmd(ctx: dict[str, Any], op: str, t0: float, t1: float, ok: int, err: str) -> None:
+        if command_log is None:
+            return
+        row = {
+            "agent_id": ctx["aid"],
+            "turn": ctx["turn"],
+            "step": -1,  # numbered by number_command_steps() once the run is over
+            "op": op,
+            "arrival_s": round(ctx["arrival"] - t_run0, 4),
+            "start_s": round(t0 - t_run0, 4),
+            "end_s": round(t1 - t_run0, 4),
+            "wake_ms": round(ctx["wake_ms"], 1),
+            "cmd_ms": round((t1 - t0) * 1000.0, 1),
+            "since_arrival_ms": round((t1 - ctx["arrival"]) * 1000.0, 1),
+            "ok": ok,
+            "error": sanitize_error(err) if err else "",
+            "_t0": t0,
+            "_t1": t1,
+        }
+        with lock:
+            row["_seq"] = len(command_log)
+            command_log.append(row)
+
+    def _rpc(ctx: dict[str, Any], slot: Any, payload: dict[str, Any]) -> dict[str, Any]:
+        """unix_json_rpc with the same arguments, plus one timing row."""
+        # No command starts at or after the horizon, in any mode: a wake that
+        # waited for admission past it is released by its caller, and the agent is cut.
+        _pause(0.0)
+        t0 = time.monotonic()
+        ok, err = 0, ""
+        try:
+            resp = unix_json_rpc(slot.sock_path, payload)
+            ok = 1 if resp.get("ok") else 0
+            if not ok:
+                err = str(resp.get("error", "not ok"))
+            return resp
+        except Exception as exc:
+            err = f"{type(exc).__name__}: {exc}"
+            if isinstance(exc, TimeoutError):
+                exc.copack_end_cause = "rpc_timeout"  # type: ignore[attr-defined]
+            raise
+        finally:
+            _log_cmd(ctx, str(payload.get("op")), t0, time.monotonic(), ok, err)
+
+    usage_calls = 0
+    usage_prompt_tokens = 0
+    usage_completion_tokens = 0
+    send_late_ms: list[float] = []  # one value per answered LLM call of a replay
+    t_fleet0 = time.monotonic()     # set again when the agents' threads start
+    horizon_s: float | None = None
+    if fleet is not None and "horizon_ms" in fleet["scaling"]:
+        horizon_s = float(fleet["scaling"]["horizon_ms"]) / 1000.0
+    open_turns = 0
+    unstarted_turns = 0
+
+    def _horizon_t() -> float | None:
+        """The horizon on time.monotonic(), or None when the fleet file has none."""
+        return None if horizon_s is None else t_fleet0 + horizon_s
+
+    def _pause(seconds: float) -> None:
+        """Sleep `seconds`, at most to the horizon. Raises HorizonReached there."""
+        t_end = _horizon_t()
+        if t_end is None:
+            if seconds > 0:
+                time.sleep(seconds)
+            return
+        time.sleep(max(0.0, min(seconds, t_end - time.monotonic())))
+        if time.monotonic() >= t_end:
+            raise HorizonReached()
+
+    def _run_replay_agent_to_horizon(prof: ReplayAgent) -> None:
+        """_run_replay_agent, and the end of an agent that the horizon cut."""
+        nonlocal open_turns, unstarted_turns, verified_ok
+        progress: dict[str, Any] = {"answered": 0, "in_flight": 0, "state": None}
+        try:
+            _run_replay_agent(prof, progress)
+        except Exception as exc:
+            t_end = _horizon_t()
+            if not isinstance(exc, HorizonReached):
+                # A call in flight at the horizon is open only if its answer was
+                # not due yet: its send time plus the file's llm_ms is past the
+                # horizon. An answer that was due and did not come is a failed
+                # turn of a stalled or failed LLM side. A file that gives a call
+                # no time cannot tell the two apart; such a call is open.
+                due_t = progress.get("due_t")
+                if not (progress["in_flight"] and t_end is not None and time.monotonic() >= t_end) or (
+                    due_t is not None and due_t + HORIZON_SLACK_S < t_end
+                ):
+                    raise
+            # Torn down as after the agent's last call.
+            if uses_delta_runtime:
+                coord.destroy_agent(prof.agent_id)
+                pri_helper.set_agent_phase(prof.agent_id, PHASE_CLOSED)
+            else:
+                pri_helper.set_agent_phase(prof.agent_id, PHASE_IDLE)
+            with lock:
+                open_turns += progress["in_flight"]
+                unstarted_turns += prof.turns - progress["answered"] - progress["in_flight"]
+                if progress["state"] is not None:
+                    tier_wakes[prof.tier].extend(progress["state"]["wakes"])
+                    if progress["state"]["verified"]:
+                        verified_ok += 1
+    cpt = float(fleet["scaling"]["chars_per_token"]) if fleet is not None else 4.0
+
+    def _tell_coord(moment: str, aid: str, *detail: str) -> None:
+        """Tell the coordinator a moment of an agent's idle time.
+
+        llm_submitted is the start of an LLM call. llm_answered is its end,
+        told only when a tool command follows the answer in the file.
+        agent_idle is the start of a pause of the fleet file: `pause` before a
+        call, `end` after the agent's last step. These are the idle periods
+        that the reaper gets through the sandbox's phase, so a sandbox mode
+        that acts on idle time gets the same ones. A coordinator without the
+        method is not told.
+        """
+        fn = getattr(coord, moment, None)
+        if fn is not None:
+            fn(aid, *detail)
+
+    def _publish_idle(aid: str) -> None:
+        pri_helper.set_agent_phase(aid, PHASE_IDLE)
+        with coord._lock:
+            coord._slots[aid].phase = PHASE_IDLE
+
+    def _replay_tool(
+        prof: ReplayAgent, tool: dict[str, Any], est_prefill: int, call_idx: int,
+        analyze_chars: int, state: dict[str, Any],
+    ) -> str:
+        """The tool step of one call of a fleet file. Returns the tool's text for a `repo` prompt."""
+        aid = prof.agent_id
+        t_arrive = time.monotonic()
+        pri_helper.set_agent_phase(aid, PHASE_ACTING, est_prefill_toks=est_prefill, expected_tool_s=None)
+        slot, wms = coord.acquire_hot(aid, timeout_s=None if uses_delta_runtime else 240.0)
+        t_hold0 = time.monotonic()
+        state["wakes"].append(wms)
+        ctx = _turn_ctx(aid, call_idx, t_arrive, wms)
+        op = tool["op"]
+        text = ""
+        try:
+            if op in ("analyze",):
+                an = _rpc(ctx, slot, {"op": "ANALYZE", "query": "", "max_chars": analyze_chars})
+                if not an.get("ok"):
+                    raise RuntimeError(f"ANALYZE failed: {an}")
+                text = an["context_text"]
+            elif op in ("patch_and_test", "patch_and_test+analyze"):
+                coord.acquire_tool_burst_lease()
+                try:
+                    pt = _rpc(ctx, slot, {"op": "PATCH_AND_TEST", "turn_idx": call_idx})
+                    if not pt.get("ok"):
+                        raise RuntimeError(f"PATCH_AND_TEST failed: {pt}")
+                    state["patches"] += 1
+                    text = (
+                        f"PYTEST_RC={pt['pytest_rc']}\n"
+                        f"GIT_STATUS:\n{pt['git_status']}\n"
+                        f"PYTEST_OUT:\n{pt['pytest_out']}\n"
+                    )
+                    if op == "patch_and_test+analyze":
+                        an2 = _rpc(ctx, slot, {"op": "ANALYZE", "query": f"t{call_idx}", "max_chars": analyze_chars})
+                        if an2.get("ok"):
+                            text += "\n" + an2["context_text"][:analyze_chars]
+                finally:
+                    coord.release_tool_burst_lease()
+            if state["verify_at"] == call_idx:
+                # The harness's own check, not part of the file.
+                vr = _rpc(ctx, slot, {"op": "VERIFY", "agent_id": aid, "expected_turns": state["patches"]})
+                if not vr.get("ok"):
+                    raise RuntimeError(f"VERIFY failed: {vr}")
+                state["verified"] = True
+            if tool.get("ms") is not None:
+                # Hold the slot until `ms` after acquire_hot returned; never cut a longer operation.
+                hold_left = t_hold0 + float(tool["ms"]) / 1000.0 - time.monotonic()
+                if hold_left > 0:
+                    _pause(hold_left)
+                if op == "sleep":
+                    # A sleep tool is one command: the whole hold.
+                    _log_cmd(ctx, "SLEEP", t_hold0, time.monotonic(), 1, "")
+        finally:
+            coord.release(aid, PHASE_THINKING)
+        pri_helper.observe_tool_duration(aid, time.monotonic() - t_hold0)
+        return text
+
+    def _run_replay_agent(prof: ReplayAgent, progress: dict[str, Any] | None = None) -> None:
+        nonlocal total_gen_toks, total_turns_done, verified_ok, max_prompt_chars_seen
+        nonlocal usage_calls, usage_prompt_tokens, usage_completion_tokens
+        aid = prof.agent_id
+        spec = prof.spec
+        calls = spec["calls"]
+        repo_path = repos[prof.repo_idx]
+        salt: str | None = salt_reg.derive_scoped(aid, repo_name=repo_path.name, scope=salt_scope)
+        if salt_scope == "none":
+            salt = None
+        tool_idx = [k for k, c in enumerate(calls) if c.get("tool") is not None]
+        if spec["end"].get("tool") is not None:
+            tool_idx.append(len(calls))
+        state: dict[str, Any] = {
+            "wakes": [], "patches": 0, "verified": False,
+            "verify_at": tool_idx[-1] if tool_idx else None,
+        }
+        pool = replay_pools.get(aid, "")  # built before the fleet's clock started
+        pool_pos = 0
+
+        def _pool_take(n: int) -> str:
+            nonlocal pool_pos
+            out: list[str] = []
+            while n > 0 and pool:
+                piece = pool[pool_pos: pool_pos + n]
+                if not piece:
+                    pool_pos = 0
+                    continue
+                out.append(piece)
+                pool_pos += len(piece)
+                n -= len(piece)
+            return "".join(out)
+
+        # Send lateness: `anchor` is the end of the step before, `owed_s` the file's pauses since.
+        anchor, owed_s = t_fleet0, float(spec["arrival_ms"]) / 1000.0
+        if progress is None:
+            progress = {"answered": 0, "in_flight": 0}
+        progress["state"] = state
+        _pause(float(spec["arrival_ms"]) / 1000.0)
+        t_start = time.monotonic()
+        prev_prompt = ""
+        for k, c in enumerate(calls):
+            new_toks = c["prompt_tokens"] - c["cached_tokens"]
+            owed_s += float(c["gap_ms"]) / 1000.0
+            if c["gap_ms"] > 0:
+                _publish_idle(aid)
+                _tell_coord("agent_idle", aid, "pause")
+            _pause(float(c["gap_ms"]) / 1000.0)  # also with no pause: no step starts at the horizon
+            target = int(c["prompt_tokens"] * cpt)
+            new_chars = max(0, target - int(c["cached_tokens"] * cpt))
+            tool_text = ""
+            if c.get("tool") is not None:
+                # shortcut: ANALYZE asks for the call's new characters, at most the
+                # daemon's default of 8000, so a `repo` call 0 keeps its dossier as at
+                # df43d56. Upgrade if a trace needs tool output above 8000 characters.
+                analyze_chars = max(512, min(new_chars, 8000))
+                tool_text = _replay_tool(prof, c["tool"], new_toks, k, analyze_chars, state)
+                anchor, owed_s = time.monotonic(), 0.0
+            owed_s += float(c["gap_after_tool_ms"]) / 1000.0
+            if c["gap_after_tool_ms"] > 0:
+                pri_helper.set_agent_phase(aid, PHASE_IDLE)
+                if c.get("tool") is not None:
+                    # The sandbox is idle from its tool's end: the VM manager has it
+                    # in the thinking phase from there. The pause is told as such.
+                    _tell_coord("agent_idle", aid, "tool")
+            _pause(float(c["gap_after_tool_ms"]) / 1000.0)
+
+            # Build the prompt.
+            prefix = prev_prompt[: int(c["cached_tokens"] * cpt)]
+            if spec["prompt_content"] == "filler":
+                prompt = prefix + _filler_text(wseed, aid, k, target - len(prefix))
+            else:
+                addition = (
+                    f"\n# --- AGENT={aid} TURN={k}/{len(calls)} ({prof.tier}) ---\n"
+                    f"{tool_text}\n# Analysis & next patch:\n"
+                )
+                if not prefix:
+                    body = _pool_take(max(0, target - len(addition))) + addition
+                else:
+                    body = prefix + addition
+                if len(body) < target:
+                    body += _pool_take(target - len(body))
+                prompt = body[:target]
+            prev_prompt = prompt
+
+            pri_helper.set_agent_phase(aid, PHASE_THINKING, est_prefill_toks=new_toks)
+            pri: int | None = None
+            if cell.sched != "fcfs":
+                # One stamp for each request, by the cell's key.
+                pri = pri_helper.compute_priority(aid, new_toks, warm_in_cpu_kv=(k > 0))
+            _pause(0.0)
+            progress["in_flight"] = 1
+            # The coordinator is told first: what it makes the agent wait for
+            # (a read-back that is still in flight) sends the call late.
+            _tell_coord("llm_submitted", aid)
+            late_ms = (time.monotonic() - anchor - owed_s) * 1000.0
+            progress["due_t"] = (
+                time.monotonic() + float(c["llm_ms"]) / 1000.0 if isinstance(c.get("llm_ms"), (int, float)) else None
+            )
+            service_s, served_toks = 0.0, 0
+            try:
+                ttft_ms, total_ms, gen_toks, usage = stream_completion_with_usage(
+                    deadline=_horizon_t(),
+                    base_url=base_url,
+                    model=model,
+                    prompt=prompt,
+                    max_tokens=int(c["output_tokens"]),
+                    priority=pri,
+                    cache_salt=salt,
+                    agent_id=aid,
+                    io_gate=io_gate,
+                )
+                service_s, served_toks = (total_ms - ttft_ms) / 1000.0, gen_toks
+                anchor, owed_s = time.monotonic(), 0.0
+                progress["in_flight"] = 0
+                # The answer is told exactly when a tool command follows it in the
+                # file: the tool of the next call, with or without a pause before
+                # it, or the tool at the agent's end. An agent-aware mode starts
+                # the sandbox's read-back there, so that the command finds it
+                # under way. With no tool next, nothing uses the sandbox: it stays
+                # idle, and the next call is not sent late by a read-back.
+                nxt = calls[k + 1] if k + 1 < len(calls) else spec["end"]
+                if nxt.get("tool") is not None:
+                    _tell_coord("llm_answered", aid)
+                require_answer(aid, k, gen_toks)
+                progress["answered"] += 1
+            finally:
+                # The attained and vtc keys count each request that ended: the time from
+                # its first token to its last, and its tokens. A request that ended in a
+                # time limit or an error is reported too, with what it got: without the
+                # report the vtc key would hold the agent as waiting for the rest of the run.
+                pri_helper.observe_service(aid, service_s, output_tokens=served_toks)
+            pri_helper.observe_ttft(aid, ttft_ms / 1000.0)
+            with lock:
+                send_late_ms.append(late_ms)
+                tier_ttfts[prof.tier].append(ttft_ms)
+                total_gen_toks += gen_toks
+                total_turns_done += 1
+                if usage:
+                    usage_calls += 1
+                    usage_prompt_tokens += usage.get("prompt_tokens", 0)
+                    usage_completion_tokens += usage.get("completion_tokens", 0)
+                if len(prompt) > max_prompt_chars_seen:
+                    max_prompt_chars_seen = len(prompt)
+                if prof.tier == "complex":
+                    (complex_turn0_ttfts if k == 0 else complex_warm_ttfts).append(ttft_ms)
+
+        end = spec["end"]
+        if end.get("tool") is not None:
+            _pause(0.0)
+            _replay_tool(prof, end["tool"], 0, len(calls), 512, state)
+        if end["gap_ms"] > 0:
+            _publish_idle(aid)
+            _tell_coord("agent_idle", aid, "end")
+            _pause(float(end["gap_ms"]) / 1000.0)
+        if uses_delta_runtime:
+            coord.destroy_agent(aid)
+            pri_helper.set_agent_phase(aid, PHASE_CLOSED)
+        else:
+            pri_helper.set_agent_phase(aid, PHASE_IDLE)
+        with lock:
+            tier_wakes[prof.tier].extend(state["wakes"])
+            if state["verified"]:
+                verified_ok += 1
+            tier_done_s[prof.tier].append(time.monotonic() - t_start)
+
     def _run_agent(prof: MessyAgentProfile) -> None:
         nonlocal total_gen_toks, total_turns_done, verified_ok, max_prompt_chars_seen, idle_slot_releases
         aid = prof.agent_id
         repo_path = repos[prof.repo_idx]
-        agent_rng = random.Random(hash((seed, aid)))
-        salt = salt_reg.derive_scoped(aid, repo_name=repo_path.name, scope=salt_scope)
+        dossier_rng = agent_rng(wseed, aid)
+        salt: str | None = salt_reg.derive_scoped(aid, repo_name=repo_path.name, scope=salt_scope)
+        if salt_scope == "none":
+            salt = None  # no cache_salt: agents may share prefix blocks
 
         time.sleep(prof.arrival_delay_s)
         t_start = time.monotonic()
 
         # Build authentic unique starting context (2k simple -> 11k complex!)
         # TRUE CONCURRENT DENSITY: ALL N agents enter and run concurrently — ZERO artificial cap!
-        history = _build_unique_repo_dossier(repo_path, aid, prof.init_context_chars, agent_rng)
+        history = _build_unique_repo_dossier(repo_path, aid, prof.init_context_chars, dossier_rng)
 
         for t in range(prof.turns):
             # 1. ACTING: real repo AST analysis or real patch + pytest (uses observed tool EWMA, never tier!)
+            t_arrive = time.monotonic()
             pri_helper.set_agent_phase(
                 aid,
                 PHASE_ACTING,
@@ -399,10 +1885,12 @@ def run_messy_batch(
                 timeout_s=None if uses_delta_runtime else 240.0,
             )
             t_tool0 = time.monotonic()
+            ctx = _turn_ctx(aid, t, t_arrive, wms)
             try:
                 if t == 0:
-                    an = unix_json_rpc(
-                        slot.sock_path,
+                    an = _rpc(
+                        ctx,
+                        slot,
                         {"op": "ANALYZE", "query": "", "max_chars": prof.delta_chars_per_turn},
                     )
                     if not an.get("ok"):
@@ -411,7 +1899,7 @@ def run_messy_batch(
                 else:
                     coord.acquire_tool_burst_lease()
                     try:
-                        pt = unix_json_rpc(slot.sock_path, {"op": "PATCH_AND_TEST", "turn_idx": t})
+                        pt = _rpc(ctx, slot, {"op": "PATCH_AND_TEST", "turn_idx": t})
                         if not pt.get("ok"):
                             raise RuntimeError(f"PATCH_AND_TEST failed: {pt}")
                         tool_text = (
@@ -421,8 +1909,9 @@ def run_messy_batch(
                         )
                         # Complex agents also query additional repository files each turn -> real KV expansion!
                         if prof.extra_pytest_passes > 1:
-                            an2 = unix_json_rpc(
-                                slot.sock_path,
+                            an2 = _rpc(
+                                ctx,
+                                slot,
                                 {"op": "ANALYZE", "query": f"t{t}", "max_chars": prof.delta_chars_per_turn},
                             )
                             if an2.get("ok"):
@@ -430,8 +1919,9 @@ def run_messy_batch(
                     finally:
                         coord.release_tool_burst_lease()
                 if t == prof.turns - 1:
-                    vr = unix_json_rpc(
-                        slot.sock_path,
+                    vr = _rpc(
+                        ctx,
+                        slot,
                         {"op": "VERIFY", "agent_id": aid, "expected_turns": prof.turns - 1},
                     )
                     if not vr.get("ok"):
@@ -454,22 +1944,30 @@ def run_messy_batch(
 
             est_new_toks = max(256, (len(history) if t == 0 else len(turn_addition)) // 4)
             pri_helper.set_agent_phase(aid, PHASE_THINKING, est_prefill_toks=est_new_toks)
-            pri = (
-                pri_helper.compute_priority(aid, est_new_toks, warm_in_cpu_kv=(t > 0))
-                if use_priority
-                else None
-            )
+            pri: int | None = None
+            if cell.sched != "fcfs":
+                # One stamp for each request, by the cell's key. srpf is the
+                # new-token count with no time anchor, so it can starve.
+                pri = pri_helper.compute_priority(aid, est_new_toks, warm_in_cpu_kv=(t > 0))
 
-            ttft_ms, _, gen_toks = stream_vllm_completion(
-                base_url=base_url,
-                model=model,
-                prompt=history,
-                max_tokens=prof.max_output_tokens,
-                priority=pri,
-                cache_salt=salt,
-                agent_id=aid,
-                io_gate=io_gate,
-            )
+            service_s, served_toks = 0.0, 0
+            try:
+                ttft_ms, total_ms, gen_toks = stream_vllm_completion(
+                    base_url=base_url,
+                    model=model,
+                    prompt=history,
+                    max_tokens=prof.max_output_tokens,
+                    priority=pri,
+                    cache_salt=salt,
+                    agent_id=aid,
+                    io_gate=io_gate,
+                )
+                service_s, served_toks = (total_ms - ttft_ms) / 1000.0, gen_toks
+                require_answer(aid, t, gen_toks)
+            finally:
+                # Each request that ended is reported to the key, also one that ended in
+                # a time limit or an error (see the replay loop).
+                pri_helper.observe_service(aid, service_s, output_tokens=served_toks)
             pri_helper.observe_ttft(aid, ttft_ms / 1000.0)
 
             with lock:
@@ -503,14 +2001,17 @@ def run_messy_batch(
             tier_done_s[prof.tier].append(time.monotonic() - t_start)
 
     try:
-        with concurrent.futures.ThreadPoolExecutor(max_workers=min(total_n, 512)) as pool:
-            futs = [pool.submit(_run_agent, p) for p in profiles]
+        with concurrent.futures.ThreadPoolExecutor(max_workers=min(total_n, MAX_FLEET_THREADS)) as pool:
+            agent_fn = _run_agent if fleet is None else _run_replay_agent_to_horizon
+            t_fleet0 = time.monotonic()
+            futs = [pool.submit(agent_fn, p) for p in profiles]
             for f in concurrent.futures.as_completed(futs):
                 try:
                     f.result()
                 except Exception as exc:
                     with lock:
                         errors.append(str(exc)[:160])
+                        error_causes.append(error_cause(exc))
 
         elapsed_s = time.monotonic() - t_run0
         tuner_stop.set()
@@ -531,6 +2032,41 @@ def run_messy_batch(
         c_cold = percentile(complex_turn0_ttfts, 50)
         c_warm = percentile(complex_warm_ttfts, 50)
 
+        # The coordinator's own columns, read again now for their values (the
+        # names were read before the server started). The coordinator owns them.
+        coordinator_cols: dict[str, Any] = {}
+        for source in COORDINATOR_COLUMN_SOURCES:
+            try:
+                coordinator_cols.update(dict(getattr(coord, source, dict)()))
+            except Exception as exc:
+                # The fleet has finished. Its row must not be lost to a fault in
+                # the coordinator: the columns stay empty and the row says so.
+                errors.append(f"{source}() failed: {type(exc).__name__}")
+                error_causes.append("harness_error")
+        oom_kills = cg.oom_kill_events
+        if oom_kills > 0:
+            end_cause = "oom_kill"
+        elif error_causes:
+            end_cause = min(error_causes, key=END_CAUSES.index)
+        else:
+            end_cause = "target_reached"
+        replay_cols: dict[str, Any] = {}
+        if fleet is not None:
+            replay_cols = {
+                "mix_trace": sum(1 for p in profiles if p.tier not in ("simple", "medium", "complex", "sleeper")),
+                "usage_calls": usage_calls,
+                "usage_prompt_tokens": usage_prompt_tokens,
+                "usage_completion_tokens": usage_completion_tokens,
+                "send_late_p50_ms": round(percentile(send_late_ms, 50), 1),
+                "send_late_p99_ms": round(percentile(send_late_ms, 99), 1),
+                "send_late_max_ms": round(max(send_late_ms, default=0.0), 1),
+            }
+            if horizon_s is not None:
+                replay_cols.update(
+                    horizon_ms=fleet["scaling"]["horizon_ms"],
+                    open_turns=open_turns,
+                    unstarted_turns=unstarted_turns,
+                )
         return {
             "mode": mode,
             "n_agents": total_n,
@@ -579,12 +2115,22 @@ def run_messy_batch(
             "oom_kills": cg.oom_kill_events,
             "verified_agents": verified_ok,
             "errors": len(errors),
-            "first_error": errors[0] if errors else "",
+            "first_error": sanitize_error(errors[0]) if errors else "",
             "nvme_read_gb": round(max(0, r1 - r0) / (1024**3), 2),
             "nvme_write_gb": round(max(0, w1 - w0) / (1024**3), 2),
             "nvme_used_pct": round(
                 100.0 * shutil.disk_usage(nvme_mount).used / max(1, shutil.disk_usage(nvme_mount).total), 1
             ),
+            "end_cause": end_cause,
+            # The key that stamped the requests, in the helper's own words: the
+            # `sched` token, the number of stamps and the number of finish reports.
+            **pri_helper.sched_row(),
+            # What the fleet was to do, so that a reader can judge the two counts
+            # completed_turns and verified_agents from the row alone.
+            "planned_turns": sum(p.turns for p in profiles),
+            "verify_planned": verify_planned,
+            **replay_cols,
+            **coordinator_cols,
         }
     finally:
         tuner_stop.set()
@@ -599,37 +2145,353 @@ def run_messy_batch(
         shutil.rmtree(work_dir / f"messy_{mode}_n{total_n}", ignore_errors=True)
 
 
-def main() -> int:
+DEFAULT_IO_GATE_PATH = "/dev/shm/coloc_io_gate.shm"
+_GATE_ON = "\0bare"  # what argparse stores for --io-gate with no value
+
+
+def resolve_io_gate(io_gate_arg: str | None, no_io_gate: bool, io_gate_path: str | None) -> tuple[bool | None, str]:
+    """Return (switch, gate file path). The switch is None when no flag chose it.
+
+    At df43d56 `--io-gate PATH` named the gate file, and the mode chose whether
+    a gate existed. A path value still means that. The bare flag and
+    --no-io-gate are the switch.
+    """
+    switch: bool | None = None
+    path = io_gate_path
+    if io_gate_arg == _GATE_ON:
+        switch = True
+    elif io_gate_arg is not None:
+        if io_gate_arg.lower() in ("on", "off", "true", "false", "yes", "no", "0", "1"):
+            raise ValueError("--io-gate takes no on or off value: use --io-gate or --no-io-gate")
+        if io_gate_path is not None and io_gate_path != io_gate_arg:
+            raise ValueError("--io-gate PATH and --io-gate-path name two different files")
+        path = io_gate_arg
+    if no_io_gate:
+        if switch:
+            raise ValueError("--io-gate and --no-io-gate contradict each other")
+        switch = False
+    return switch, path or DEFAULT_IO_GATE_PATH
+
+
+def parse_cell_extra(pairs: list[str], taken: tuple[str, ...] = ()) -> dict[str, str]:
+    """KEY=VALUE pairs for cell_extra. A key given twice, or one in `taken`, is refused."""
+    out: dict[str, str] = {}
+    for pair in pairs:
+        key, sep, value = pair.partition("=")
+        if not sep:
+            raise ValueError(f"--cell-extra needs KEY=VALUE, got {pair!r}")
+        if key in out or key in taken:
+            raise ValueError(f"--cell-extra key {key} is given twice or is set by the harness")
+        if key == "block" and not re.fullmatch(r"[1-9][0-9]*", value):
+            # The block factor of an experiment: which whole (seed, N) block a run is in.
+            raise ValueError("--cell-extra block must be an integer of 1 or more")
+        out[key] = value
+    format_cell_extra(out)
+    return out
+
+
+def _bytes_arg(text: str) -> int:
+    """A size as a whole number of bytes above 0, with no unit."""
+    if not re.fullmatch(r"[1-9][0-9]*", text):
+        raise argparse.ArgumentTypeError("a size is a whole number of bytes above 0, with no unit")
+    return int(text)
+
+
+def _utc_arg(text: str) -> float:
+    """A UTC time in whole seconds, as the run script writes it."""
+    try:
+        return _utc_seconds(text)
+    except ValueError:
+        raise argparse.ArgumentTypeError("a time has the form 2026-01-01T00:00:00Z") from None
+
+
+def _sha16_arg(text: str) -> str:
+    """A workload_sha as the row holds it: 16 lower-case hex characters."""
+    if not re.fullmatch(r"[0-9a-f]{16}", text):
+        raise argparse.ArgumentTypeError("a workload_sha is 16 lower-case hex characters")
+    return text
+
+
+def _seed_arg(text: str) -> int:
+    """A seed of 0 or more. random.Random gives -n the stream of n."""
+    value = int(text)
+    if value < 0:
+        raise argparse.ArgumentTypeError("a seed must be 0 or more")
+    return value
+
+
+def build_parser() -> argparse.ArgumentParser:
     ap = argparse.ArgumentParser(description="True Messy Real-World Heterogeneous Coding-Agent Stress Test")
     ap.add_argument("--base-url", default="http://127.0.0.1:8000")
     ap.add_argument("--model", default="Qwen/Qwen2.5-Coder-7B-Instruct")
-    ap.add_argument("--mode", choices=("unscheduled", "delta_lru_fcfs", "coloc_v22", "coloc_v23", "coloc_v24"), required=True)
+    ap.add_argument("--mode", choices=MODES, required=True,
+                    help="Sandbox runtime. The five old values also keep their bundle of df43d56 for "
+                         "every switch that is not given. `delta` bundles nothing.")
     ap.add_argument("--n-list", default="48,96,160", help="Batch sizes of randomized messy agents")
-    ap.add_argument("--seed", type=int, default=42)
+    ap.add_argument("--seed", type=_seed_arg, default=42, help="Run seed, 0 or more")
+    ap.add_argument("--trace-seed", type=_seed_arg, default=None,
+                    help="Seed of the workload: the fleet draw, the dossiers and the filler text. "
+                         "Default: the run seed.")
     ap.add_argument("--sandbox-ram-mb", type=int, default=3072)
-    ap.add_argument("--salt-scope", choices=("agent", "repo"), default="agent")
+    ap.add_argument("--salt-scope", choices=SALT_SCOPES, default="agent",
+                    help="cache_salt per agent, per repo, or none (agents may share prefix blocks)")
     ap.add_argument("--repos-dir", default="/mnt/nvme/repos")
     ap.add_argument("--work-dir", default="/mnt/nvme/coloc_messy_stress")
     ap.add_argument("--phase-map", default="/dev/shm/coloc_agent_phases.json")
     ap.add_argument("--phase-shm", default="/dev/shm/coloc_phase_table.shm")
-    ap.add_argument("--io-gate", default="/dev/shm/coloc_io_gate.shm")
+    ap.add_argument("--io-gate", nargs="?", const=_GATE_ON, default=None, metavar="PATH",
+                    help="With no value: turn the NVMe I/O gate on. With a value: the gate file "
+                         "path, as at df43d56 (prefer --io-gate-path).")
+    ap.add_argument("--no-io-gate", action="store_true", help="Turn the NVMe I/O gate off")
+    ap.add_argument("--io-gate-path", default=None, help=f"Gate file path (default {DEFAULT_IO_GATE_PATH})")
     ap.add_argument("--nvme-mount", default="/mnt/nvme")
-    ap.add_argument("--priority", action="store_true")
-    ap.add_argument("--out-csv", default="results/messy_real_world_stress.csv")
-    args = ap.parse_args()
+    ap.add_argument("--priority", action="store_true", help="Old spelling of --sched vft")
+    ap.add_argument("--evict", choices=EVICT_CHOICES, default=None,
+                    help="Eviction policy the server runs. lru and arc are vLLM's own; `none` means "
+                         "the server has no KV connector; the others are the plugin's modes.")
+    ap.add_argument("--sched", choices=SCHED_CHOICES, default=None,
+                    help="fcfs: no priority. vft: the deadline key. srpf: the new-token count. "
+                         "aging, attained, vtc: the other keys of the priority helper.")
+    ap.add_argument("--admit-order", choices=ADMIT_CHOICES, default=None, help="Sandbox admission order")
+    ap.add_argument("--sandbox-runtime", choices=SANDBOX_RUNTIMES, default="process",
+                    help="process: the OS-process daemon. firecracker: a microVM (needs KVM). "
+                         "mock: the VM runtime without KVM.")
+    ap.add_argument("--cell-extra", action="append", default=[], metavar="KEY=VALUE",
+                    help="One more factor of the cell for the results column cell_extra; repeatable")
+    ap.add_argument("--fleet-file", default=None, metavar="PATH",
+                    help="Replay this fleet file (schema copack-fleet/1). --n-list is then ignored.")
+    ap.add_argument("--workload-sha", default=None, type=_sha16_arg, metavar="HEX16",
+                    help="The workload_sha that the fleet file must have (the first 16 hex of its SHA-256). "
+                         "Another file stops the run before anything starts.")
+    ap.add_argument("--server-log", default="", metavar="PATH",
+                    help="The server's own log. A stock eviction level (lru, arc) is read back from it.")
+    ap.add_argument("--kv-cache-memory", default=None, type=_bytes_arg, metavar="BYTES",
+                    help="The GPU KV memory that the run script asked the server for, in bytes. The row "
+                         "holds it beside the size that the server printed.")
+    ap.add_argument("--server-started-utc", default=None, type=_utc_arg, metavar="UTC",
+                    help="When the run script started this run's server, as 2026-01-01T00:00:00Z. The level is "
+                         "read back only from lines that are not older. Without it nothing is read back.")
+    ap.add_argument("--run-record", default="", metavar="FILE",
+                    help="A file that gets the names of what each step makes (cgroup, diff slot, work folder), "
+                         "for the clean-up after a killed run. Default: none")
+    ap.add_argument("--preflight", action="store_true",
+                    help="Run every check that can stop a cell, also those of the VM runtime and of its "
+                         "sandbox mode, then exit: code 0, or 2 with one line. Needs no LLM server")
+    ap.add_argument("--dry-run", action="store_true",
+                    help="Print the resolved cell and the common columns of each row, then stop")
+    ap.add_argument("--out-csv", default=None,
+                    help="Results file (default results/runs/<experiment id>/messy_real_world_stress.csv)")
+    return ap
 
+
+def main(argv: list[str] | None = None) -> int:
+    ap = build_parser()
+    args = ap.parse_args(argv)
+    try:
+        gate_switch, gate_path = resolve_io_gate(args.io_gate, args.no_io_gate, args.io_gate_path)
+        cell = resolve_cell(
+            args.mode, args.evict, args.sched, gate_switch, args.admit_order, args.priority,
+            sandbox_runtime=args.sandbox_runtime,
+        )
+        if cell.offload and cell.evict == "phase_eta_v1_oracle":
+            # shortcut: the oracle level reads the true time to each agent's next
+            # request from the phase table, and this harness does not publish it.
+            # Build that before a cell names this level.
+            raise ValueError(
+                "--evict phase_eta_v1_oracle cannot run in the fleet harness: the harness does not publish "
+                "the true time to an agent's next request, so the level would be another order under this name"
+            )
+        for name in FLAG_VARS:
+            env_flag(name, False)
+        access_log = os.environ.get("COPACK_ACCESS_LOG", "")
+        cell_extra: dict[str, Any] = {
+            "client_timeout_s": CLIENT_TIMEOUT_S,
+            "salt_scope": args.salt_scope,
+            "sandbox_ram_mb": args.sandbox_ram_mb,
+        }
+        if args.trace_seed is not None:
+            cell_extra["trace_seed"] = args.trace_seed
+        if access_log:
+            cell_extra["access_log"] = Path(access_log).name
+        cell_extra.update(parse_cell_extra(args.cell_extra, taken=tuple(cell_extra)))
+        # The block factor: --cell-extra block=N wins; if it is not given, COPACK_BLOCK.
+        block = os.environ.get("COPACK_BLOCK", "")
+        if block and "block" not in cell_extra:
+            cell_extra.update(parse_cell_extra([f"block={block}"]))
+        n_list = [int(x.strip()) for x in args.n_list.split(",") if x.strip()]
+        if not n_list:
+            raise ValueError("--n-list holds no fleet size")
+        if any(not 1 <= n <= 4095 for n in n_list):
+            # 4095 is the size of the phase table.
+            raise ValueError("--n-list sizes must be 1 to 4095")
+        workload_seed = args.seed if args.trace_seed is None else args.trace_seed
+        fleet: dict[str, Any] | None = None
+        workload_sha = ""
+        if args.fleet_file:
+            fleet, workload_sha = load_fleet_file(args.fleet_file)
+            if args.workload_sha is not None and workload_sha != args.workload_sha:
+                # Two cells of a pair name one expected hash, so they cannot run on two files.
+                raise ValueError(
+                    f"the fleet file has workload_sha {workload_sha}, but --workload-sha expects "
+                    f"{args.workload_sha}; nothing was started"
+                )
+            n_list = [len(fleet["agents"])]
+            # Agent ids go into commands.csv. An id that the leak rule refuses
+            # must stop the run here, not after its last turn.
+            for a in fleet["agents"]:
+                check_row_leaks({"agent_id": a["agent_id"]})
+        else:
+            for n in n_list:
+                if not _WORKLOAD_RE.fullmatch(f"messy-n{n}-s{workload_seed}"):
+                    raise ValueError("the seed makes a workload_id of more than 48 characters")
+            if args.workload_sha is not None:
+                raise ValueError("--workload-sha needs --fleet-file: it is the hash that the file must have")
+        experiment_id = os.environ.get("COPACK_EXPERIMENT_ID", "DRY")
+        if not EXPERIMENT_ID_RE.fullmatch(experiment_id):
+            raise ValueError("COPACK_EXPERIMENT_ID must be DRY, OLD or E and two digits with an optional letter")
+        out_p = (
+            Path(args.out_csv)
+            if args.out_csv
+            else Path("results") / "runs" / experiment_id / "messy_real_world_stress.csv"
+        )
+        raw_dir = raw_dir_for(out_p, experiment_id)
+        columns = result_columns(coordinator_column_names(CoLocatedSandboxCoordinator))
+    except (ValueError, OSError) as exc:
+        ap.error(str(exc))
+    if experiment_id in ("DRY", "OLD") and not os.environ.get("COPACK_LEAK_PATTERNS_FILE"):
+        print(
+            "warning: COPACK_LEAK_PATTERNS_FILE is not set; only the tracked patterns are checked",
+            file=sys.stderr, flush=True,
+        )
+
+    git = git_state()
     repos_root = Path(args.repos_dir)
-    repos = sorted([p for p in repos_root.iterdir() if p.is_dir() and not p.name.startswith(".")])
+    repos = (
+        sorted([p for p in repos_root.iterdir() if p.is_dir() and not p.name.startswith(".")])
+        if repos_root.is_dir() else []
+    )
+    # A generated fleet has no file to hash. Its workload_sha covers what the
+    # generator gives the agents, one value for each fleet size. A dry run on a
+    # host with no repos leaves it empty; a real run stops below without repos.
+    synthetic_sha: dict[int, str] = {}
+    if fleet is None and repos:
+        for n in n_list:
+            synthetic_sha[n] = synthetic_workload_sha(
+                sample_messy_fleet(total_n=n, num_repos=len(repos), seed=workload_seed), repos, workload_seed
+            )
+
+    def common(
+        n: int, server_version: str = "unknown", start_utc: str = "", server: str = "vllm"
+    ) -> dict[str, Any]:
+        return provenance(
+            args.seed,
+            cell,
+            git=git,
+            fleet_n=n,
+            workload_id=fleet["workload_id"] if fleet is not None else f"messy-n{n}-s{workload_seed}",
+            workload_sha=workload_sha if fleet is not None else synthetic_sha.get(n, ""),
+            cell_extra=cell_extra,
+            server_version=server_version,
+            model=args.model,
+            start_utc=start_utc,
+            server=server,
+        )
+
+    # Pre-flight: every label passes the leak rule and the results file is this
+    # writer's. A wrong label must stop the run before the fleet starts, not
+    # after its last turn.
+    # The same holds for the lines an uncommitted change adds: the run keeps
+    # its diff beside the results, so a hit stops the run here.
+    # The rows of this check are kept: if the common columns are refused after a run
+    # (the operator's pattern file can change during it), the run's row is built from them.
+    preflight: dict[int, dict[str, Any]] = {}
+    for n in n_list:
+        preflight[n] = common(n)
+        check_row_leaks(preflight[n])
+    check_diff_leaks(git["diff"])
+    check_csv_header(out_p, columns)
+    commands_p = out_p.parent / COMMANDS_FILE
+    check_csv_header(commands_p, list(COMMAND_COLUMNS))
+
+    if args.preflight:
+        # Every check above, and the checks of the VM runtime and of its sandbox
+        # mode. Nothing is made and no server is needed.
+        sandbox_mode = "none"
+        try:
+            if cell.sandbox_runtime != "process":
+                from .fc_sandbox_runtime import preflight_sandbox_mode, preflight_vm_runtime
+
+                agent_ids = [a["agent_id"] for a in fleet["agents"]] if fleet is not None else []
+                for n in n_list:
+                    step_dir = Path(args.work_dir) / f"messy_{args.mode}_n{n}"
+                    preflight_vm_runtime(
+                        cell.sandbox_runtime, cell.coordinator_mode, step_dir, args.sandbox_ram_mb, agent_ids
+                    )
+                    sandbox_mode = preflight_sandbox_mode(
+                        cell.sandbox_runtime, cell.coordinator_mode, step_dir, args.sandbox_ram_mb
+                    )
+        except (ValueError, OSError, RuntimeError) as exc:
+            ap.error(str(exc))
+        print(
+            f"PREFLIGHT OK: runtime={cell.sandbox_runtime} sandbox_mode={sandbox_mode} "
+            f"fleet sizes={n_list} rows={out_p.name}",
+            flush=True,
+        )
+        return 0
+
+    if args.dry_run:
+        for n in n_list:
+            print(json.dumps({
+                "dry_run": True,
+                "cell": asdict(cell),
+                "io_gate_path": gate_path,
+                "out_csv": str(out_p),
+                "commands_csv": str(commands_p),
+                "raw_dir": str(raw_dir),
+                "columns": len(columns),
+                "row": common(n),
+            }), flush=True)
+        return 0
+
     if not repos:
         raise SystemExit(f"No cloned OSS repos in {repos_root}")
 
-    out_p = Path(args.out_csv)
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    write_hdr = not out_p.exists()
+    if git["dirty"]:
+        # A dirty run keeps its diff beside its results.
+        patch_p = out_p.parent / f"patch-{git['patch_sha']}.diff"
+        if not patch_p.exists():
+            patch_p.write_text(git["diff"], encoding="utf-8")
+    # The server is up and the fleet has not started. A row must not name a
+    # level that another server than the cell's runs.
+    try:
+        evict_source = read_server_level(
+            cell.evict if cell.offload else "none", access_log, args.server_log, args.server_started_utc
+        )
+    except ValueError as exc:
+        raise SystemExit(f"error: {exc}; the fleet was not started") from exc
+    tier_size = read_tier_size(access_log, args.server_started_utc)
+    kv_memory = read_kv_memory(args.server_log, args.server_started_utc, args.kv_cache_memory)
+    if kv_memory["kv_memory_ok"] == 0:
+        print(
+            f"warning: the server printed {kv_memory['kv_memory_log_gib']} GiB of KV memory and "
+            f"{args.kv_cache_memory} bytes were asked for; the row will say kv_memory_ok=0",
+            file=sys.stderr, flush=True,
+        )
+    server_version = fetch_server_version(args.base_url)
+    server_name = fetch_server_name(args.base_url)
+    exit_code = 0
 
-    for n in [int(x.strip()) for x in args.n_list.split(",") if x.strip()]:
-        print(f"\n=== MESSY REAL-WORLD MIX: mode={args.mode} N={n} salt_scope={args.salt_scope} ===", flush=True)
-        row = run_messy_batch(
+    for n in n_list:
+        print(
+            f"\n=== MESSY REAL-WORLD MIX: mode={args.mode} N={n} salt_scope={args.salt_scope} "
+            f"evict={cell.evict} sched={cell.sched} io_gate={int(cell.io_gate)} "
+            f"admit_order={cell.admit_order} ===",
+            flush=True,
+        )
+        start_utc = utc_now()
+        command_log: list[dict[str, Any]] = []
+        metrics = run_messy_batch(
             total_n=n,
             mode=args.mode,
             base_url=args.base_url,
@@ -639,23 +2501,61 @@ def main() -> int:
             work_dir=Path(args.work_dir),
             phase_map_path=args.phase_map,
             phase_shm_path=args.phase_shm,
-            io_gate_path=args.io_gate,
+            io_gate_path=gate_path,
             nvme_mount=args.nvme_mount,
             use_priority=args.priority,
             seed=args.seed,
             salt_scope=args.salt_scope,
+            cell=cell,
+            fleet=fleet,
+            command_log=command_log,
+            trace_seed=args.trace_seed,
+            run_record=args.run_record,
         )
-        print(json.dumps(row, indent=2), flush=True)
-        with out_p.open("a", newline="", encoding="utf-8") as f:
-            w = csv.DictWriter(f, fieldnames=list(row.keys()))
-            if write_hdr:
-                w.writeheader()
-                write_hdr = False
-            w.writerow(row)
+        # The run is over. Its row must not be lost: it goes into the results
+        # file, or, if that file cannot take it, into one JSON file in the raw folder.
+        # What the run read back from the server's side goes into the row with the metrics.
+        facts = read_run_facts(
+            args.server_log, args.server_started_utc, access_log, args.phase_shm, cell.use_phase_shm
+        )
+        read_back = {"evict_source": evict_source, **tier_size, **kv_memory, **facts}
+        row = {
+            **preflight[n], "server": server_name, "server_version": server_version, "start_utc": start_utc,
+            **metrics, **read_back,
+        }
+        commands: list[dict[str, Any]] = []
+        try:
+            # The shared module checks the common columns when it builds them, so this is in the try.
+            row = {**common(n, server_version, start_utc, server_name), **metrics, **read_back}
+            commands = [keep_free_text(c) for c in number_command_steps(command_log, str(row["run_id"]))]
+            # One header for every row of the file; a column that was not measured is "".
+            row = keep_free_text(result_row(row, {}, columns))
+            check_row_leaks(row)
+            for c in commands:
+                check_row_leaks(c)  # both files or neither
+            append_csv_row(out_p, row, columns)
+            append_csv_rows(commands_p, commands, COMMAND_COLUMNS)
+        except Exception as exc:  # whatever stops the write, the row is kept
+            reason = f"{type(exc).__name__}: {exc}"
+            try:
+                kept = save_refused_row(raw_dir, row, commands, reason)
+                where = f"kept in {kept.name} in the raw folder"
+            except Exception:
+                # Last resort: the console, which is a raw log too.
+                print(json.dumps({"refused_row": row, "commands": commands}, default=str), file=sys.stderr, flush=True)
+                where = "printed above, because the raw folder cannot be written"
+            print(f"error: the row of this finished run was not written: {reason}. The row is {where}.",
+                  file=sys.stderr, flush=True)
+            return 1
+        print(json.dumps(row, indent=2), flush=True)  # only after the check
+        if row["end_cause"] == "harness_error":
+            # The row is written and says so; the exit code says so too.
+            print(f"error: the run at N={n} ended with end_cause=harness_error", file=sys.stderr, flush=True)
+            exit_code = 1
         if row["oom_kills"] > 0 and row["errors"] >= max(2, n // 10):
             print(f"STOPPING {args.mode} at N={n}: OOM collapse", flush=True)
             break
-    return 0
+    return exit_code
 
 
 if __name__ == "__main__":

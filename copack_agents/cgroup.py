@@ -251,7 +251,33 @@ class CgroupV2Controller:
         cmd: list[str],
         stdout: object = subprocess.DEVNULL,
         stderr: object = subprocess.DEVNULL,
+        *,
+        raw_log: str | os.PathLike[str] | None = None,
     ) -> subprocess.Popen[bytes]:
+        """Start ``cmd`` as a member of the cgroup.
+
+        By default the child's output is dropped. With ``raw_log``
+        the child's stdout and stderr are appended to that file. Its folder
+        must exist. The file is a raw log: nothing checks it for host names
+        or paths, so it belongs in the raw folder of a run, never in results/.
+
+        This function does not check where the file is. The caller takes the
+        path from the raw-folder helper, which refuses results/ and any folder
+        in it: ``raw_dir`` in copack_agents/provenance.py for a harness, and
+        ``copack_check_raw_dir`` in scripts/copack_env.sh for a run script
+        (no run script sources that file yet; each has its own copy of the
+        check). A path that a caller builds by another route is not checked
+        by anything.
+        """
+        if raw_log is not None:
+            if stdout != subprocess.DEVNULL or stderr != subprocess.DEVNULL:
+                raise ValueError("give raw_log or stdout and stderr, not both")
+            with open(raw_log, "ab") as log:
+                # The child gets its own copy of the descriptor, so the file can close here.
+                return self._spawn(cmd, log, subprocess.STDOUT)
+        return self._spawn(cmd, stdout, stderr)
+
+    def _spawn(self, cmd: list[str], stdout: object, stderr: object) -> subprocess.Popen[bytes]:
         if self.mock:
             return subprocess.Popen(cmd, stdout=stdout, stderr=stderr)
         procs_file = str(self.path / "cgroup.procs")

@@ -1,63 +1,247 @@
-% Section II. The kernel-memory floor: the cost model per VM, the two ways
-% the swap baseline stops, the fields, the descriptor limit, the method, and
-% what an exit of the VM process changes and costs.
-% Working numbers: the tables of the bare-metal swap pilot, as rebuilt when
-% its second machine finished. R1 and S1: the swap baseline at the descriptor
-% limit of this section, every run (three runs each at 32, 64 and 96 GiB of
-% swap, one run each at 0, 8, 48 and 128 GiB). S2 and S3: the same at two
-% other limits, one run each. T3 and T3b: memory.stat by field per VM.
-% T1, T5 and T5b: the freeze-and-exit mode. TU: the wake p95 of the plain
-% 96 GiB cells. T7 and P1: a model's predictions, not measurements.
+% Section II. The kernel-memory floor: the cost per VM with its settings, the
+% two ways the swap baseline stops, the fields, the descriptor limit, the
+% method, and what an exit of the VM process changes and costs.
+% Working numbers: the tables of the bare-metal swap pilot (final report) and
+% the second reader's check of that report. Where the two differ, the check
+% wins. R1 and S1: the swap baseline at the descriptor limit of this section,
+% every run (three runs each at 32, 64 and 96 GiB of swap, one run each at 0,
+% 8, 48 and 128 GiB). S2 and S3: the same at two other limits. T3 and T3b:
+% memory.stat by field per VM. T1, T5 and T5b: the freeze-and-exit mode.
+% T7 and P1: a model's predictions, not measurements.
 % No results file of this repository holds these numbers yet, so each is
 % inside a \pending mark that names its table and says how many runs it has.
-% The cells with tuned swap have no result yet. The model is stated in words:
-% no formula in the 11-page text.
+% A stop is known to the batch of 8 VMs. The wake column of the harness mixes
+% first starts with re-wakes, so this section compares no wake times.
+% The model is stated in words: no formula in the 11-page text.
 \section{Idle MicroVMs Under Swap: the Kernel-Memory Floor}
 \label{sec:floor}
 
-Each agent runs in a Firecracker microVM~\cite{agache2020firecracker} that starts from one golden snapshot. The plain way to pack idle agents is to keep every microVM alive inside a memory limit. Linux then swaps idle guest memory to a local SSD. This section asks where that baseline stops, and why.
+Each agent runs in a Firecracker microVM~\cite{agache2020firecracker} that starts from one \emph{golden snapshot}: a memory image of a booted guest that every VM of the host starts from. The plain way to pack idle agents is to keep every microVM alive inside a memory limit. Linux then swaps idle guest memory to a local SSD. \roomy{This section asks where that baseline stops, and why.}
 
-\textbf{Cost model.} A live idle VM costs its cgroup two kinds of memory. The first is the guest memory that the VM has written. Swap can take it. \pending{C-MEM-1; E-MEM-1; table T3b, 12 runs}{In our runs RAM and swap together grew by about 39\,MiB for each VM.} The test guest dirties $36.5$\,MiB. The second is host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges to the same limit, such as page tables and slab objects (Table~\ref{tab:fields}). \pending{C-MEM-3; E-MEM-6; table R1, 13 runs}{It was about 3.2\,MiB for each live VM in every run at our setting, with or without swap.}
-% src: code:benchmarks/density_stress.py :: 36.5
+\textbf{Cost model.} A live idle VM costs its cgroup two kinds of memory. The first is the guest memory that the VM has written. Swap can take it. \kformof{Swap}{}{In our \pv{SwapRuns} runs with swap, anonymous memory and swap together grew by \pv{RamSwapPerVm}\,MiB for each VM.} The test guest dirties $36.5$\,MiB. The second is host-kernel memory that cgroup~v2~\cite{linux_cgroupv2} charges to the same limit (Table~\ref{tab:fields}). \kformneeds{Limit}{Floor}{KernelPerVm}{\pending{C-MEM-3; E-MEM-6; rows of the first kit}{It was \kci{Floor}{KernelPerVm}\,MiB for each live VM, as the geometric mean over \kv{LimitRuns}{Blocks} hosts with its 95\% interval.}}{It was \pv{KernelPerVmMin} to \pv{KernelPerVmMax}\,MiB for each live VM, in \pv{SwapRuns} \kmixed{pilot }runs with swap and in \pvruns{SwapZeroRuns} without. Each limit on open files of Table~\ref{tab:fields} has one run without swap, but the table's two right columns are runs with swap.} This figure is for one setting: a guest of $512$\,MiB on $4$\,KiB pages with no network device, under a limit of \kformneeds{Limit}{Floor}{KernelPerVm}{\pending{C-MEM-3; E-MEM-6; cell name of the first kit}{\klowlimit}}{$65{,}536$} open files.
+% src: code:benchmarks/density_stress.py :: 36.5; 512; 65536
+% src: code:csrc/uffd_daemon.c :: 4
 
 Two stops follow. While swap has room, the baseline holds about as many VMs as the memory limit plus the swap can pay for. This is the \emph{swap-full} stop. But the kernel part of each VM stays in RAM. Once the kernel memory of all live VMs equals the memory limit, no swap size helps. This is the \emph{kernel-memory floor}. More swap moves the stop from the first to the second.
 
-\textbf{What the runs show.} We ran the baseline with a memory limit of $5$\,GiB and added VMs until the first OOM kill. \pending{C-MEM-1; E-MEM-1; table R1, five runs}{With 8, 32 and 48\,GiB of swap, the first kill came with swap full. The live VMs then numbered 304 (one run), 896 to 904 (three runs) and 1,280 (one run).} \pending{C-MEM-1; E-MEM-1; table R1, seven runs}{With 64 and 96\,GiB, in three runs each, the first kill came with swap not full, at 1,576 to 1,584 live VMs. With 128\,GiB, in one run, it came at 1,568. About 60\,GiB of swap was in use then, and kernel memory was 98.7\% to 99.6\% of the limit.} \pending{C-MEM-1; E-MEM-1; tables T7 and P1, a model's prediction and not a measurement}{The model, fed with the per-VM costs, predicts the floor at 1,566 live VMs and at 59.6\,GiB of swap in use.} So packing with swap works here, and it works better with more swap. The floor fixes the point past which more swap adds no VM.
-% src: code:benchmarks/density_stress.py :: 5
+\textbf{What the runs show.} We ran the baseline with a memory limit of $5$\,GiB and added VMs in batches of $8$ until the first OOM kill. A stop is therefore known to the batch. The \emph{harness} is the benchmark program of these runs.\kformof{Swap}{}{ It also writes a row with the group's memory at fixed counts of started VMs, a \emph{harness row}.} \kformof{Swap}{Table~\ref{tab:swap} gives the density for each swap size, with the swap peak and the kernel memory of the same runs. \kifanynotrun{SwapEight,SwapLargest}{Vms}{}{\pending{C-MEM-1; E-MEM-1; rows of the first kit}{A run that stops on full swap has a swap peak near its swap size. A run at the floor has kernel memory near the limit of 5,120\,MiB, with swap to spare. With 8\,GiB of swap the density was \kmm{SwapEight}{Vms} VMs, with a swap peak of \kv{SwapEight}{SwapPeak}\,MiB and \kv{SwapEight}{Kernel}\,MiB of kernel memory. With 128\,GiB it was \kmm{SwapLargest}{Vms} VMs, with a swap peak of \kv{SwapLargest}{SwapPeak}\,MiB and \kv{SwapLargest}{Kernel}\,MiB of kernel memory. A re-wake of an idle VM took \kci{SwapEight}{WakePFiveZeroMs}\,ms at p50 and \kci{SwapEight}{WakePNineFiveMs}\,ms at p95 with 8\,GiB of swap. With 128\,GiB it took \kci{SwapLargest}{WakePFiveZeroMs}\,ms and \kci{SwapLargest}{WakePNineFiveMs}\,ms. Each is a geometric mean over the seeds with its 95\% interval. \kifdef{SwapLargest}{RewakeSecVms}{The table also gives the VM count up to which the re-wake p95 of a window stayed within a bound. With 128\,GiB it was \kmm{SwapLargest}{RewakeSecVms} for 1\,s. This count moves in the steps of the harness, which are 8 VMs or more. A window can hold few re-wakes, so the count is a coarse figure.}{}}}}{Table~\ref{tab:swap} gives the stop for each swap size\ifkswapplot, and Fig.~\ref{fig:swapplot} draws the stops with the two lines of the cost model\fi. With 8, 32 and 48\,GiB of swap, the first kill came with swap full, in \pvruns{SwapFullRuns}. With 64\,GiB or more it came with swap not full, at \pv{FloorVmsMin} to \pv{FloorVmsMax} live VMs in \pvruns{FloorRuns}. Then \pv{FloorSwapUsedGibMin} to \pv{FloorSwapUsedGibMax}\,GiB of swap was in use, and kernel memory was \pv{FloorKernelSharePctMin}\% to \pv{FloorKernelSharePctMax}\% of the memory limit. The cost model puts the floor at the memory limit of 5,120\,MiB over the kernel memory for each VM. That is \pv{ModelFloorVmsFromInput} live VMs for its input of \pv{ModelKernelPerVm}\,MiB, the kernel memory for each VM in \pvw{ModelKernelCheckRuns} \emph{setup checks} of \pv{ModelKernelCheckVms} VMs, and \pv{ModelFloorVmsFromMeasured} for the \pv{LimitSixtyFiveKKernelPerVm}\,MiB of Table~\ref{tab:fields}. Every stop that we saw lies between the two. The model's swap in use at the floor is its count of VMs times \pv{ModelSwappablePerVm}\,MiB, the slope of anonymous memory and swap in \pvruns{ModelSwappableRuns} at 1,048,576 open files: \pv{ModelFloorSwapGibFromInput}\,GiB. So packing with swap works here, and it works better with more swap. For this guest and this setting, swap beyond \pv{FloorSwapUsedGibMax}\,GiB added no VM.} A guest that dirties more needs more swap for each VM, so for it the swap-full stop comes first at the same swap size. The first OOM kill is a stop that is generous to the baseline on the count of VMs and says nothing on latency.
+% src: code:benchmarks/density_stress.py :: 5; 8
+% src: pilot:kvm_cells.csv :: 8; 32; 48; 64; 1048576
+% src: derived :: 5120
 
-\draftnote{Fig. F2 comes here: live VMs at the stop against swap size, with the model line, and swap in use and the kernel share on a second axis. It waits for the tuned-swap cells of E-MEM-2 and E-MEM-2b.}
-
+% Slot F2 of the outline (E-MEM-1), as a table. The numbers of kit K1 replace
+% the block: results/runs/E01/, through analysis/out/numbers.tex.
 \begin{table}[t]
 \centering
-\caption{Host-kernel memory per live idle VM by \texttt{memory.stat} field, in MiB, at two limits on open file descriptors. Each column is one run, at its stop. \pendingnote{C-MEM-3; E-MEM-6}{every cell is a working number of table T3, both columns with 96 GiB of swap. The first column is one of three runs at that limit and the second is the one run at the other limit, on another machine. The huge-page cells are pending.}}
-\label{tab:fields}
+\caption{\kformof{Swap}{The swap baseline by swap size, in a memory limit of $5$\,GiB. The density is the mean over the seeds, with the smallest and the largest value. The swap peak and the host-kernel memory are from the end of a run. \pending{C-MEM-1; E-MEM-1; cell names and rules of the first kit}{The last two columns are the mean VM count up to which the re-wake p95 of a window stayed within 1\,s and within 100\,ms. The upper rows are at a limit of \klowlimit{} open files and the lower two at 65,536.}}{The swap baseline at its stop, by swap size, in a memory limit of $5$\,GiB: runs, live VMs before the first OOM kill (smallest and largest run), what stopped them, swap in use, and host-kernel memory as a share of the memory limit. The run with no swap gave \pvw{NoSwapSixtyFiveKSamples} samples: its stop is a bracket of two harness rows, and its share is at \pv{NoSwapSixtyFiveKStartedNoKill} VMs.\kmixed{ These are pilot runs at a limit of 65,536 open files.}} \kformof{Swap}{\pending{C-MEM-1; E-MEM-1; plan of kit K1, confirmed by the provenance columns of its rows}{Host type \texttt{c5d.metal}, \kv{SwapRuns}{Blocks} seeds with \kv{SwapRuns}{LeftOut} left out, no vLLM on this host.}}{Host type \texttt{c5d.metal}, no vLLM on this host.} \pendingnote{C-MEM-1; E-MEM-1}{certain slot, first kit. Until its rows are back the table prints the rows of the swap pilot, at a limit of 65,536 open files. Kit K1 runs the seven sizes at the lowest limit that works, and 32 and 96\,GiB at 65,536.}}
+\label{tab:swap}
 \footnotesize
-\pendingblock{C-MEM-3; E-MEM-6; table T3, one run in each column}{%
-\begin{tabular}{@{}lrr@{}}
+\kformof{Swap}{\pendingblock{C-MEM-1; E-MEM-1; rows of the first kit}{%
+\setlength{\tabcolsep}{4pt}%
+\begin{tabular}{@{}rrrrrr@{}}
 \toprule
-Limit on descriptors & 65,536 & 1,048,576 \\
-Live VMs at the stop & 1,576 & 456 \\
+Swap & Density & Swap peak & Kernel & Within & Within \\
+(GiB) & (VMs) & (MiB) & (MiB) & 1\,s & 100\,ms \\
 \midrule
-\texttt{pagetables} & 1.145 & 1.145 \\
-\texttt{sec\_pagetables} & 1.105 & 1.105 \\
-\texttt{slab\_unreclaimable} & 0.402 & 0.594 \\
-\texttt{slab\_reclaimable} & 0.065 & 0.065 \\
-\texttt{kernel\_stack} & 0.047 & 0.047 \\
-\texttt{percpu} & 0.012 & 0.012 \\
-\texttt{vmalloc} & 0.379 & 8.098 \\
-other & 0.066 & 0.067 \\
+\kswaprow{0}{SwapZero}{0\,GiB}
+\kswaprow{8}{SwapEight}{8\,GiB}
+\kswaprow{32}{SwapThirtyTwo}{32\,GiB}
+\kswaprow{48}{SwapFortyEight}{48\,GiB}
+\kswaprow{64}{SwapSixtyFour}{64\,GiB}
+\kswaprow{96}{SwapNinetySix}{96\,GiB}
+\kswaprow{128}{SwapLargest}{128\,GiB}
 \midrule
-\texttt{kernel} (total) & 3.222 & 11.132 \\
+\kswaprow{32}{SwapTieThirtyTwo}{32\,GiB at 65,536 open files}
+\kswaprow{96}{SwapTieNinetySix}{96\,GiB at 65,536 open files}
+\bottomrule
+\end{tabular}}\kleftoutnote{Not run on any seed:}}{%
+\setlength{\tabcolsep}{4pt}%
+\begin{tabular}{@{}rrllrr@{}}
+\toprule
+Swap & & Live VMs & Stopped by & Swap in & Kernel \\
+(GiB) & Runs & at the stop & & use (GiB) & share (\%) \\
+\midrule
+0 & \pv{SwapZeroRuns} & \pvnext{NoSwapSixtyFiveKStartedNoKill}--\pv{NoSwapSixtyFiveKStartedAtKill} & no swap & \pv{SwapZeroSwapUsedGibMin} & \pv{NoSwapSixtyFiveKKernelSharePct} \\
+\pswaprow{8}{Eight}
+\pswaprow{32}{ThreeTwo}
+\pswaprow{48}{FourEight}
+\pswaprow{64}{SixFour}
+\pswaprow{96}{NineSix}
+\pswaprow{128}{OneTwoEight}
 \bottomrule
 \end{tabular}}
 \end{table}
+% src: code:benchmarks/density_stress.py :: 5
+% src: pilot:kvm_cells.csv :: 0; 8; 32; 48; 64; 96; 128; 65536
 
-\textbf{Which memory it is.} Table~\ref{tab:fields} splits the per-VM figure by field. \pending{C-MEM-3; E-MEM-6; table T3, 13 runs}{The two kinds of page tables make up about 2.25\,MiB of the 3.2\,MiB. Reclaimable slab is 0.065\,MiB.} We claim only that in these runs it stayed in RAM while guest pages went to swap.
+% The stops of the pilot's Table I as a plot, with the two lines of the cost
+% model. The picture is figures/swap-plot.tikz, drawn at build time from the
+% pilots' macros. It prints where the build has room for it (\ifkspare: the
+% arXiv version and the form in which no run happened) and has the pilots'
+% numbers file. Its \input shares a line with \centering on purpose, as in
+% Section III.
+\ifkswapplot
+\begin{figure}[t]
+  \centering\input{figures/swap-plot.tikz}
+  \caption{The stops of Table~\ref{tab:swap} against the swap size. A bar joins the smallest and the largest run of a size. With no swap it is the bracket of two harness rows. Filled marks stopped with swap full, and open marks at the kernel-memory floor. The lines are the cost model with its own inputs, as in the text: the memory limit plus the swap, over \pv{ModelSwappablePerVm} plus \pv{ModelKernelPerVm}\,MiB for each VM (dashed), and the memory limit over \pv{ModelKernelPerVm}\,MiB (dotted).}
+  \label{fig:swapplot}
+\end{figure}
+\fi
 
-\textbf{The descriptor limit.} The figure per VM depends on the limit on open file descriptors of the VM processes. This section uses $65{,}536$, the value to which the harness raises a lower limit. \pending{C-MEM-3; E-MEM-6; tables S3, R1 and S2, with one, 13 and seven runs}{Kernel memory per live VM was about 2.7\,MiB at a limit of 4,096, 3.2\,MiB at 65,536 and 11.1\,MiB at 1,048,576.} \pending{C-MEM-3; E-MEM-6; tables T3 and T6, seven and 13 runs}{The \texttt{vmalloc} field carries the step to the largest limit. It was about 8.1\,MiB for each VM there, and 0.4\,MiB or less at 65,536.} We have not confirmed the cause. \pending{C-MEM-1; E-MEM-1; table S2, five runs}{At the largest limit the baseline stopped at 448 to 456 live VMs with swap not full, for every swap size from 32\,GiB up. About 17\,GiB of swap was in use.} Those runs used a second machine, so the comparison across limits is not yet on one host.
+% Slot T1 of the outline (the limit cells of E-MEM-6 on kit K1). The numbers
+% of kit K1 replace the block: results/runs/E06/, through numbers.tex.
+\begin{table}[t]
+\centering
+\caption{\kformof{Limit}{Host-kernel memory per live idle VM by \texttt{memory.stat} field, in MiB, at four limits on open files. A value is the slope of the field over the VM count of a run, as a mean over the seeds. The five fields shown do not add up to the total, and the text gives the interval of the total.}{Host-kernel memory per live idle VM by \texttt{memory.stat} field, in MiB, \kpilot{Limit}{at four limits on open files. Only the limit differs between the columns, so only the slab and \texttt{vmalloc} rows differ.}{at three limits on open files. The run at 4,096 had no swap and gave \pvw{NoSwapFourKSamples} sample, at \pv{NoSwapFourKSamplerVms} VMs, so its stop is the bracket of two harness rows. The runs at the two larger limits had 96\,GiB of swap, and the last was on another machine of the same type.}} \kformof{Limit}{\pending{C-MEM-3; E-MEM-6; plan of kit K1, confirmed by the provenance columns of its rows}{Host type \texttt{c5d.metal}, \kv{LimitRuns}{Blocks} seeds with \kv{LimitRuns}{LeftOut} left out, no vLLM on this host.}}{Host type \texttt{c5d.metal}, \kpilot{Limit}{[n] seeds, }{}no vLLM on this host.} \pendingnote{C-MEM-3; E-MEM-6}{certain slot, first kit. Until its rows are back the table prints one run of the swap pilot in each column. The pilot has no run at 1,024.}}
+\label{tab:fields}
+\footnotesize
+\kformof{Limit}{\pendingblock{C-MEM-3; E-MEM-6; rows of the first kit}{%
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Limit on open files & 1,024 & 4,096 & 65,536 & 1,048,576 \\
+VMs reached & \kv{LimitOneK}{Vms} & \kv{LimitFourK}{Vms} & \kv{LimitSixtyFiveK}{Vms} & \kv{LimitOneM}{Vms} \\
+\midrule
+\texttt{pagetables} & \kvopt{LimitOneK}{PagetablesPerVm} & \kvopt{LimitFourK}{PagetablesPerVm} & \kvopt{LimitSixtyFiveK}{PagetablesPerVm} & \kvopt{LimitOneM}{PagetablesPerVm} \\
+\texttt{sec\_pagetables} & \kvopt{LimitOneK}{SecPagetablesPerVm} & \kvopt{LimitFourK}{SecPagetablesPerVm} & \kvopt{LimitSixtyFiveK}{SecPagetablesPerVm} & \kvopt{LimitOneM}{SecPagetablesPerVm} \\
+\texttt{slab} & \kvopt{LimitOneK}{SlabPerVm} & \kvopt{LimitFourK}{SlabPerVm} & \kvopt{LimitSixtyFiveK}{SlabPerVm} & \kvopt{LimitOneM}{SlabPerVm} \\
+\texttt{percpu} & \kvopt{LimitOneK}{PercpuPerVm} & \kvopt{LimitFourK}{PercpuPerVm} & \kvopt{LimitSixtyFiveK}{PercpuPerVm} & \kvopt{LimitOneM}{PercpuPerVm} \\
+\texttt{kernel\_stack} & \kvopt{LimitOneK}{KernelStackPerVm} & \kvopt{LimitFourK}{KernelStackPerVm} & \kvopt{LimitSixtyFiveK}{KernelStackPerVm} & \kvopt{LimitOneM}{KernelStackPerVm} \\
+\midrule
+\texttt{kernel} (total) & \kv{LimitOneK}{KernelPerVm} & \kv{LimitFourK}{KernelPerVm} & \kv{LimitSixtyFiveK}{KernelPerVm} & \kv{LimitOneM}{KernelPerVm} \\
+\bottomrule
+\end{tabular}}}{{%
+% \pcol{cell}: a cell of the column of 1,024, for which the pilot has no
+% run (main.tex). The column prints while the planned run can still fill
+% it. If the numbers file says that the experiment did not run, the table
+% has three columns.
+\kpilot{Limit}{\begin{tabular}{@{}lrrrr@{}}}{\begin{tabular}{@{}lrrr@{}}}
+\toprule
+Limit on open files \pcolhead & 4,096 & 65,536 & 1,048,576 \\
+Runs \pcol{[n]} & \pv{LimitFourKRuns} & \pv{LimitSixtyFiveKRuns} & \pv{LimitOneMRuns} \\
+Live VMs at the stop \pcol{[n]} & \pvnext{NoSwapFourKStartedNoKill}--\pv{NoSwapFourKStartedAtKill} & \pv{LimitSixtyFiveKVms} & \pv{LimitOneMVms} \\
+\midrule
+\plimitrow{\texttt{pagetables}}{PagetablesPerVm}
+\plimitrow{\texttt{sec\_pagetables}}{SecPagetablesPerVm}
+\plimitrow{\texttt{slab\_unreclaimable}}{SlabUnreclaimablePerVm}
+\plimitrow{\texttt{slab\_reclaimable}}{SlabReclaimablePerVm}
+\plimitrow{\texttt{kernel\_stack}}{KernelStackPerVm}
+\plimitrow{\texttt{percpu}}{PercpuPerVm}
+\plimitrow{\texttt{vmalloc}}{VmallocPerVm}
+\plimitrow{other}{OtherPerVm}
+\midrule
+\plimitrow{\texttt{kernel} (total)}{KernelPerVm}
+\bottomrule
+\end{tabular}}}
+\end{table}
+% src: pilot:kvm_cells.csv :: 4096; 65536; 1048576; 96
+
+% Conditional slot (switch SwapModes): the swap settings beside F2 of the
+% outline. Its rows belong to three groups: Tuned (E-MEM-2), Reclaim
+% (E-MEM-2b) and AgentSwap (E-MEM-2c). The macros come through k2-slots.tex.
+% A row is one cell: its label, its slot, and the slot of its experiment's
+% count of seeds. A cell that did not run has no row, and the line under the
+% table names it. The row macro is in main.tex.
+\condrowdef{\tunedrows}{Tuned}{\swaprow{Nine settings on}{TunedAll}{SwapSetRuns}}
+\condrowdef{\reclaimrow}{Reclaim}{\swaprow{Pressure loop}{Reclaim}{ReclaimRuns}}
+\condrowdef{\aswaprows}{AgentSwap}{\swaprow{Speculative swapping}{AswapRule}{AgentSwapRuns}\swaprow{The same, at turn ends}{AswapTurnEnd}{AgentSwapRuns}}
+\condslot{SwapModes}{%
+\begin{table}[t]
+\centering
+\caption{\pending{C-MEM-2; E-MEM-2, E-MEM-2b, E-MEM-2c}{Swap settings at 96\,GiB beside the untuned cell of the same launch: the density, the re-wake time at p50 and p95 in ms, and the kernel memory at the end of a run in MiB.} \memhostcap{SwapSetRuns} \slottag{SwapModes}}
+\label{tab:tuned}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\pendingblock{C-MEM-2; E-MEM-2, E-MEM-2b, E-MEM-2c}{\fitcol{%
+\begin{tabular}{@{}lrrrrr@{}}
+\toprule
+Swap setting & Density (VMs) & p50 & p95 & Kernel & Seeds \\
+\midrule
+\swaprow{Untuned}{SwapControl}{SwapSetRuns}
+\tunedrows
+\reclaimrow
+\aswaprows
+\bottomrule
+\end{tabular}}}\kleftoutnote{Not run on any seed:}
+\end{table}}
+
+% Group Shapes (E-MEM-6 beyond the limit cells, results/runs/E06/) has no
+% table: the paragraph "Which memory it is" gives seven cells in sentences,
+% to stay inside the page limit.
+
+% Group Exit (E-MEM-8, results/runs/E08/) has no table: the paragraph "What
+% exit changes" gives its cells in sentences, to stay inside the page limit.
+
+\textbf{Which memory it is.} Table~\ref{tab:fields} splits the figure by field. \kformneeds{Limit}{Floor}{KernelPerVm}{\pending{C-MEM-3; E-MEM-6; rows of the first kit}{At the limit of this section, the page tables of the VM process were \kv{Floor}{PagetablesPerVm}\,MiB and the second-stage page tables of KVM \kv{Floor}{SecPagetablesPerVm}\,MiB, of \kv{Floor}{KernelPerVm}\,MiB in all.}}{The page tables of the VM process and the second-stage page tables of KVM are \pv{LimitSixtyFiveKPageTablesBothPerVm}\,MiB of the \pv{LimitSixtyFiveKKernelPerVm}\,MiB\kmixed{ of the pilot at 65,536 open files}.} Each is close to the last-level tables of the whole guest, which need $1.0$\,MiB of $8$-byte entries for $512$\,MiB. So we expect this part to follow the guest size and the page size, and not the dirty set. \cond{Shapes}{\pending{C-MEM-3; E-MEM-6}{We varied one factor at a time, with no swap and a limit of 4,096 open files. \kifanynotrun{ShapeBase,ShapeSmall,ShapeLarge,ShapeVcpus,ShapeCold,ShapeThp,ShapePool}{KernelPerVm}{Kernel memory per live VM follows, in MiB. \kcell{ShapeBase}{KernelPerVm}{the guest of this section}{It was \kqci{ShapeBase}{KernelPerVm} for the guest of this section. }\kcell{ShapeSmall}{KernelPerVm}{a guest of 128\,MiB}{It was \kqci{ShapeSmall}{KernelPerVm} for a guest of 128\,MiB. }\kcell{ShapeLarge}{KernelPerVm}{a guest of 2,048\,MiB}{It was \kqci{ShapeLarge}{KernelPerVm} for one of 2,048\,MiB. }\kcell{ShapeVcpus}{KernelPerVm}{4 vCPUs}{It was \kqci{ShapeVcpus}{KernelPerVm} with 4 vCPUs. }\kcell{ShapeCold}{KernelPerVm}{a guest that boots on 4\,KiB pages}{For a guest that boots, it was \kqci{ShapeCold}{KernelPerVm} on 4\,KiB pages. }\kcell{ShapeThp}{KernelPerVm}{transparent huge pages}{It was \kqci{ShapeThp}{KernelPerVm} for a guest that boots with transparent huge pages. }\kcell{ShapePool}{KernelPerVm}{huge pages from a pool}{It was \kqci{ShapePool}{KernelPerVm} for one with huge pages of 2\,MiB from a pool. }\ksayleftout{Not run:}}{Kernel memory per live VM was \kqci{ShapeBase}{KernelPerVm}\,MiB for the guest of this section, \kqci{ShapeSmall}{KernelPerVm}\,MiB for a guest of 128\,MiB, \kqci{ShapeLarge}{KernelPerVm}\,MiB for one of 2,048\,MiB and \kqci{ShapeVcpus}{KernelPerVm}\,MiB with 4 vCPUs. For a guest that boots, it was \kqci{ShapeCold}{KernelPerVm}\,MiB on 4\,KiB pages, \kqci{ShapeThp}{KernelPerVm}\,MiB with transparent huge pages and \kqci{ShapePool}{KernelPerVm}\,MiB with huge pages of 2\,MiB from a pool.} Two limits go with these cells. The cells with huge pages from the pool compare kernel memory only, because the total of the cgroup holds no guest memory there. The guest size also moves the dirty memory. Scattered touches dirty 27.6\,MiB in a guest of 128\,MiB and 36.2\,MiB in one of 2,048\,MiB.}}{We did not vary the guest size, the page size or the vCPU count, so this is an expectation and not a result.} \roomy{For a VM that takes diff snapshots, huge pages do not remove KVM's part: with dirty-page tracking on, KVM maps the guest at $4$\,KiB~\cite{firecracker2026hugepagesdoc}. For the version that our runs used, the document says only that diff snapshots track writes at $4$\,KiB. It says nothing on the page tables of the VM process.} \kformof{Limit}{}{Reclaimable slab is \pv{LimitSixtyFiveKSlabReclaimablePerVm}\,MiB.} \ifkspare Swap does not free the page table of a process: a page that is swapped out keeps its entry, which then holds the page's place in swap~\cite{gorman2004understanding}. For KVM's tables we have only the row \texttt{sec\_pagetables} of Table~\ref{tab:fields}. \fi We claim only that in these runs the kernel memory stayed in RAM while guest pages went to swap.
+% src: derived :: 512; 1.0; 8
+% src: pilot:kvm_cells.csv :: 65536
+% src: cited:firecracker2026hugepagesdoc :: 4
+
+\textbf{The limit on open files.} Part of the figure is a setting. Firecracker grows the descriptor table of its process to the open-file limit when it starts, so that the table need not grow during a snapshot restore~\cite{firecracker2026fdtablesrc}. The harness raises a soft limit on open files below $65{,}536$ to that value, the value of \kformneeds{Limit}{Floor}{KernelPerVm}{the pilot}{this section}. \kformof{Limit}{}{The run at 4,096 started under a hard limit of 4,096 open files, which the harness cannot raise.} \kformsome{Limit}{LimitOneK,LimitFourK,LimitSixtyFiveK,LimitOneM}{KernelPerVm}{\pending{C-MEM-3; E-MEM-6; rows of the first kit}{Kernel memory per live VM was \kci{LimitOneK}{KernelPerVm}\,MiB at a limit of 1,024, \kci{LimitFourK}{KernelPerVm}\,MiB at 4,096, \kci{LimitSixtyFiveK}{KernelPerVm}\,MiB at 65,536 and \kci{LimitOneM}{KernelPerVm}\,MiB at 1,048,576 (Table~\ref{tab:fields}).}}{Table~\ref{tab:fields} gives the kernel memory per live VM at each limit that ran.}{Kernel memory per live VM was \pv{LimitFourKKernelPerVm}\,MiB at a limit of 4,096 (\pvruns{LimitFourKRuns}, without swap), \pv{KernelPerVm}\,MiB at 65,536 and \pv{LimitOneMKernelPerVmMean}\,MiB at 1,048,576.} \kformof{Limit}{In a pilot, the step from 4,096 to 65,536 slots was \pv{SlotBytesTableLow} bytes for each slot, so \pv{LimitShareOfKernelPerVm}\,MiB of its \pv{LimitSixtyFiveKKernelPerVm}\,MiB at 65,536 came from the limit on open files that the harness sets, and not from KVM.}{Between the columns of Table~\ref{tab:fields} the kernel memory grows by \pv{SlotBytesTableLow} and by \pv{SlotBytesTableHigh} bytes for each slot of the limit on open files, in the rows \texttt{slab\_unreclaimable} and \texttt{vmalloc}. The column of 4,096 is \pvw{NoSwapFourKSamples} sample, at \pv{NoSwapFourKSamplerVms} VMs, so the first step is coarse. By it, \pv{LimitShareOfKernelPerVm}\,MiB of the \pv{LimitSixtyFiveKKernelPerVm}\,MiB comes from the limit on open files that the harness sets, and not from KVM.} \kformof{Limit}{}{At the largest limit, on another machine of the same type, the baseline stopped at \pv{LimitOneMFloorVmsMin} to \pv{LimitOneMFloorVmsMax} live VMs with swap not full, in \pvruns{LimitOneMFloorRuns} with swap sizes from 32\,GiB up.}
 % src: code:benchmarks/density_stress.py :: 65536
+% src: pilot:kvm_cells.csv :: 4096; 65536; 1048576; 32
 
-\textbf{Method.} The limit is \texttt{memory.max} of one cgroup~v2 group that holds every VM process. The golden snapshot holds a guest with $512$\,MiB allocated. The stop is the last one-second sample of the group's \texttt{memory.stat} before the first OOM kill, and the kernel log says whether swap was full. \pending{C-MEM-1; E-MEM-1; table R1}{The swap sizes of 32, 64 and 96\,GiB have three runs each, and the sizes of 0, 8, 48 and 128\,GiB have one.} The swap baseline here is untuned. \pendingnote{C-MEM-2; E-MEM-2, E-MEM-2b}{swap with zswap, MGLRU and a soft limit, and proactive reclaim, have no result yet. One tuned cell ended on a harness error before any memory limit was reached; the others are running.} \pendingnote{C-MEM-3; E-MEM-6}{the same fields with guest memory on huge pages are pending.}
-% src: code:benchmarks/density_stress.py :: 512
+\textbf{Method.} \ifkmethod Table~\ref{tab:method} lists the settings of the pilot runs. \fi The harness starts VMs from the golden snapshot in batches of $8$ while every VM so far answers and passes its check. \roomy{It counts the live VMs and samples the memory of their group each second. }The memory limit is \texttt{memory.max} of one cgroup~v2 group that holds every VM process. The golden snapshot holds a guest with $512$\,MiB allocated. \kformof{Swap}{}{The stop is the last one-second sample of the group's \texttt{memory.stat} before the first OOM kill, and the kernel log says whether swap was full.} The swap baseline here is untuned. \cond{Reclaim}{\pending{C-MEM-2; E-MEM-2b}{With a pressure loop that reclaims before the limit is reached, the baseline held \kqmm{Reclaim}{Vms} VMs at 96\,GiB (Table~\ref{tab:tuned}).}}{} \cond{AgentSwap}{\pending{C-MEM-2; E-MEM-2c}{\kpartial{AswapRule,AswapTurnEnd}{Vms}{\kcell{AswapRule}{Vms}{swap that follows the agent's phase}{Swap that follows the agent's phase (Section~\ref{sec:eval-setup}) held \kqmm{AswapRule}{Vms} VMs (Table~\ref{tab:tuned}). }\kcell{AswapTurnEnd}{Vms}{the same swap with a reclaim at each turn end}{Swap that follows the agent's phase (Section~\ref{sec:eval-setup}), with a reclaim at each turn end, held \kqmm{AswapTurnEnd}{Vms} VMs (Table~\ref{tab:tuned}). }}{Swap that follows the agent's phase (Section~\ref{sec:eval-setup}) held \kqmm{AswapRule}{Vms} VMs, and \kqmm{AswapTurnEnd}{Vms} with a reclaim at each turn end (Table~\ref{tab:tuned}).} The re-wake time of this swap holds a wait behind its own reclaim passes, so we give the time with that wait and without it.\kifnotrun{AswapRule}{Vms}{}{ The read-backs of a run took \kq{AswapRule}{\ksufReadbackMs}\,ms in all, and \kq{AswapRule}{\ksufRuleWaitMs}\,ms of that was the wait.}\roomy{\kifnotrun{AswapTurnEnd}{Vms}{}{ With a reclaim at each turn end \kifnotrun{AswapRule}{Vms}{the read-backs of a run}{they} took \kq{AswapTurnEnd}{\ksufReadbackMs}\,ms, with \kq{AswapTurnEnd}{\ksufRuleWaitMs}\,ms of wait.}}}}{} \cond{Tuned}{\pending{C-MEM-2; E-MEM-2}{Table~\ref{tab:tuned} sets tuned swap beside the untuned cell at 96\,GiB. \kifnotrun{TunedAll}{Vms}{The cell with all nine screening settings on at once did not run.}{With all nine screening settings on at once the baseline held \kqmm{TunedAll}{Vms} VMs. These settings were not chosen to work together.} \roomy{The screening ran each setting alone, once. \kpartial{ScreenZswap,ScreenZswapCap,ScreenSoftLimit,ScreenZswapSoftLimit,ScreenNoReadahead,ScreenSwappiness,ScreenKsm,ScreenNoMglru,ScreenSwapDrive}{Vms}{\kcell{ScreenZswap}{Vms}{zswap}{It held \kq{ScreenZswap}{Vms} VMs with zswap. }\kcell{ScreenZswapCap}{Vms}{zswap under a cap}{It held \kq{ScreenZswapCap}{Vms} with zswap under a cap. }\kcell{ScreenSoftLimit}{Vms}{a soft limit}{It held \kq{ScreenSoftLimit}{Vms} with a soft limit. }\kcell{ScreenZswapSoftLimit}{Vms}{zswap with a soft limit}{It held \kq{ScreenZswapSoftLimit}{Vms} with zswap and a soft limit. }\kcell{ScreenNoReadahead}{Vms}{no read-ahead}{It held \kq{ScreenNoReadahead}{Vms} with no read-ahead. }\kcell{ScreenSwappiness}{Vms}{a swappiness of 100}{It held \kq{ScreenSwappiness}{Vms} with a swappiness of 100. }\kcell{ScreenKsm}{Vms}{KSM}{It held \kq{ScreenKsm}{Vms} with KSM. }\kcell{ScreenNoMglru}{Vms}{the multi-generation LRU off}{It held \kq{ScreenNoMglru}{Vms} with the multi-generation LRU off. }\kcell{ScreenSwapDrive}{Vms}{swap on its own drive}{It held \kq{ScreenSwapDrive}{Vms} with swap on its own drive. }}{It held \kq{ScreenZswap}{Vms} VMs with zswap, \kq{ScreenZswapCap}{Vms} with zswap under a cap, \kq{ScreenSoftLimit}{Vms} with a soft limit, and \kq{ScreenZswapSoftLimit}{Vms} with both. It held \kq{ScreenNoReadahead}{Vms} with no read-ahead, \kq{ScreenSwappiness}{Vms} with a swappiness of 100, \kq{ScreenKsm}{Vms} with KSM, \kq{ScreenNoMglru}{Vms} with the multi-generation LRU off, and \kq{ScreenSwapDrive}{Vms} with swap on its own drive.}}}}{Tuned swap has no result. In \pvw{TunedRuns} pilot runs we changed one or two swap settings: zswap (compressed swap in RAM), a soft memory limit (\texttt{memory.high}, where reclaim starts) or both. None reached a stop, so none is a baseline: each ended when the harness gave up, with \pv{TunedOomKills} OOM kills. Then \pvw{TunedAtHardLimitRuns} were at the memory limit, \pvw{TunedAtSoftLimitRuns} at their soft memory limit and \pvw{TunedAboveSoftLimitRuns} above it. When the harness gave up, the two runs with a capped zswap pool and a soft memory limit had \pv{TunedZswapCapSoftAVms} and \pv{TunedZswapCapSoftBVms} VM processes (\pv{TunedZswapCapSoftAEnd}). The run with a capped pool alone had \pv{TunedZswapCapVms}, the run with zswap and no cap \pv{TunedZswapOnlyVms}, and the run with a soft memory limit alone \pv{TunedSoftOnlyVms} (\pv{TunedZswapCapEnd}). None of these counts is a stop or a floor.}
+% src: code:benchmarks/density_stress.py :: 512; 8
 
-\textbf{What exit changes, and what it costs.} Swap leaves each idle VM alive, and so leaves its kernel memory in the limit. A freeze that ends the VM process removes it. \pending{C-MEM-4; E-MEM-4; tables T1 and T5, one run}{In the freeze-and-exit mode of Section~\ref{sec:design}, the same harness created and froze 2,048 of 2,048 VMs under the same memory limit and descriptor limit. It had no OOM kill, no swap and at most 96 VMs live at a time.} \pending{C-MEM-3; E-MEM-6; tables T5 and T5b, two runs}{Kernel memory followed the live VMs, at about 3.4\,MiB each. Its slope was below 0.003\,MiB for each frozen VM, up to 1,953 frozen VMs.} The freeze pays for this on the SSD and at the wake. \pending{C-MEM-5; E-MEM-3; table T5, two runs and one run}{Disk use was about 37\,GiB when 1,024 VMs had been created, in two runs, and 77.5\,GiB at 2,048, in one run. The wake p95 of the harness was about 3.1 to 3.2\,s at both counts, and its wake p50 was about 0.40 and 0.45\,s.} \pending{C-MEM-5; E-MEM-3; tables R1 and TU, three runs}{The wake p95 of the plain baseline with 96\,GiB of swap was about 1.04 to 1.05\,s, at 1,576 to 1,584 live VMs.} These figures are at different VM counts, so we do not set them against each other. Section~\ref{sec:eval-freeze} compares the two at equal counts.
+% The settings of the pilot runs, each from a row of results/aws-pilots/ or
+% from the harness. The table prints while a pilot's text prints, in the
+% builds that have room for it (\ifkmethod, main.tex).
+\ifkmethod\kformof{Swap,Limit,Park,Reload}{}{%
+\begin{table}[t]
+\centering
+\caption{Settings of the pilot runs.}
+\label{tab:method}
+\footnotesize
+\begin{tabular}{@{}p{0.17\linewidth}p{0.77\linewidth}@{}}
+\toprule
+Host & \texttt{c5d.metal}, Linux \texttt{7.0.0-1021-aws}, guest kernel \texttt{6.1.102}, Firecracker \texttt{v1.11.0} \\
+Swap & One file of 144\,GiB on XFS on a RAID-0 of four NVMe SSDs. The golden snapshot is on the same file system. \texttt{memory.swap.max} is the swap size of the run \\
+Kernel & Swappiness 60, transparent huge pages \texttt{madvise}, zswap off (on in four of the five runs with changed swap settings), multi-generation LRU on, KSM off \\
+Starts & Batches of 8 with no wait between them. A baseline VM starts by Firecracker's snapshot load from the golden file, which is read into the page cache before each run \\
+Guest & Two commands after its start: it reports its number and touches 36.5\,MiB of its 512\,MiB \\
+Open files & 65,536. The runs on another machine had 1,048,576, and one run had 4,096 \\
+One host & \raggedright \texttt{g4dn.metal}, one of its T4 GPUs, \texttt{Qwen2.5-Coder-0.5B-Instruct}, a CPU tier of \pv{OneHostCpuTierGib}\,GiB with a file tier; the freeze with clustered reads (Section~\ref{sec:design-freeze}) \tabularnewline
+Reload & \raggedright \texttt{g6.8xlarge}, one L4 GPU, \texttt{\pv{ReloadModel}}, vLLM \texttt{0.35.0} \tabularnewline
+\bottomrule
+\end{tabular}
+\end{table}}\fi
+% src: pilot:kvm_hosts.csv :: 144; 60
+% src: pilot:kvm_cells.csv :: 65536; 1048576; 4096
+% src: code:benchmarks/density_stress.py :: 8; 36.5; 512
+
+% The freeze runs of the pilot, from the pilots' macros. The table prints
+% while the pilot's text on the freeze prints, in the builds that have room
+% for it (\ifkmethod, main.tex). The text gives the main values in every
+% build.
+\kformneeds{Park}{Copack}{Vms}{}{\ifkmethod
+\begin{table}[t]
+\centering
+\caption{The freeze runs of \sys{} in a memory limit of $5$\,GiB, one run in each column. Live and frozen VMs, disk and OOM kills are from the row in which the run reached its target. The fit sets the group's kernel memory against its live and its frozen VMs over the harness rows of the run, and gives the kernel memory for each live and for each frozen VM. No run has a wake time of its own. Host type \texttt{c5d.metal}; the two right columns ran on another machine of that type.}
+\label{tab:freeze}
+\footnotesize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+\pfreezerow{Open files}{OpenFiles}
+\pfreezerow{Created (target)}{Created}
+\midrule
+\pfreezerow{Live VMs}{LiveAtTarget}
+\pfreezerow{Frozen VMs}{FrozenAtTarget}
+\pfreezerow{OOM kills}{OomKills}
+\pfreezerow{Peak RAM (MiB)}{RamPeakMb}
+\pfreezerow{Disk (GiB)}{DiskGibAtTarget}
+\pfreezerow{Disk/created VM (MiB)}{DiskMibPerVm}
+\pfreezerow{Disk/frozen VM (MiB)}{DiskMibPerFrozenVm}
+\midrule
+\pfreezerow{Fit: live VM (MiB)}{LiveVmKernelMib}
+\pfreezerow{Fit: frozen VM (MiB)}{FrozenVmKernelMib}
+\bottomrule
+\end{tabular}
+\end{table}\fi}
+% src: code:benchmarks/density_stress.py :: 5
+
+\textbf{What exit changes, and what it costs.} Swap leaves each idle VM alive, and so leaves its kernel memory in the memory limit. A freeze that ends the VM process removes almost all of it. \cond{Exit}{\pending{C-MEM-3; E-MEM-8}{A control separates the unmap from the exit, in runs with a target of 2,048 sandboxes. After a freeze it starts the VM process again from the saved state and leaves it paused. A parked process counts for the control with at most 64\,KiB of guest memory mapped. We set that bound before any probe ran, and a run with more fails. \kpartial{Husk,ExitCopack,ExitSwap}{Kernel}{\kcell{Husk}{Kernel}{the control}{Such a process had \kq{Husk}{\ksufHuskRssKib}\,KiB resident and \kq{Husk}{\ksufHuskPteKib}\,KiB of page tables, each a mean over the seeds of a run's p50. With \kqmm{Husk}{Vms} sandboxes parked in this way the group ended with \kq{Husk}{Kernel}\,MiB of kernel memory. }\kcell{ExitCopack}{Kernel}{the freeze with no process}{With \kqmm{ExitCopack}{Vms} frozen with no process the group ended with \kq{ExitCopack}{Kernel}\,MiB of kernel memory. }\kcell{ExitSwap}{Kernel}{the live VMs under 96\,GiB of swap}{With \kqmm{ExitSwap}{Vms} live VMs under 96\,GiB of swap it ended with \kq{ExitSwap}{Kernel}\,MiB. }}{Such a process had \kq{Husk}{\ksufHuskRssKib}\,KiB resident and \kq{Husk}{\ksufHuskPteKib}\,KiB of page tables, each a mean over the seeds of a run's p50. With \kqmm{Husk}{Vms} sandboxes parked in this way the group ended with \kq{Husk}{Kernel}\,MiB of kernel memory. With \kqmm{ExitCopack}{Vms} frozen with no process it ended with \kq{ExitCopack}{Kernel}\,MiB, and with \kqmm{ExitSwap}{Vms} live VMs under 96\,GiB of swap with \kq{ExitSwap}{Kernel}\,MiB.}\roomy{\kifnotrun{ExitKeepAlive}{Kernel}{ A delta that keeps the process with its guest mapped did not run.}{ A delta that keeps the process with its guest mapped held \kqmm{ExitKeepAlive}{Vms} and ended with \kq{ExitKeepAlive}{Kernel}\,MiB.}}\kifanynotrun{Husk,ExitCopack,ExitSwap}{Kernel}{ So these runs do not give both steps, from swap to the control and from the control to the freeze.}{ So the step from swap to the control is what the unmap returns, and the step from the control to the freeze is what the exit adds.}}}{We have no control that keeps the process and only unmaps the guest, so we cannot say how much of the figure the unmap returns and how much the exit.} \kformneeds{Park}{Copack}{Vms}{\pending{C-MEM-4; E-MEM-4; rows of the first kit}{In the freeze-and-exit mode of Section~\ref{sec:design}, the same harness held \kmm{Copack}{Vms} sandboxes under the same memory limit. Of these, \kmm{Copack}{FrozenVms} were frozen and at most \kmm{Copack}{PeakLiveVms} were live. Only a run that reached its target counts here, so the count is a target and not a limit that the run found. At the end of these runs the kernel memory of the sandboxes was \kci{Copack}{Kernel}\,MiB. \kifnotrun{SwapLargest}{Kernel}{}{For the swap baseline at its largest swap size it was \kci{SwapLargest}{Kernel}\,MiB.} Each freeze wrote \kv{Copack}{SsdMbPerFreeze}\,MiB to the SSD.}}{In the freeze-and-exit mode of Section~\ref{sec:design}, the same harness created \pv{CopackCreated} VMs, which was its target and not a limit that it found, under the same memory limit and \kmixed{in a pilot at a }limit on open files\kmixed{ of 65,536}\ifkmethod{} (Table~\ref{tab:freeze})\fi. The run had \pv{CopackOomKills} OOM kills and a swap peak of \pv{CopackSwapPeakMb}\,MiB. In its rows, \pv{CopackLiveMin} to \pv{CopackLiveMax} VMs were live and the others frozen. The peak memory of the run was \pv{CopackRamPeakMb}\,MiB of the 5,120\,MiB of the memory limit. That is above the admission cap of Section~\ref{sec:design-freeze}, 0.88 of the memory limit or 4,506\,MiB: the cap gates a start, and a VM grows after its start. We did not trace what the peak held. It is \pv{CopackRamPerLiveVm}\,MiB of RAM for each live VM, with its pager and the pages of a freeze that is not committed yet. In the baseline run without swap, the group held \pv{NoSwapRamPerVm}\,MiB of RAM for each VM. So a live VM costs more RAM under \sys{}\roomy{, because each page that it touches is its own copy (Section~\ref{sec:design-freeze})}. \kpilot{Park}{}{This is a run in which no kill was seen, and not a bound (Section~\ref{sec:design-freeze}). At its end the harness checked every sandbox against a host-side ledger, by a tag and a generation for each written page and not by the page bodies. The harness wakes one sandbox for each 16 starts, which is about 128 wakes in this run.\roomy{ No stock way to park an idle VM ran beside it (Table~\ref{tab:limits}).}}{} A fit of the group's kernel memory on its live and its frozen VMs gives \pvto{CopackFitLiveVmKernelMib}\,MiB for each live VM under \sys{} at 65,536 open files\roomy{ (\pvto{CopackFitLiveVmKernelMibOneM}\,MiB at 1,048,576)}, and \pvto{CopackFrozenVmKernelMib}\,MiB for each frozen VM \ifroomy at both limits\else in all four runs\fi. The growth with the frozen VMs is in slab. A live VM of the baseline held \pv{KernelPerVm}\,MiB. Under \sys{} a live VM also has its pager in the group, and we did not trace which fields hold the difference.} The freeze moves the stored pages and does not make them smaller. \kformof{Park}{}{The \pvw{CopackFitRuns} runs stored \pvfreezeto{DiskMibPerVm}\,MiB on disk for each created VM, against \pv{RamSwapPerVm}\,MiB of anonymous memory and swap for a VM of the baseline. So the two ways need about the same storage for each VM, and what the freeze gains is RAM. The wake column of the harness (\pvto{CopackWakeColumnPNineFiveSec}\,s at p95 in the final row of these runs) mixes the first start of each VM with one wake for each 16 starts, so it is not the time to wake a frozen VM.} \kformof{Park}{What the freeze pays is the re-wake time, which Section~\ref{sec:eval-freeze} gives for each mode.}{We compare no wake times in this paper.}
+% src: derived :: 5120; 128; 4506
+% src: code:benchmarks/density_stress.py :: 16
+% src: code:copack_agents/config.py :: 0.88
+% src: pilot:kvm_rows.csv :: 65536; 1048576

@@ -2,7 +2,9 @@ CC      ?= gcc
 CFLAGS  := -O2 -Wall -Wextra -Werror -std=c11 -I csrc
 BIN_DIR := bin
 
-.PHONY: all build test check figures pdf clean
+TEST_HELPERS := $(BIN_DIR)/merge_diff $(BIN_DIR)/uffd_daemon $(BIN_DIR)/pagemap_trim
+
+.PHONY: all build test check analysis figures pdf clean
 
 all: build
 
@@ -23,12 +25,15 @@ $(BIN_DIR)/pagemap_trim: csrc/pagemap_trim.c | $(BIN_DIR)
 $(BIN_DIR)/memtouch_vsock: csrc/memtouch_vsock.c | $(BIN_DIR)
 	$(CC) $(CFLAGS) -static -o $@ csrc/memtouch_vsock.c
 
-test:
+test: $(TEST_HELPERS)
 	python3 -m unittest discover -s tests -v
 
-check:
-	python3 -m compileall -q copack_agents benchmarks tests
+check: $(TEST_HELPERS)
+	python3 -m compileall -q copack_agents benchmarks analysis tests
 	python3 -m unittest discover -s tests -v
+
+analysis:
+	python3 -m analysis --results results --out analysis/out --config analysis/contrasts.json --experiment-ids plan/experiment-ids.csv
 
 figures:
 	python3 paper/generate_figures.py
