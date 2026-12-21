@@ -243,9 +243,11 @@ class Cycles:
     """Runs the pairs of one cell on the cell's own coordinator."""
 
     def __init__(self, coord: Any, workload: str, runs: mh.RunsWriter, run_id: str, mode: str,
-                 stop: threading.Event | None = None, proc_root: str | Path = "/proc") -> None:
+                 stop: threading.Event | None = None, proc_root: str | Path = "/proc",
+                 touch_mb: float = 36.5) -> None:
         self.coord = coord
         self.workload = workload
+        self.touch_mb = touch_mb  # the first turn's size (--touch-mb)
         self.runs = runs
         self.run_id = run_id
         self.mode = mode
@@ -277,7 +279,7 @@ class Cycles:
     def _first_turn(self, aid: str, idx: int) -> None:
         if self.workload == "calib_c":
             self._must(aid, f"SET_AGENT {idx + 1}")
-            self._must(aid, f"TOUCH 36.5 uniform {10000 + idx} 0")
+            self._must(aid, f"TOUCH {self.touch_mb} uniform {10000 + idx} 0")
         else:
             self._must(aid, f"TURN1 {idx + 1}")
 
@@ -446,11 +448,13 @@ class Cycles:
 
 
 def after_ramp(coord: Any, workload: str, max_vms: int, runs: mh.RunsWriter, run_id: str,
-               mode: str, ok: bool = True, stop: threading.Event | None = None) -> list[dict[str, Any]]:
+               mode: str, ok: bool = True, stop: threading.Event | None = None,
+               touch_mb: float = 36.5) -> list[dict[str, Any]]:
     """The density harness's one call: run the planned cycles on the cell's
     coordinator. With no plan it does nothing. `max_vms` is the ramp's target:
     the cycle VMs take the numbers after it. `ok` is False when the ramp or
-    its last check failed, and then no cycle runs."""
+    its last check failed, and then no cycle runs. `touch_mb` is the size of
+    the first turn's touch (--touch-mb), the same as the ramp's VMs get."""
     p = _plan
     if p.cycles <= 0:
         return []
@@ -459,7 +463,7 @@ def after_ramp(coord: Any, workload: str, max_vms: int, runs: mh.RunsWriter, run
     if not ok:
         print(f"[cycles/{mode}] not run: the ramp did not end at its target", flush=True)
         return []
-    return Cycles(coord, workload, runs, run_id, mode, stop).run(p.cycles, p.agents, max_vms)
+    return Cycles(coord, workload, runs, run_id, mode, stop, touch_mb=touch_mb).run(p.cycles, p.agents, max_vms)
 
 
 # --- The command line ------------------------------------------------------------------------
