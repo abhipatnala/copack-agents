@@ -1,4 +1,4 @@
-# TeX image for paper-ieee/main.tex (IEEEtran conference class, pdflatex + bibtex).
+# TeX image for paper/main.tex (IEEEtran conference class, pdflatex + bibtex).
 #
 # Base: the public TeX Live image of the Island of TeX project, scheme "small",
 # pinned by digest so that every build starts from the same files. The digest

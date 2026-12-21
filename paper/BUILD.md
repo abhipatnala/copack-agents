@@ -1,8 +1,96 @@
-# IEEE version of the paper
+# The paper and its build
 
 This folder holds the paper in the IEEEtran conference class. It started as a
-port of `paper/main.tex` (acmart) with the same text. The text has changed
-since then: see "What changed against paper/main.tex" below.
+port of the technical report of `v0.0.1` (acmart), which is now
+`paper-v0.0.1/main.tex`, with the same text. The text has changed since then:
+see "What changed against paper-v0.0.1/main.tex" below.
+
+This folder was `paper-ieee/` before, and the report was in `paper/`. So
+`git log -- paper-ieee` shows the history of this folder before the move.
+
+## The tracked PDF
+
+`main.pdf` in this folder is tracked by git. It is the arXiv form of the
+paper without draft marks: the output of `DRAFT=off ./build.sh arxiv`, with
+no numbers file. Git tracks one other file that this build writes: the
+bibliography `arxiv/main.bbl`, a copy of `out/main-arxiv-final.bbl` (see
+"The arXiv source").
+
+No run of `build.sh` writes `main.pdf`. The script writes every PDF and
+every intermediate file into the folder `out/`, which git ignores. To
+refresh the tracked PDF after a change to the text, build that form and
+copy it:
+
+```
+DRAFT=off ./build.sh arxiv
+cp out/main-arxiv-final.pdf main.pdf
+```
+
+Copy no other file to `main.pdf`. A file whose name ends in `-final.pdf`
+exists only from a build with `DRAFT=off`, so it is never a draft.
+
+A build of the same sources gives the same text as the tracked PDF. It does
+not give the same bytes: the build takes the dates inside the PDF from the
+last commit that touched this folder, and the tracked PDF was built before
+the commit that holds it.
+
+The conference form is not tracked. Build it with
+`DRAFT=off ./build.sh icdcs`, which writes `out/main-final.pdf`.
+
+## The arXiv source
+
+`main.tex` of this folder does not build alone: a plain `pdflatex main.tex`
+gives the draft of the conference form with `[p]` and `[s]` in place of the
+pilots' and the simulator's values, because `build.sh` gives the form and
+the numbers files on the command line. The folder `arxiv/` holds a TeX
+source that compiles alone to the text of the tracked PDF. **It is not
+ready for an upload to arXiv yet:** it still holds text that does not print
+(see the end of this part). Git tracks both of its files:
+
+| File | What it is |
+|---|---|
+| `arxiv/main.tex` | ONE file for a plain `pdflatex main.tex`: the arXiv form without draft marks. Its first line is `\pdfoutput=1`, and its next two lines fix the form and the draft mode. Every `\input` is replaced by the file that it names. The pilots' and the simulator's numbers stand in it as the analysis builds them from `results/`. The text of every comment is gone; a comment after code leaves its `%` sign, so that the end of the line gives no space. |
+| `arxiv/main.bbl` | The bibliography of `DRAFT=off ./build.sh arxiv`, as BibTeX wrote it, so that no BibTeX run is needed. Its first line is the comment that the IEEEtran style writes. |
+
+These two files are the ones to upload once the script strips the text
+that does not print. Until then, upload neither. To write them again after
+a change to the text, build the arXiv form and run the script:
+
+```
+DRAFT=off ./build.sh arxiv
+python3 make_arxiv.py
+```
+
+`make_arxiv.py` (standard library only) writes `arxiv/main.tex` from the
+sources of this folder and from the two analysis commands that `build.sh`
+runs, and it copies `out/main-arxiv-final.bbl` to `arxiv/main.bbl`. It does
+not run TeX or BibTeX. `python3 make_arxiv.py --check` writes nothing and
+fails if `arxiv/main.tex` is not what the script writes, or if the `\cite`
+keys of that file and the `\bibitem` keys of `arxiv/main.bbl` are not the
+same set. `tests/test_paper_arxiv.py` makes the same two checks in the unit
+suite, with no TeX.
+
+What was tried: in a folder that held only these two files, three plain
+runs of `pdflatex main.tex` in the TeX image of this folder, with no
+network, ended with exit code 0 and with no undefined reference or
+citation. The PDF had 15 pages, and its extracted text was equal to the
+text of the tracked `main.pdf`, line for line. What was not tried: arXiv's
+own TeX system.
+
+What the file still holds and does not print, by kind:
+
+- The arguments of the draft macros: `\pending`, `\pendingblock`,
+  `\pendingnote`, `\draftnote`, `\draftonly`, the notes of `\ranset`, and
+  the legend `\pendinglegend`. With draft marks off these macros print
+  their text alone, or nothing. Their other arguments are in the file:
+  claim ids, the experiment that settles a claim, what a number rests on
+  today, and notes.
+- The branches of the switch macros that this form does not print: `\cond`,
+  `\condslot`, `\condneeds`, `\knoaws` and `\kpilot`. They hold the text
+  for runs that did not happen.
+
+arXiv publishes the source that it gets. Do not upload these files before
+`make_arxiv.py` strips this text. The script does not strip it yet.
 
 ## Build
 
@@ -10,9 +98,9 @@ You need Docker and `python3` (standard library only). Nothing else: the
 recipe for the TeX image is `Dockerfile` in this folder.
 
 ```
-./build.sh            # the 11-page text with the author block: main.pdf
-./build.sh anon       # the same text for double-blind review: main-anon.pdf
-./build.sh arxiv      # the longer version with the appendices: main-arxiv.pdf
+./build.sh            # the 11-page text with the author block: out/main.pdf
+./build.sh anon       # the same text for double-blind review: out/main-anon.pdf
+./build.sh arxiv      # the longer version with the appendices: out/main-arxiv.pdf
 ./build.sh all        # all three
 ```
 
@@ -41,12 +129,12 @@ file under `sections/`. `build.sh` passes the variant to LaTeX as
 
 | Variant | Output | Differs from the default in |
 |---|---|---|
-| `icdcs` (default) | `main.pdf` | nothing |
-| `anon` | `main-anon.pdf` | no author block; `\repolink` prints no repository |
-| `arxiv` | `main-arxiv.pdf` | adds `sections/appendix-*.tex` and the text inside `\arxivonly{...}` |
+| `icdcs` (default) | `out/main.pdf` | nothing |
+| `anon` | `out/main-anon.pdf` | no author block; `\repolink` prints no repository |
+| `arxiv` | `out/main-arxiv.pdf` | adds `sections/appendix-*.tex` and the text inside `\arxivonly{...}` |
 
 `DRAFT=off ./build.sh <variant>` builds the same variant without the draft
-marks and writes `<name>-final.pdf`. A mark then prints its text alone, in
+marks and writes `out/<name>-final.pdf`. A mark then prints its text alone, in
 black, and the notes, the legend and the draft header of the AI-use section
 print nothing. A placeholder such as `[x]` stays, because no run has given
 its number. Use this form to check what a submitted PDF would show.
@@ -173,7 +261,7 @@ name, `\kgpuagentsname`): the text prints it, and every alias of a GPU cell
 ends with it, so no slot reads a cell of another count.
 
 `SLOTS=all ./build.sh <variant>` turns every group on and writes
-`<name>-allslots.pdf`. With `DRAFT=off` it is the version with every table
+`out/<name>-allslots.pdf`. With `DRAFT=off` it is the version with every table
 printed, which is the one that must fit the page limit:
 
 ```
@@ -207,7 +295,7 @@ How the build finds the file:
 | Tree | What `build.sh` does |
 |---|---|
 | The tree holds `results/aws-pilots/` and `analysis/pilots.py` | it runs the command above on the tree's own `results/aws-pilots/`, into the ignored folder `pilots-out/`, and reads the file from there |
-| A tree with `paper-ieee/` alone, which holds neither | `PILOTS=<numbers_pilots.tex, or the folder that holds it> ./build.sh` reads the file from where it lies, as `NUMBERS` does for the kits |
+| A tree with `paper/` alone, which holds neither | `PILOTS=<numbers_pilots.tex, or the folder that holds it> ./build.sh` reads the file from where it lies, as `NUMBERS` does for the kits |
 | Neither, and no `PILOTS` | the build goes on. Each pilot value prints as `[p]`, and the build says "PILOT VALUES MISSING: n print as [p] in ..." for each PDF |
 
 With a pilots' file, a name that the file does not hold stops the build:
@@ -421,7 +509,7 @@ The script:
 1. builds the image `copack-paper-tex` from `./Dockerfile` if it does not
    exist yet (a few minutes, once; it downloads packages from CTAN);
 2. runs pdflatex, bibtex, pdflatex and pdflatex in the image and writes
-   the PDF here;
+   the PDF into `out/`;
 3. stops on the first LaTeX error, and fails if a reference or a citation is
    undefined or if BibTeX prints a warning or an error;
 4. runs `check_sources.py` and prints its counts. It fails if a number has no
@@ -481,9 +569,10 @@ Limits of the pin, stated plainly:
 `main.tex`, `sections/*.tex`, `references.bib`, `figures/architecture.tikz`
 (the source of Fig. 1, a TikZ picture that `sections/3-design.tex` reads),
 `Dockerfile`, `build.sh`, `check_sources.py`, `make_bib.py`, `bibkeys.py`,
-`test_bib_tools.py`, `BUILD.md` and `.gitignore`. Build outputs (`main*.pdf`,
-`*.aux`, `*.bbl`, `*.blg`, `*.log`, `*.out`) are in `.gitignore` and are never
-committed.
+`test_bib_tools.py`, `make_arxiv.py`, `BUILD.md` and `.gitignore`, one
+build output, `main.pdf` (see "The tracked PDF"), and the two files of
+`arxiv/` (see "The arXiv source"). What `build.sh` writes (the folders `out/`, `pilots-out/`
+and `sim-out/`, and `build.log`) is in `.gitignore` and is never committed.
 
 ## Draft status marks and the source check
 
@@ -531,20 +620,21 @@ When a rerun backs a marked claim, replace the `\pending` with the new text
 and add its `% src:` line. When none is left, remove the macros and the legend
 under the abstract.
 
-## What changed against paper/main.tex
+## What changed against paper-v0.0.1/main.tex
 
 Layout (the port):
 
-| Part | paper/ (acmart) | paper-ieee/ (IEEEtran) |
+| Part | paper-v0.0.1/ (acmart) | paper/ (IEEEtran) |
 |---|---|---|
 | Class | `acmart`, `sigconf,nonacm,10pt` | `IEEEtran`, `conference` |
-| Title block | `\author`, `\affiliation`, `\email` before `\begin{document}`, `\maketitle` after the abstract | `\IEEEauthorblockN` and `\IEEEauthorblockA` with the same name, affiliation and e-mail; `\maketitle` before the abstract |
+| Title block | `\author` and `\affiliation` before `\begin{document}`, `\maketitle` after the abstract | `\IEEEauthorblockN` and `\IEEEauthorblockA` with the authors' names and the affiliation; `\maketitle` before the abstract. At the port both title blocks also had an e-mail line. Neither file has one now. |
 | Citations | natbib (loaded by acmart), `ACM-Reference-Format.bst` | `cite` package, `IEEEtran.bst`, numbered references |
 | Table I | single column | scaled to the column width with `\resizebox` |
 | Table III | `table*` | scaled to the text width with `\resizebox` |
 | Two `f` clamp functions after Eq. 2 | one display line | two lines in `gather*`, so they fit one column |
 
-Text (after the port; `git log -- paper-ieee/main.tex` has one commit for each):
+Text (after the port; `git log -- paper-ieee/main.tex`, with the folder's
+earlier name, has one commit for each):
 
 | Change | What |
 |---|---|
@@ -559,7 +649,7 @@ Text (after the port; `git log -- paper-ieee/main.tex` has one commit for each):
 
 Fig. 1 is redrawn for one column from `figures/architecture.tikz`, with
 roles in place of class names. The earlier `figures/fig1_architecture.pdf` is
-in the history of this folder.
+in the history of this folder under its earlier name.
 
 The paper carries no copyright notice, no conference name and nothing that
 claims publication.
@@ -607,9 +697,9 @@ claims publication.
   15 characters under its limit of 1,920, counted on the text of the PDF.
 - Appendix A (arXiv build) holds the formulas in the wording of the earlier
   draft. One overfull line of 4.7 pt is in it (the paragraph that starts
-  "Inside vLLM 0.35.0"), and `\mathbb{1}` in its last equation uses a font
-  with no digit 1.
+  "Inside vLLM 0.35.0"). The indicator in its last equation is a bold 1
+  (`\mathbf{1}`): the image has no font with a double-struck digit.
 - The figure PDF embeds Helvetica Neue and Arial subsets from the tool that
   drew it.
-- `paper/main.tex` itself does not build in this image, which has no
+- `paper-v0.0.1/main.tex` itself does not build in this image, which has no
   `acmart.cls`.

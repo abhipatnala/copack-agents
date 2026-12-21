@@ -65,7 +65,7 @@ and TrEnv-X~\cite{huang2026trenvx} shares a read-only base across agent VMs (Clo
 \sparetext{FaaSnap~\cite{ao2022faasnap} starts serverless functions from snapshots of Firecracker VMs, with a modified Firecracker.}
 % new: FaaSnap, artifact repository page github.com/ucsdsysnet/faasnap, read 2026-12-19: the title "FaaS Made Fast Using Snapshot-based VMs", "The modified Firecracker VMM". The page does not describe the design, and the paper was not opened, so the sentence says no more.
 \ifkspare Medes~\cite{saxena2022medes} gives an idle serverless container a \emph{dedup} state between warm and cold, in which a page is stored as a patch against a base page of another sandbox: a delta against a base, as in our freeze.\fi
-\sparetext{Medes checkpoints containers and finds base pages through a controller across machines; \sys{} keeps one delta for each microVM over one snapshot file on the local SSD.}
+\sparetext{\ifkspare\space\fi Medes checkpoints containers and finds base pages through a controller across machines; \sys{} keeps one delta for each microVM over one snapshot file on the local SSD.}
 % new: Medes, repository page github.com/utnslab/Medes, read 2026-12-19: "a new sandbox state, called a dedup state, that is more memory-efficient than the warm state and faster to restore from than the cold state"; "uses C/R mechanism to fetch the raw memory dump of a warm container"; "a global hash table, that is stored on a global controller"; "stored as a patch and a pointer to their respective base pages". The paper was not opened.
 % check: S6; unsure point 5 (the agent VMs are Cloud Hypervisor)
 % src: lit/a-snapshot-restore.md:78, :81-82

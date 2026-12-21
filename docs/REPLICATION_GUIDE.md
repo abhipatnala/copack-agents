@@ -1,6 +1,6 @@
 # Execution & Replication Guide (`copack-agents` `v0.0.1`)
 
-This runbook reproduces every experiment, table, and figure in [`paper/main.pdf`](../paper/main.pdf) from scratch on Linux / Google Cloud Platform (GCP), plus local unit-test and figure verification on macOS or Linux.
+This runbook reproduces every experiment, table, and figure in the technical report of `v0.0.1`, [`paper-v0.0.1/main.pdf`](../paper-v0.0.1/main.pdf), from scratch on Linux / Google Cloud Platform (GCP), plus local unit-test and figure verification on macOS or Linux.
 
 > This guide gives the steps of the recorded `v0.0.1` runs. The scripts changed after those runs, and they did not run as a whole after the change. See "What ran on a real host" in the [README](../README.md). The two density commands of section 3.3 name recorded files of `results/` as their output. Today's harness stops at such a file, because the file has another header: name another `--out-csv` for a new run.
 
@@ -13,7 +13,7 @@ Verify the core library, CLI validators, the test suite, and figure regeneration
 ```bash
 python3 -m unittest discover -s tests -v
 python3 -m compileall -q copack_agents benchmarks tests
-python3 paper/generate_figures.py
+python3 paper-v0.0.1/generate_figures.py
 ```
 
 Verify the `vLLM` staging-buffer cliff CLI guard:
@@ -172,9 +172,11 @@ Once raw CSV/JSON logs are in `results/`:
 # Regenerate all 5 vector SVG figures from raw CSV/JSON files
 make figures
 
-# Build paper/main.pdf (and vector paper/figures/*.pdf for pdflatex/Overleaf)
+# Build paper-v0.0.1/main.pdf (and vector paper-v0.0.1/figures/*.pdf for pdflatex/Overleaf)
 make pdf
 ```
+
+These two targets build the technical report of `v0.0.1` in `paper-v0.0.1/`. The paper in `paper/` has its own build: see [`paper/BUILD.md`](../paper/BUILD.md).
 
 ---
 
@@ -182,8 +184,8 @@ make pdf
 
 | Symptom | Root Cause | Fix |
 |---|---|---|
-| `vLLM` NVMe reload runs *slower* than cold prefill (`0.79×–0.87×`) | `cpu_bytes_to_use` is smaller than `1.25×` single-prompt KV size | Run `copack-agents gen-vllm-config` to enforce the staging-buffer lower bound |
+| `vLLM` NVMe reload runs *slower* than a prefill from an empty cache | A small CPU staging buffer (`cpu_bytes_to_use`) can make a reload slower than a prefill. The runs give no threshold and no rule for the size of the buffer | Run `copack-agents gen-vllm-config`. It refuses a CPU buffer below a margin over the KV size of one prompt. This check is a guard from `v0.0.1` and its margin is a heuristic, not a result of the paper |
 | `vLLM` logs `PermissionError` reading `/dev/shm/coloc_agent_phases.json` | Coordinator ran under `sudo` with `0o600` while `vLLM` runs unprivileged | Set `phase_map_mode=0o644` (default in benchmark scripts) and remove stale `/dev/shm/coloc_*` before launching `vLLM` |
 | High `evicted_unknown` count in `stats_*.json` | Slow JSON polling or mismatched `COPACK_PHASE_SHM_PATH` | Enable `PhaseMapSHM` (`COPACK_PHASE_SHM_PATH=/dev/shm/coloc_phase_table.shm`) |
-| Heavy Turn-0 requests time out under `--scheduling-policy priority` | Static integer priorities never age inside `vLLM`'s waiting queue | Use `PrioritySchedulerHelper` (one deadline key per request, enabled by default in `v0.0.1`) |
+| Later requests keep going ahead of an earlier long request under `--scheduling-policy priority` | `vLLM` takes one priority integer for each request and never re-ages a queued request, so a static priority puts no limit on this overtaking | Use `PrioritySchedulerHelper` (one deadline key per request, enabled by default in `v0.0.1`). Its bound on overtaking is proved. No run measured its effect, and no run timed a request that such a queue delayed |
 | Stale `/dev/shm/vllm_offload_*.mmap*` files consume RAM after `SIGKILL` | Abnormal `vLLM` exit leaves shared memory segments behind | Run `copack-agents cleanup-shm` |
