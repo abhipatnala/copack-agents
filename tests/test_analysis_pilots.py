@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import csv
 import io
+import json
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -143,8 +144,9 @@ class TestTheCommittedResultFiles(unittest.TestCase):
 
     def test_the_files_and_what_every_row_names(self) -> None:
         self.assertEqual(sorted(self.tables), ["hole_punch_runs.csv", "hole_punch_snapshots.csv", "kvm_cells.csv", "kvm_copack_fit.csv",
-                                               "kvm_hosts.csv", "kvm_model.csv", "kvm_rows.csv", "lambda_resumes.csv",
-                                               "one_host_host.csv", "one_host_llm.csv", "one_host_vms.csv", "reload_sweep.csv"])
+                                               "kvm_hosts.csv", "kvm_model.csv", "kvm_prediction.csv", "kvm_rows.csv",
+                                               "lambda_resumes.csv", "one_host_host.csv", "one_host_llm.csv", "one_host_vms.csv",
+                                               "reload_sweep.csv"])
         pilot_of = {"hole": "hole_punch", "kvm": "kvm", "lambda": "lambda", "one": "one_host", "reload": "reload"}
         for file, rows in self.tables.items():
             self.assertTrue(rows, file)
@@ -352,6 +354,287 @@ class TestTheCommittedResultFiles(unittest.TestCase):
         self.assertEqual({(r["tier_gib"], int(r["ctx_tokens"])): f"{float(r['nvme_read_mb']):,.0f}" for r in rows}, read)
         # No column of the file holds the size of a prompt's KV.
         self.assertEqual([c for c in rows[0] if "kv" in c.lower() or "bytes" in c.lower()], [])
+
+    def test_the_record_of_the_prediction(self) -> None:
+        """The record's own arithmetic, and that it was written before the runs that it predicts."""
+        record = {r["key"]: r for r in self.tables["kvm_prediction.csv"]}
+        value = {k: r["value"] for k, r in record.items()}
+        self.assertEqual({r["part"] for r in record.values()},
+                         {"written", "input", "model", "predicted", "correction", "known_before", "kind", "earlier_estimate"})
+        # Each row of the table has a kind. Only the rows whose outcome no earlier file held are blind.
+        kinds = {k: r["value"] for k, r in record.items() if r["part"] == "kind"}
+        self.assertEqual(set(kinds.values()), {"blind", "outcome known before", "in the sample"})
+        self.assertEqual(sorted(k for k, v in kinds.items() if v == "outcome known before"),
+                         ["kind_swap_0", "kind_swap_32", "kind_swap_8"])
+        self.assertEqual((value["known_live_vms_swap_8"], value["known_live_vms_swap_32"]), ("315", "897"))
+        self.assertEqual(len(record), len(self.tables["kvm_prediction.csv"]))  # each key once
+        cells = {r["cell"]: r for r in self.tables["kvm_cells.csv"]}
+        # The one setup check ended before the record's time. The two other checks and every run at 65,536 started after it.
+        self.assertEqual((value["runs_before"], value["written_utc"]), (pilots.PRED_CHECK, "2026-12-18T23:45:00Z"))
+        self.assertLess(cells[pilots.PRED_CHECK]["end_utc"], value["written_utc"])
+        later = [r for r in cells.values() if r["fd_limit"] in ("65536", "4096") and r["cell"] != pilots.PRED_CHECK]
+        self.assertEqual(len(later), 23)  # 14 baseline runs, 2 of CoPack, 5 tuned runs and the 2 later setup checks
+        self.assertTrue(all(r["start_utc"] > value["written_utc"] for r in later))
+        self.assertEqual(tuple(c for c in cells if c.startswith("smoke")), (pilots.PRED_CHECK, *pilots.LATER_CHECKS))
+        # The five runs of the slope are the model's, and each of them had ended.
+        self.assertEqual(tuple(value["swappable_cells"].split()), pilots.MODEL_CELLS)
+        self.assertTrue(all(cells[c]["end_utc"] < value["written_utc"] for c in pilots.MODEL_CELLS))
+        # The inputs, and each predicted value from them by the record's model.
+        limit, kernel, swappable = float(value["memory_limit_mib"]), float(value["kernel_mib_per_vm"]), float(value["swappable_mib_per_vm"])
+        self.assertEqual(f"{float(value['check_kernel_mib']) / float(value['check_vms']):.3f}", value["kernel_mib_per_vm"])
+        for size in (0, 8, 32, 48):
+            self.assertEqual(f"{(limit + size * 1024) / (swappable + kernel):.0f}", value[f"live_vms_swap_{size}"], size)
+        self.assertEqual(f"{limit / kernel:.0f}", value["live_vms_floor"])
+        self.assertEqual(f"{limit / kernel * swappable / 1024:.1f}", value["swap_gib_at_floor"])
+        # With 48 GiB the full swap comes first, and from 64 GiB on the floor does.
+        self.assertLess((limit + 48 * 1024) / (swappable + kernel), limit / kernel)
+        self.assertGreater((limit + 64 * 1024) / (swappable + kernel), limit / kernel)
+        self.assertEqual(f"{kernel - (65536 - 4096) * 8 / 2 ** 20:.2f}", value["kernel_mib_per_vm_at_4096"])
+        # The correction note: 0.07 MiB too high, of which 0.04 is the input and 0.03 the cost of a slot.
+        self.assertEqual(f"{float(value['kernel_mib_per_vm_at_4096']) - float(cells['noswap_nofile4k']['kernel_per_vm_mb']):.2f}",
+                         value["kernel_mib_per_vm_at_4096_too_high_by"])
+        self.assertEqual(f"{kernel - float(cells['noswap_a']['kernel_per_vm_mb']):.2f}", value["of_that_from_the_input"])
+        self.assertEqual((cells["noswap_a"]["kernel_per_vm_mb"], value["of_that_from_the_slot_cost"]), ("3.229", "0.03"))
+        # The model's file has the same values, but for the swap at the floor: 59.6 there, from inputs that are not rounded.
+        model = {r["key"]: r["value"] for r in self.tables["kvm_model.csv"]}
+        self.assertEqual((model["floor_live_vms_predicted_default_limit"], model["live_vms_predicted_8g"], model["live_vms_predicted_32g"],
+                          model["kernel_mb_per_vm_default_limit_smoke_16vms"], model["swappable_mb_per_vm"]),
+                         ("1566.0", "315.0", "898.0", value["kernel_mib_per_vm"], value["swappable_mib_per_vm"]))
+        self.assertEqual((model["swap_gib_needed_to_reach_floor"], value["swap_gib_at_floor"]), ("59.6", "59.5"))
+        # The README names the file and says that no command makes it.
+        readme = (RESULTS / "aws-pilots" / "README.md").read_text(encoding="utf-8")
+        self.assertIn("`kvm_prediction.csv`", readme)
+
+    def test_the_prediction_beside_what_the_runs_measured(self) -> None:
+        got = {k[len("NumPilot"):]: v for k, v in self.got.items()}
+        cells = {r["cell"]: r for r in self.tables["kvm_cells.csv"]}
+        self.assertEqual((got["PredWritten"], got["PredCorrected"]), ("23:45 UTC on 18 December 2026", "03:18 UTC on 19 December 2026"))
+        rows = ("FloorVms", "FloorSwapGib", "SwapFourEightVms", "SwapEightVms", "SwapThreeTwoVms", "KernelPerVmFourK", "InSampleFloorVms")
+        self.assertEqual({n: got[f"Pred{n}Kind"] for n in rows},
+                         {"FloorVms": "blind", "FloorSwapGib": "blind", "SwapFourEightVms": "blind", "SwapEightVms": "outcome known before",
+                          "SwapThreeTwoVms": "outcome known before", "KernelPerVmFourK": "blind", "InSampleFloorVms": "in the sample"})
+        self.assertEqual((got["PredSwapEightKnownVms"], got["PredSwapThreeTwoKnownVms"]), ("315", "897"))
+        # One setup check gave the input, and two later ones agree with it.
+        self.assertEqual((got["PredInputChecks"], got["PredLaterChecks"], got["PredInputCheckVms"]), ("1", "2", "16"))
+        self.assertEqual((got["PredInputCheckKernelMib"], got["PredInputCheckKernelMibFromRow"], got["PredInputKernelPerVm"]),
+                         ("52.3", "52.3", "3.269"))
+        self.assertEqual((got["PredLaterCheckKernelPerVmMin"], got["PredLaterCheckKernelPerVmMax"]), ("3.269", "3.275"))
+        self.assertEqual((got["PredInputSwappablePerVm"], got["PredInputLimitMib"]), ("38.93", "5,120"))
+        want = {  # predicted, the measured range, runs, the differences, their percents
+            "the floor": ("PredFloorVms", "1,566", ("FloorVmsMin", "FloorVmsMax", "FloorRuns"), ("1,568", "1,584", "7"),
+                          ("2", "18", "0.1", "1.1")),
+            "8 GiB": ("PredSwapEightVms", "315", ("SwapEightVmsMin", "SwapEightVmsMax", "SwapEightRuns"), ("304", "304", "1"),
+                      ("-11", "-11", "-3.6", "-3.6")),
+            "32 GiB": ("PredSwapThreeTwoVms", "898", ("SwapThreeTwoVmsMin", "SwapThreeTwoVmsMax", "SwapThreeTwoRuns"), ("896", "904", "3"),
+                       ("-2", "6", "-0.2", "0.7")),
+            "48 GiB": ("PredSwapFourEightVms", "1,286", ("SwapFourEightVmsMin", "SwapFourEightVmsMax", "SwapFourEightRuns"),
+                       ("1,280", "1,280", "1"), ("-6", "-6", "-0.5", "-0.5")),
+            "the swap at the floor": ("PredFloorSwapGib", "59.5", ("FloorSwapUsedGibMin", "FloorSwapUsedGibMax", "FloorRuns"),
+                                      ("59.7", "60.0", "7"), ("0.2", "0.5", "0.3", "0.9")),
+            "in the sample": ("PredInSampleFloorVms", "460", ("LimitOneMFloorVmsMin", "LimitOneMFloorVmsMax", "PredInSampleRuns"),
+                              ("448", "456", "5"), ("-12", "-4", "-2.7", "-0.9")),
+        }
+        for row, (name, predicted, measured_names, measured, diffs) in want.items():
+            self.assertEqual(got[name], predicted, row)
+            self.assertEqual(tuple(got[n] for n in measured_names), measured, row)
+            self.assertEqual(tuple(got[name + s] for s in ("DiffMin", "DiffMax", "DiffPctMin", "DiffPctMax")), diffs, row)
+        # A difference is the measured value less the predicted value, and its percent is of the measured value.
+        self.assertEqual((1568 - 1566, f"{100 * (1584 - 1566) / 1584:.1f}", f"{100 * (304 - 315) / 304:.1f}"), (2, "1.1", "-3.6"))
+        # The rows of the in-sample floor are the five runs of the model's slope.
+        self.assertEqual(sorted(cells[c]["live_vms_at_stop"] for c in pilots.MODEL_CELLS), ["448", "456", "456", "456", "456"])
+        self.assertEqual(got["PredInSampleKernelPerVm"], "11.127")
+        # The harness's last row, after the kills: at the predicted count in four of the five runs with a full swap, and one below in one.
+        self.assertEqual(tuple(got[f"Swap{t}LiveAfterKills{s}"] for t in ("Eight", "ThreeTwo", "FourEight") for s in ("Min", "Max")),
+                         ("315", "315", "897", "898", "1,286", "1,286"))
+        # No swap: 121 predicted. The run is too short for the sampler, and the harness's rows bracket its stop.
+        self.assertEqual((got["PredSwapZeroVms"], got["NoSwapSixtyFiveKStartedNoKill"], got["NoSwapSixtyFiveKStartedAtKill"],
+                          got["NoSwapSixtyFiveKLiveAfterKills"]), ("121", "96", "128", "124"))
+        # 4,096 open files: 2.80 predicted, 2.732 measured in one run.
+        self.assertEqual((got["PredKernelPerVmFourK"], got["PredKernelPerVmFourKMeasured"], got["LimitFourKKernelPerVm"],
+                          got["PredKernelPerVmFourKDiff"], got["PredKernelPerVmFourKDiffPct"], got["LimitFourKRuns"]),
+                         ("2.80", "2.73", "2.732", "-0.07", "-2.5", "1"))
+        # What the model leaves out at the floor: the limit less the kernel memory, over the seven runs.
+        rest = sorted(5120 - float(r["kernel_mb"]) for r in cells.values()
+                      if r["batch"].startswith("batch 2") and r["tuned"] == "0" and float(r["swap_gib"]) >= 64)
+        self.assertEqual((len(rest), f"{rest[0]:.1f}", f"{rest[-1]:.1f}"), (7, "18.1", "67.9"))
+        self.assertEqual((got["FloorRestMibMin"], got["FloorRestMibMax"], got["FloorRestPctMin"], got["FloorRestPctMax"]),
+                         ("18.1", "67.9", "0.4", "1.3"))
+        # No macro of the prediction prints a value for a limit of 2,048 open files.
+        self.assertEqual([n for n in got if "TwoKOpen" in n or "LimitTwoK" in n or "Jailer" in n], [])
+
+    def test_the_early_rows_of_each_run_at_the_floor(self) -> None:
+        """Computed after the runs: the slope of kernel memory from 16 to 64 VMs, the floor it gives, and the run's stop."""
+        got = {k[len("NumPilot"):]: v for k, v in self.got.items()}
+        rows = self.tables["kvm_rows.csv"]
+
+        def kernel(cell: str, n: int) -> float:
+            (r,) = [r for r in rows if r["cell"] == cell and r["n_ok"] == str(n) and r["status"] == "ok"]
+            return float(r["kernel_mb"])
+
+        # The runs at the floor: the seven at 65,536 open files, and the five at 1,048,576 that the model's slope comes from.
+        at_floor = {r["cell"]: r for r in self.tables["kvm_cells.csv"]
+                    if r["swap_full_at_stop"] == "0" and r["status"].startswith("DONE:OOM") and r["swap_gib"] not in ("0", "")
+                    and r["tuned"] == "0"}
+        self.assertEqual(sorted(c for c, r in at_floor.items() if r["fd_limit"] == "65536"),
+                         ["s064_a", "s064_b", "s064_c", "s096_a", "s096_b", "s096_c", "s128_a"])
+        self.assertEqual(sorted(c for c, r in at_floor.items() if r["fd_limit"] == "1048576"), sorted(pilots.MODEL_CELLS))
+        for limit, token, k, floor, share in (("65536", "SixtyFiveK", ("3.225", "3.227"), ("1,587", "1,588"), ("0.988", "0.998")),
+                                              ("1048576", "OneM", ("11.190", "11.192"), ("457", "458"), ("0.979", "0.997"))):
+            slope = {c: (kernel(c, 64) - kernel(c, 16)) / 48 for c, r in at_floor.items() if r["fd_limit"] == limit}
+            slopes = sorted(slope.values())
+            self.assertEqual((f"{slopes[0]:.3f}", f"{slopes[-1]:.3f}"), k, token)
+            # A run's stop over its own floor: live VMs at the stop over (5,120 MiB over its slope).
+            shares = sorted(float(at_floor[c]["live_vms_at_stop"]) / (5120 / s) for c, s in slope.items())
+            self.assertEqual((f"{shares[0]:.3f}", f"{shares[-1]:.3f}"), share, token)
+            self.assertEqual((got[f"Early{token}KernelPerVmMin"], got[f"Early{token}KernelPerVmMax"]), k, token)
+            self.assertEqual((got[f"Early{token}FloorVmsMin"], got[f"Early{token}FloorVmsMax"]), floor, token)
+            self.assertEqual((got[f"Early{token}StopShareMin"], got[f"Early{token}StopShareMax"]), share, token)
+            self.assertEqual(got[f"Early{token}Runs"], str(len(slopes)))
+        # Further on in the ramps the slope is a little lower.
+        later = {"SixtyFiveK": (("64", "512", "3.222", "3.223"), ("512", "1,536", "3.221", "3.222")),
+                 "OneM": (("64", "256", "11.121", "11.142"), ("256", "384", "11.097", "11.126"))}
+        for token, stretches in later.items():
+            for name, want in zip(("Mid", "Late"), stretches):
+                self.assertEqual(tuple(got[f"Early{token}{name}{n}"] for n in ("FromVms", "ToVms", "KernelPerVmMin", "KernelPerVmMax")),
+                                 want, token + name)
+        self.assertEqual((got["EarlySixtyFiveKKernelStepMib"], f"{(kernel('s064_a', 1536) - kernel('s064_a', 512)) / 1024:.3f}"),
+                         ("0.0021", "3.221"))
+        # Every one of the 12 runs stopped below the floor from its own early rows: 0.2% to 2.1% below.
+        self.assertEqual((got["EarlyRuns"], got["EarlyStopBelowFloorRuns"]), ("12", "12"))
+        self.assertEqual((got["EarlyStopBelowFloorPctMin"], got["EarlyStopBelowFloorPctMax"]), ("0.2", "2.1"))
+        # A run with a missing row stops the build: nothing is filled in.
+        broken = {**self.tables, "kvm_rows.csv": [r for r in rows if not (r["cell"] == "s064_a" and r["n_ok"] == "64")]}
+        with self.assertRaisesRegex(PilotError, "the run s064_a has 0 rows with 64 started VMs"):
+            pilots.build_pilots(broken)
+
+    def test_why_the_input_of_the_prediction_was_high(self) -> None:
+        """The setup checks: a slope from 8 to 16 VMs against the ratio at 16, and the part that does not grow."""
+        got = {k[len("NumPilot"):]: v for k, v in self.got.items()}
+        rows = self.tables["kvm_rows.csv"]
+        at = {(r["cell"], r["n_ok"]): float(r["kernel_mb"]) for r in rows if r["cell"] in pilots.CHECK_CELLS and r["status"] == "ok"}
+        self.assertEqual({c: (at[(c, "8")], at[(c, "16")]) for c in pilots.CHECK_CELLS},
+                         {"smoke": (26.5, 52.3), "smoke (m2)": (26.5, 52.3), "smoke (m3)": (26.5, 52.4)})
+        # The slopes are 3.225 and 3.2375: one step of 0.1 / 8 MiB apart, so one value to that step and no spread.
+        self.assertEqual((f"{(52.3 - 26.5) / 8:.4f}", f"{(52.4 - 26.5) / 8:.4f}"), ("3.2250", "3.2375"))
+        self.assertEqual((got["CheckRuns"], got["CheckSlopeStepMib"], got["CheckSlopeStepsApart"], got["CheckFixedKernelStepMib"]),
+                         ("3", "0.0125", "1", "0.15"))
+        self.assertNotIn("CheckSlopeKernelPerVmMin", got)
+        self.assertEqual((got["CheckRatioKernelPerVmMin"], got["CheckRatioKernelPerVmMax"]), ("3.269", "3.275"))
+        self.assertEqual((got["CheckFixedKernelMibMin"], got["CheckFixedKernelMibMax"], got["CheckFixedKernelMibPredInput"]),
+                         ("0.60", "0.70", "0.70"))
+        self.assertEqual(f"{52.3 - 16 * (52.3 - 26.5) / 8:.2f}", "0.70")
+        # The slope of the prediction's own check is the early slope of the runs at 65,536, and its floor is theirs.
+        self.assertEqual((got["CheckSlopeKernelPerVmPredInput"], got["CheckSlopeFloorVmsPredInput"]), ("3.225", "1,588"))
+        self.assertEqual(got["EarlySixtyFiveKKernelPerVmMin"], got["CheckSlopeKernelPerVmPredInput"])
+
+    def test_the_two_values_for_the_jailers_limit_of_2048_open_files(self) -> None:
+        """The model file's two rows repeat its formula for 4,096. The paper's macro starts from the measured column."""
+        got = {k[len("NumPilot"):]: v for k, v in self.got.items()}
+        model = {r["key"]: float(r["value"]) for r in self.tables["kvm_model.csv"] if r["key"] != "cells_used"
+                 and r["key"] != "live_vms_measured_before_first_kill"}
+        # The model file: 52.3 / 16 (3.269 rounded) less (65,536 - 2,048) slots of 8 bytes, and the limit over that.
+        file_k = 52.3 / 16 - (65536 - 2048) * 8 / 2 ** 20
+        self.assertEqual((f"{file_k:.3f}", f"{5120 / file_k:.0f}"), (f"{model['kernel_mb_per_vm_if_limit_2048']:.3f}", "1839"))
+        self.assertEqual(f"{model['floor_live_vms_predicted_limit_2048']:.0f}", "1839")
+        # The same formula at 4,096 is the record's 2.80, which the run at 4,096 measured as 2.73.
+        self.assertEqual(f"{3.269 - (65536 - 4096) * 8 / 2 ** 20:.2f}", "2.80")
+        # The paper's \pvjailer: the measured value at 4,096 less 2,048 slots of the table's bytes for each slot.
+        macro_k = float(got["LimitFourKKernelPerVm"]) - (4096 - 2048) * float(got["SlotBytesTableLow"]) / 2 ** 20
+        self.assertEqual((got["LimitFourKKernelPerVm"], got["SlotBytesTableLow"]), ("2.732", "8.36"))
+        self.assertEqual((f"{macro_k:.3f}", f"{5120 / macro_k:.0f}"), ("2.716", "1885"))
+        # The model file is 0.068 MiB higher: the same 0.07 by which its formula missed at 4,096.
+        miss_at_4096 = float(got["PredKernelPerVmFourK"]) - float(got["LimitFourKKernelPerVm"])
+        self.assertEqual((f"{file_k - macro_k:.3f}", f"{miss_at_4096:.3f}"), ("0.069", "0.068"))
+        # At 2,048 slots the cost of a slot hardly matters: 8.00, 8.36 or 8.46 bytes move the value by less than 0.001 MiB.
+        self.assertEqual([f"{2048 * b / 2 ** 20:.4f}" for b in (8.0, 8.36, 8.46)], ["0.0156", "0.0163", "0.0165"])
+
+    def test_the_row_with_no_swap_and_what_was_known_before(self) -> None:
+        got = {k[len("NumPilot"):]: v for k, v in self.got.items()}
+        value = {r["key"]: r["value"] for r in self.tables["kvm_prediction.csv"]}
+        # The earlier runs' own results file has the stop with no swap: 128 started, 122 live after the kills.
+        earlier = {e["mode"]: e for e in json.loads((RESULTS / "density_c_1024.summary.json").read_text(encoding="utf-8"))}
+        stop = earlier["S0_noswap_golden"]
+        self.assertEqual((stop["n_ok"], stop["live_vms"], stop["status"]), (128, 122, "DONE:OOM (6 kills) at N=129"))
+        self.assertEqual((got["PredSwapZeroKnownStartedVms"], got["PredSwapZeroKnownLiveVms"], got["PredSwapZeroVmsKind"]),
+                         ("128", "122", "outcome known before"))
+        # The two other known counts of the record are the same file's stops with swap.
+        self.assertEqual((str(earlier["S1_swap_8g_golden"]["live_vms"]), str(earlier["S2_swap_32g_golden"]["live_vms"])),
+                         (value["known_live_vms_swap_8"], value["known_live_vms_swap_32"]))
+        # The pilot's run has two samples of the one-second sampler, so the row's measured stop is the harness's bracket.
+        self.assertEqual((got["PredSwapZeroVms"], got["NoSwapSixtyFiveKSamples"], got["NoSwapSixtyFiveKStartedNoKill"],
+                          got["NoSwapSixtyFiveKStartedAtKill"], got["NoSwapSixtyFiveKLiveAfterKills"]), ("121", "2", "96", "128", "124"))
+        self.assertTrue(int(got["NoSwapSixtyFiveKStartedNoKill"]) < int(got["PredSwapZeroVms"]) < int(got["NoSwapSixtyFiveKStartedAtKill"]))
+        # The record's words keep "about" before the value for 4,096 open files, and the value stays.
+        (line,) = [r for r in self.tables["kvm_prediction.csv"] if r["key"] == "kernel_mib_per_vm_at_4096"]
+        self.assertTrue(line["what"].startswith("About 2.80 MiB"))
+        self.assertEqual((line["value"], got["PredKernelPerVmFourK"]), ("2.80", "2.80"))
+
+    def test_the_earlier_estimate_of_the_floor(self) -> None:
+        got = {k[len("NumPilot"):]: v for k, v in self.got.items()}
+        record = {r["key"]: r for r in self.tables["kvm_prediction.csv"]}
+        value = {k: r["value"] for k, r in record.items()}
+        self.assertEqual(sorted(k for k, r in record.items() if r["part"] == "earlier_estimate"),
+                         ["earlier_kernel_mib_per_vm", "earlier_live_vms_floor", "earlier_swap_gib_at_floor",
+                          "earlier_swappable_mib_per_vm", "earlier_written", "earlier_written_utc"])
+        # It was written before the first run of the pilot started, and before the prediction of the record.
+        self.assertLess(value["earlier_written_utc"], min(r["start_utc"] for r in self.tables["kvm_cells.csv"]))
+        self.assertLess(value["earlier_written_utc"], value["written_utc"])
+        self.assertIn("our own working file", record["earlier_written"]["what"])
+        self.assertEqual((got["PredEarlierWritten"], got["PredEarlierFloorVmsKind"]), ("22:19 UTC on 18 December 2026", "blind"))
+        # Its two inputs are the earlier runs' own numbers: kernel memory for each live VM at the two stops with swap,
+        # and what is left of RAM and swap for each live VM. The row of 96 VMs with no swap agrees.
+        earlier = {e["mode"]: e for e in json.loads((RESULTS / "density_c_1024.summary.json").read_text(encoding="utf-8"))}
+        with (RESULTS / "density_c_1024.csv").open(newline="", encoding="utf-8") as fh:
+            (row96,) = [r for r in csv.DictReader(fh) if r["mode"] == "S0_noswap_golden" and r["n_ok"] == "96" and r["status"] == "ok"]
+        points = [earlier["S1_swap_8g_golden"], earlier["S2_swap_32g_golden"], {k: float(v) for k, v in row96.items() if k.endswith("_mb")
+                                                                              or k == "live_vms"}]
+        kernel = [p["kernel_mb"] / p["live_vms"] for p in points]
+        rest = [(p["ram_cur_mb"] + p["swap_peak_mb"]) / p["live_vms"] - k for p, k in zip(points, kernel)]
+        self.assertEqual([f"{k:.2f}" for k in kernel], [value["earlier_kernel_mib_per_vm"]] * 3)
+        self.assertEqual([f"{r:.2f}" for r in rest], ["39.06", "39.04", "38.95"])
+        self.assertEqual(f"{sum(rest) / 3:.1f}", value["earlier_swappable_mib_per_vm"])
+        self.assertEqual((got["PredEarlierKernelPerVm"], got["PredEarlierSwappablePerVm"]), ("3.20", "39.0"))
+        # The floor is the limit over the kernel memory before its rounding: 1,598 at both stops. 3.20 itself gives 1,600.
+        self.assertEqual([f"{5120 / k:.0f}" for k in kernel[:2]], [value["earlier_live_vms_floor"]] * 2)
+        self.assertEqual(f"{5120 / 3.20:.0f}", "1600")
+        self.assertEqual(f"{1598 * 39.0 / 1024:.1f}", value["earlier_swap_gib_at_floor"])
+        self.assertEqual((got["PredEarlierFloorVms"], got["PredEarlierFloorSwapGib"]), ("1,598", "60.9"))
+        # Against the seven runs at the floor: the estimate is above every stop, and above every swap in use.
+        self.assertEqual(tuple(got["PredEarlierFloorVms" + s] for s in ("DiffMin", "DiffMax", "DiffPctMin", "DiffPctMax")),
+                         ("-30", "-14", "-1.9", "-0.9"))
+        self.assertEqual((1568 - 1598, 1584 - 1598, f"{100 * (1568 - 1598) / 1568:.1f}"), (-30, -14, "-1.9"))
+        self.assertEqual(tuple(got["PredEarlierFloorSwapGib" + s] for s in ("DiffMin", "DiffMax", "DiffPctMin", "DiffPctMax")),
+                         ("-1.2", "-0.9", "-2.0", "-1.5"))
+        swap = sorted(float(r["swap_used_mb"]) / 1024 for r in self.tables["kvm_cells.csv"]
+                      if r["batch"].startswith("batch 2") and r["tuned"] == "0" and float(r["swap_gib"]) >= 64)
+        self.assertEqual((len(swap), f"{swap[0] - 60.9:.1f}", f"{swap[-1] - 60.9:.1f}"), (7, "-1.2", "-0.9"))
+        # Both files of the pilots name the source of the estimate as the earlier runs.
+        for file in ("kvm_prediction.csv", "README.md"):
+            self.assertIn("an earlier estimate of the floor, from the earlier runs",
+                          (RESULTS / "aws-pilots" / file).read_text(encoding="utf-8"), file)
+
+    def test_the_end_check_of_each_freeze_run_is_a_sample(self) -> None:
+        got = {k[len("NumPilot"):]: v for k, v in self.got.items()}
+        cells = {r["cell"]: r for r in self.tables["kvm_cells.csv"]}
+        for cell, token, target in pilots.COPACK_RUNS:
+            self.assertEqual(cells[cell]["status"], "CAP_OK:100/100", cell)
+            self.assertEqual(tuple(got[f"CopackRun{token}EndCheck{n}"] for n in ("Sandboxes", "Passed", "SharePct")),
+                             ("100", "100", f"{100 * 100 / target:.1f}"), token)
+        self.assertEqual((got["CopackRunTwoKSixtyFiveKEndCheckSharePct"], got["CopackRunOneKSixtyFiveKEndCheckSharePct"]), ("4.9", "9.8"))
+        # A freeze run with another status stops the build: no count is filled in.
+        failed = "DONE:Final VERIFY failed a0007: x"
+        broken = {**self.tables, "kvm_cells.csv": [{**r, "status": failed} if r["cell"] == "copack2048_a" else r
+                                                   for r in self.tables["kvm_cells.csv"]]}
+        with self.assertRaisesRegex(PilotError, "the freeze run copack2048_a has no status of the form CAP_OK"):
+            pilots.build_pilots(broken)
+
+    def test_the_kernel_memory_that_gives_the_floor_at_1048576(self) -> None:
+        """The rule's paragraph: 5,120 over the printed kernel memory must give the printed 460."""
+        got = {k[len("NumPilot"):]: v for k, v in self.got.items()}
+        self.assertEqual((got["PredInSampleKernelPerVm"], got["PredInSampleFloorVms"]), ("11.127", "460"))
+        self.assertEqual(f"{5120 / float(got['PredInSampleKernelPerVm']):.0f}", got["PredInSampleFloorVms"])
+        # The value with one decimal gives 461, so the paragraph prints the three decimals beside 460.
+        self.assertEqual((got["LimitOneMKernelPerVmMean"], f"{5120 / 11.1:.0f}"), ("11.1", "461"))
 
     def test_the_same_files_give_the_same_text(self) -> None:
         a = pilots.render_tex(pilots.build_pilots(self.tables))

@@ -75,7 +75,7 @@ suite, with no TeX.
 What was tried: in a folder that held only these two files, three plain
 runs of `pdflatex main.tex` in the TeX image of this folder, with no
 network, ended with exit code 0 and with no undefined reference or
-citation. The PDF had 22 pages, and its extracted text was equal to the
+citation. The PDF had 23 pages, and its extracted text was equal to the
 text of the tracked `main.pdf`, line for line. The pages of that PDF draw
 the same as the pages of a source that was written without the strip and
 built the same way (compared by their decoded content streams). What was
@@ -555,6 +555,29 @@ one of the eviction paragraph of V-D, and three sentences of Related Work
 (CacheWise, CacheScout and APP; the vLLM request for comments; the pointer
 from the managed suspend to the pilot).
 
+`Tight` is on today. The text that leads with the kernel-memory floor (its
+prediction beside the stops, the rule for an operator, and the part on the
+window of a freeze in Section III-B) did not fit the 11-page text with it
+off. More passages print in the arXiv version only, with `\arxivonly`:
+the details of the five tuned runs (Section II, "Method"), the sentences on
+huge pages in "Which memory it is", in "What exit changes" the sentence on
+the admission cap and the one on the wake column, in Section I the wakes
+and the end check of the second contribution, its sentence on tuned swap
+and on swap that follows the phase, the reload result with its heading
+"Other results" and the sentence on
+AWS Lambda MicroVMs. The same holds for these: in Section I the sentence on
+counts of different kinds, the sentence on a control that only unmaps the
+guest, and the one on RAM between the two budgets; in "What exit changes"
+the wakes for each 16 starts and the growth in slab; the replay harness in
+Section V-A; the one-host sentence of "What is not measured"; and in the
+conclusion the disk for each created VM and "The parts have precedents".
+Section II has the table of the prediction beside the
+runs (`tab:predict`), from the macros `Pred*` of the pilots' numbers file;
+its record is `results/aws-pilots/kvm_prediction.csv`. The table has every
+value of the record's part `predicted`; the model's value at 1,048,576 open
+files is in the paragraph on the rule, as computed from the same runs. The deadline key has one paragraph in Section III-D;
+the key in full, its bound and its limits are in Appendix A.
+
 The title is one line of `main.tex` (`\papertitle`). It is "Freeze and Exit:
 Parking Idle Agent MicroVMs Beside a Local LLM Server". The title before it
 was "Freeze and Exit: Sharing One Memory Budget Between Agent MicroVMs and a
@@ -714,6 +737,7 @@ earlier name, has one commit for each):
 | Bibliography | New keys; `references.bib` is the cited subset of the merged, source-checked bibliography (all 17 upstream entries changed) |
 | Related Work | Replaced by `sections/7-related-work.tex`, written from literature surveys, then corrected against the cited papers. Its comparison table is `sections/appendix-b.tex` |
 | Structure | One file per section, three builds, a new section order; the earlier evaluation and its floats removed until the new runs land |
+| Centre | The abstract and Section I lead with the question of where the swap baseline stops and with the prediction of the floor beside the stops; Section II has the prediction and a rule for an operator; Section III-B has a part on the window of a freeze, written from the code; the deadline key is in Appendix A, with one paragraph in Section III-D |
 
 Fig. 1 is redrawn for one column from `figures/architecture.tikz`, with
 roles in place of class names. The earlier `figures/fig1_architecture.pdf` is
@@ -724,15 +748,19 @@ claims publication.
 
 ## Known issues
 
-- Page counts today, with the pilots' numbers file and `DRAFT=off`: every
-  conference form has 11 pages with its references, which is the limit. The
-  form in which no run happened fills its eleventh page but for two lines
-  of references, and it is the tightest form. A first set that did not run
-  with every group of the second set on has three lines free. With `SLOTS=all` and
-  rehearsal numbers of both kits the last page has 13 to 29 lines free. The
-  draft build (`DRAFT=on`, no numbers file) is 15 pages. The arXiv version
-  is 22 pages in the form in which no run happened, the last one with two
-  references only. Before the appendix of
+- Page counts, with the pilots' numbers file and `DRAFT=off`: every
+  conference form had 11 pages with its references, which is the limit,
+  before the text was re-centred on the floor. Then the form in which no
+  run happened filled its eleventh page but for two lines of references,
+  and a first set that did not run with every group of the second set on
+  had three lines free. With `SLOTS=all` and rehearsal numbers of both kits
+  the last page had 13 to 29 lines free. Only the form in which no run
+  happened was built again after the re-centring. The
+  draft build (`DRAFT=on`, no numbers file) was 15 pages before the text
+  was re-centred on the floor, and was not counted again. The conference form
+  in which no run happened is 11 pages with `Tight` on (see "Which
+  experiments are back"). The arXiv version is 23 pages in the form in
+  which no run happened; it was 22 before the re-centring. Before the appendix of
   earlier runs had its four subsections it was 15 pages in that form and 17
   with every group on; the form with every group on was not built again.
   The page count moves with a few points of float height, so build the

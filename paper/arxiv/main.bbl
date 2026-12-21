@@ -161,30 +161,6 @@ C.~L. Liu and J.~W. Layland, ``Scheduling algorithms for multiprogramming in a
   \url{https://doi.org/10.1145/321738.321743}
 \BIBentrySTDinterwordspacing
 
-\bibitem{demers1989wfq}
-\BIBentryALTinterwordspacing
-A.~Demers, S.~Keshav, and S.~Shenker, ``Analysis and simulation of a fair
-  queueing algorithm,'' in \emph{Symposium proceedings on Communications
-  architectures \& protocols}, ser. SIGCOMM89.\hskip 1em plus 0.5em minus
-  0.4em\relax ACM, Aug. 1989, pp. 1--12. [Online]. Available:
-  \url{https://doi.org/10.1145/75246.75248}
-\BIBentrySTDinterwordspacing
-
-\bibitem{parekh1993gps}
-\BIBentryALTinterwordspacing
-A.~Parekh and R.~Gallager, ``A generalized processor sharing approach to flow
-  control in integrated services networks: the single-node case,''
-  \emph{IEEE/ACM Transactions on Networking}, vol.~1, no.~3, pp. 344--357, June
-  1993. [Online]. Available: \url{https://doi.org/10.1109/90.234856}
-\BIBentrySTDinterwordspacing
-
-\bibitem{liu2026agingcp}
-\BIBentryALTinterwordspacing
-H.~Liu, J.~Wang, Y.~Xu, and R.~Li, ``Fairness-aware and latency-controllable
-  scheduling for chunked-prefill {LLM} serving,'' arXiv:2606.09061 [cs.DC],
-  2026. [Online]. Available: \url{https://arxiv.org/abs/2606.09061}
-\BIBentrySTDinterwordspacing
-
 \bibitem{vllm2026security}
 \BIBentryALTinterwordspacing
 {vLLM Project}, ``Security guide: Multi-tenant deployments and prefix cache
@@ -449,6 +425,13 @@ Y.~Sheng, S.~Cao, D.~Li, B.~Zhu, Z.~Li, D.~Zhuo, J.~E. Gonzalez, and I.~Stoica,
   Available: \url{https://www.usenix.org/conference/osdi24/presentation/sheng}
 \BIBentrySTDinterwordspacing
 
+\bibitem{liu2026agingcp}
+\BIBentryALTinterwordspacing
+H.~Liu, J.~Wang, Y.~Xu, and R.~Li, ``Fairness-aware and latency-controllable
+  scheduling for chunked-prefill {LLM} serving,'' arXiv:2606.09061 [cs.DC],
+  2026. [Online]. Available: \url{https://arxiv.org/abs/2606.09061}
+\BIBentrySTDinterwordspacing
+
 \bibitem{lo2015heracles}
 \BIBentryALTinterwordspacing
 D.~Lo, L.~Cheng, R.~Govindaraju, P.~Ranganathan, and C.~Kozyrakis, ``Heracles:
@@ -490,6 +473,23 @@ C.~Chang, Y.~Zhou, K.~Fu, D.~An, T.~Feng, H.~Lu, S.~Yao, P.~Guo, Y.~Yu,
 {The Linux Kernel Documentation}, ``{PSI} -- pressure stall information,''
   {Linux} 7.4.0-rc7 docs, accessed 2026-12-18. [Online]. Available:
   \url{https://docs.kernel.org/accounting/psi.html}
+\BIBentrySTDinterwordspacing
+
+\bibitem{demers1989wfq}
+\BIBentryALTinterwordspacing
+A.~Demers, S.~Keshav, and S.~Shenker, ``Analysis and simulation of a fair
+  queueing algorithm,'' in \emph{Symposium proceedings on Communications
+  architectures \& protocols}, ser. SIGCOMM89.\hskip 1em plus 0.5em minus
+  0.4em\relax ACM, Aug. 1989, pp. 1--12. [Online]. Available:
+  \url{https://doi.org/10.1145/75246.75248}
+\BIBentrySTDinterwordspacing
+
+\bibitem{parekh1993gps}
+\BIBentryALTinterwordspacing
+A.~Parekh and R.~Gallager, ``A generalized processor sharing approach to flow
+  control in integrated services networks: the single-node case,''
+  \emph{IEEE/ACM Transactions on Networking}, vol.~1, no.~3, pp. 344--357, June
+  1993. [Online]. Available: \url{https://doi.org/10.1109/90.234856}
 \BIBentrySTDinterwordspacing
 
 \bibitem{liu2025lmcache}

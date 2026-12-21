@@ -11,6 +11,7 @@ pilot value comes from one to three runs and has no interval.
 | `kvm_copack_fit.csv` | CoPack's four runs | One run: the fit of the group's kernel memory on its live and its frozen VMs together, from the harness's rows. It gives the kernel memory for each frozen VM with the live count held fixed. (`copack_slope_over_frozen_alone_mb` in `kvm_cells.csv` is the slope over the frozen count alone. It moves with the choice of rows, and the paper prints nothing from it.) |
 | `kvm_hosts.csv` | The same runs | One setting of one of the three machines: kernel, swap device, swappiness, huge pages, zswap, multi-generation LRU |
 | `kvm_model.csv` | The same runs | One value of the cost model. These are predictions and not measurements |
+| `kvm_prediction.csv` | The same runs | One line of the record of the prediction that was written before the runs at 65,536 open files: when it was written, its inputs, its model, each predicted value, what was known before, the kind of each value, and its correction note. One part holds an earlier estimate of the floor, from the earlier runs, that the record names. No command makes this file, and its values do not change |
 | `one_host_vms.csv` | 256 microVMs beside vLLM on one `g4dn.metal` host | One row of the density harness, in four runs: 64 and 256 VMs, alone and beside the server |
 | `one_host_llm.csv` | The same pilot | One load phase of the server: before, beside the VM runs, and after |
 | `one_host_host.csv` | The same pilot | One setting of the server, or one value of a host monitor in a window |
