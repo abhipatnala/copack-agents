@@ -9,7 +9,7 @@
   "results/aws-pilots/kvm_model.csv": "fdc076d72f0dabfe148d1ad8f0781ace50615dbd56992f35cf34e7e2ce8dd845",
   "results/aws-pilots/kvm_rows.csv": "292c7523870c3e7ecbe72a68a1ae7803f43511bba28d0090644c4f55bb86f00e"
  },
- "kit_archive_sha256": "",
+ "kit_archive_sha256": "6a1539362aeaaca0c28f88200a57859ab5bcb87d414538b4cef51efc54e761b6",
  "kit_archive": "the SHA-256 of the archive that brings the code to each machine; empty until the kit is built",
  "replaces": "the keys kernel_mb_per_vm_if_limit_2048 and floor_live_vms_predicted_limit_2048 of results/aws-pilots/kvm_model.csv",
  "frozen": [
