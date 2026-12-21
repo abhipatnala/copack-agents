@@ -12,9 +12,9 @@ The code combines a zero-swap Firecracker microVM memory coordinator, four small
 
 > **Paper:** [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [BibTeX](paper/references.bib) | [how to build it](#the-paper))
 >
-> **arXiv source:** [paper/arxiv/main.tex](paper/arxiv/main.tex) with [paper/arxiv/main.bbl](paper/arxiv/main.bbl): one TeX file of the same PDF for a plain `pdflatex main.tex`, written by `paper/make_arxiv.py`. It is not ready for an upload to arXiv yet ([paper/BUILD.md](paper/BUILD.md), "The arXiv source").
+> **arXiv source:** [paper/arxiv/main.tex](paper/arxiv/main.tex) with [paper/arxiv/main.bbl](paper/arxiv/main.bbl): one TeX file of the same PDF for a plain `pdflatex main.tex`, written by `paper/make_arxiv.py`. It holds the text that the paper prints, the values of its numbers files and two error messages for a missing value ([paper/BUILD.md](paper/BUILD.md), "The arXiv source").
 >
-> **Earlier version:** the technical report of `v0.0.1`, [paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf). The paper supersedes it. [Earlier runs](#7-earlier-runs-of-v001-on-a-second-host-type) says what the paper keeps of its runs.
+> **Earlier version:** the technical report of `v0.0.1`, [paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf). The paper supersedes it. [Earlier runs](#7-earlier-runs-of-v001-the-record-of-the-earlier-report) says what the paper keeps of its runs.
 >
 > **Guides:** [Replication Guide](docs/REPLICATION_GUIDE.md) of the `v0.0.1` runs &middot; [Kits and their code versions](docs/kits.md)
 
@@ -148,13 +148,23 @@ The eviction order of the paper (the level `phase_eta_v1` of the plugin) ran onl
 - The `2` settings with more misses than LRU with closed sessions first have heavy-tailed tool times at `3.0 GiB`, one under each queue order. There our order had `8.9%` and `10.7%` more misses.
 - No run on a GPU measured the eviction order or the deadline key. The key has a proved bound on overtaking and no measured effect.
 
-### 7. Earlier runs of `v0.0.1`, on a second host type
+### 7. Earlier runs of `v0.0.1`: the record of the earlier report
 
-Before the pilots, earlier runs were made on GCP. Their result files and their report came out with the release `v0.0.1`, so this file calls them the runs of `v0.0.1`. The code that ran them is older than that release: it is a version from before the first public commit. It is not the commit that the tag `v0.0.1` names, which is the commit that the pilots ran. The appendix of the paper prints one part of those runs: idle Firecracker microVMs in one cgroup with a limit of `5,120 MiB`. It is a second sample of the kernel memory of a live VM, and it is context only. Read it with these limits:
+Before the pilots, earlier runs were made on GCP. Their result files and their report came out with the release `v0.0.1`, so this file calls them the runs of `v0.0.1`. The code that ran them is older than that release: it is a version from before the first public commit. It is not the commit that the tag `v0.0.1` names, which is the commit that the pilots ran. The paper supersedes that report. The appendix of its arXiv form is the record of the report's runs: it prints the results of the report's evaluation that a results file still holds, but for those that its last part names, each computed again from its file, and it says what each result does not show. It is not a second evaluation, and no claim of the paper rests on a row of it. It has four parts:
 
-- Each row is one run of one setting, with no seed, no repeat and no interval.
-- No results file of these runs names a host, a kernel, a date or a commit. The host type, `n2-standard-32` with nested KVM, is from the authors' run notes.
-- The code is from before the first public commit. After it, the freeze got a commit through a journal, and the admission check and the harness were reworked. So no row here measures the system of the paper, and no claim of the paper rests on one.
+- **Idle Firecracker microVMs in one cgroup, under nested KVM.** The table below with the rows that it lacks, the times and the disk use of every row, a graph of kernel memory against the live VMs, and freeze and wake cycles on each memory backend of the earlier code.
+- **A live `vLLM` server on one L4 GPU.** A sweep of eviction orders, the counters of the eviction policy of that time, and the reload probes of the CPU staging buffer.
+- **Scripted coding agents as OS processes beside that server.** A ramp of agents with the load of the server and of the GPU, and a longer run on two versions of the whole stack.
+- **A mixed fleet of such agents**, without scheduling and on two stacks, with the server's evictions by phase.
+
+One row of the sweep and one stack of the mixed fleet ran an earlier form of the paper's eviction order, in the code of that time. The order of the paper itself ran only in the simulator of part 6.
+
+This file gives one table of the first part. It is a second sample of the one value that the paper compares with its own results, the kernel memory of a live VM. Read every table of the appendix with these limits:
+
+- Each row or column is one run of one setting, with no repeat and no interval. Only the file of the mixed fleet names a seed, the same one in every row.
+- No results file of these runs names a host, a kernel, a date or a commit. The host types, `n2-standard-32` with nested KVM and one L4 GPU, are from the authors' run notes.
+- The code is from before the first public commit. After it, the freeze got a commit through a journal, and the admission check and the harness were reworked. So no row measures the system of the paper.
+- The appendix prints the values of the files. It prints no difference, percent or ratio between two modes or two runs, because the modes differ in more than one thing.
 
 | Guest and mode | Started (VMs) | Live (VMs) | Swap (GiB) | Kernel (MiB) | Kernel for each live VM (MiB) | OOM kills |
 |---|---:|---:|---:|---:|---:|---:|
@@ -167,21 +177,27 @@ Before the pilots, earlier runs were made on GCP. Their result files and their r
 
 "Live" is the count at the stop (swap rows) or at the end (freeze rows).
 
-- The swap rows keep every VM alive and stop at the first OOM kill. At each of the three swap stops, the swap in use equals the size of the swap device. The RAM in use plus the swap in use, over the live VMs, is `42.3` and `42.2 MiB` for the C guest and `43.2 MiB` for the Python guest. So these runs stopped because swap ran out. They do not show a limit of swap, and no run tried a larger swap device.
-- Kernel memory grew with the live VMs. It is `3.20 MiB` for each live VM of the C guest in all three baseline rows. That is close to the `3.22 MiB` of part 1, on another host type and under nested KVM. It is `1.73 MiB` for the Python guest, so the figure moves with the guest. The runs do not say with what, because they record no guest size.
-- In the freeze rows, the earlier code started `1,024` C VMs and `512` Python VMs and froze idle ones to disk. At most `105` and `84` VMs were live at once, and `948` and `428` were frozen at the end. The frozen state took `40.6` and `24.6 GiB` of disk. A last sample of `100` and `64` VMs passed a check in the guest after a wake. The runs did not check every VM.
+- The swap rows keep every VM alive and stop at the first OOM kill. At each of the three swap stops, the swap in use equals the size of the swap device. The RAM in use plus the swap in use, over the live VMs, is `42.3` and `42.2 MiB` for the C guest and `43.2 MiB` for the Python guest. So the swap device was full at each of these stops. They do not show a limit of swap, and no run tried a larger swap device.
+- Kernel memory grew with the live VMs. It is `3.20 MiB` for each live VM of the C guest in all three baseline rows. That is close to the `3.22 MiB` of part 1, on another host type and under nested KVM. It is `1.73 MiB` for the Python guest, which is lower. The files do not say why, because they record no guest size.
+- In the freeze rows, the earlier code started `1,024` C VMs and `512` Python VMs and froze idle ones to disk. At most `105` and `84` VMs were live at once, and `948` and `428` were frozen at the end. The frozen state took `40.6` and `24.7 GiB` of disk. A last sample of `100` and `64` VMs passed a check in the guest after a wake. The runs did not check every VM.
 - Do not read from this table that swap cannot hold `1,024` VMs, that `1,024` VMs were resident at once, or how long a wake takes.
 
-**What the paper leaves out.** The earlier report ([paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf)) and the files at the top of [`results/`](results/) hold more runs of `v0.0.1`. The paper prints none of them, so this file gives none of their numbers. The source of the appendix, [paper/sections/appendix-earlier.tex](paper/sections/appendix-earlier.tex), has the reasons. In short:
+**What the other tables of the appendix do not show.** The earlier report ([paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf)) and the files at the top of [`results/`](results/) hold more runs of `v0.0.1`. The appendix prints them, and this file gives none of their numbers. The source of each part ([paper/sections/earlier-q1.tex](paper/sections/earlier-q1.tex) to [earlier-q4.tex](paper/sections/earlier-q4.tex)) says what its tables do not show. In short:
 
-- **The wake times and the run times of the density runs.** The harness did not time every row in the same way.
+- **The wake times and the run times of the density runs.** The harness did not time every row in the same way. The table has one group of rows for each way, and no column reads across the groups.
 - **The reload probes of the CPU staging buffer on one L4 GPU.** Each cell is one probe, only two buffer sizes ran, and the context sizes are nominal. So the probes give no threshold, and they support no rule for the size of the buffer. Part 4 has the reload pilot of the paper.
 - **Scripted agents as OS processes beside a `vLLM` server.** The agents were not microVMs. The freeze mode let a waiting agent in after a timeout, which the system of the paper does not. The two modes ran `vLLM` with different policies. So the runs give no capacity ratio, and they say nothing on latency.
 - **The policy sweep on the L4 GPU.** The phase policy got the future tool times of its trace, which the code no longer does. So the sweep does not show what the eviction order gains.
-- **The mixed-fleet comparison.** Its two arms differ in many things at once, and the two arms did not get the same prompts. So its table does not compare two schedulers.
-- **The comparison over four turns.** It set two versions of the whole stack against each other.
+- **The mixed fleet.** Its two stacks differ in many things at once, and they did not get the same prompts. So its table does not compare two schedulers.
+- **The run over four turns.** Its two files are of two versions of the whole stack, not of two settings of one stack.
 
-The source holds the second and the third of these as tables behind a switch that is off. The PDF does not print them.
+**What the appendix does not print.** Its last part ([paper/sections/appendix-earlier-end.tex](paper/sections/appendix-earlier-end.tex)) lists what the earlier report or its results files give and the appendix leaves out:
+
+- Every difference, percent and ratio between two modes or two runs. The values behind each one are in the tables. The one ratio that is printed is a results file's own column: a cold prefill over a reload of the same prompt on the same server.
+- The graph panels of the report that draw such a comparison, or a count that a table holds. Each part draws one graph of the files' values.
+- Each number that no results file holds: forecasts, settings of the host and of the software, and the rule for the size of the CPU buffer.
+- The folder [`results/archive/`](results/archive/). By its own note it holds the rows of intermediate runs, with mechanisms that were taken out before the earlier report.
+- Values that a results file holds and that the appendix leaves out, each for the reason that its part gives: all but one value of the two traces beside a simulated KV server, which the earlier report left out of its claims; the times of the reload probe of the second model, no row of which read from NVMe; three files of eviction counts that do not say which rows they cover; and kernel memory as a share of the memory limit and for each VM started, which the appendix gives for each live VM.
 
 ### What the paper does not measure
 
@@ -217,10 +233,10 @@ In each file, the column `printed` holds the number as this file gives it. A set
 | 4 | `numbers_pilots.csv` | `NumPilotReload<Cell>` with the endings `PrefillMs`, `ReloadMs`, `Ratio`, `ReadMib`. `<Cell>` is `TierTwo` or `TierSix`, then `CtxEightK`, `CtxSixteenK` or `CtxTwentyFourK`. The model is `NumPilotReloadModel`. |
 | 5 | `numbers_pilots.csv` | `NumPilotLambda` with the endings `HeapMibMax`, `GapSecMax`, `ResumesPerCellMin`, `ResumeSecShortGapMin`, `ResumeSecShortGapMax`, `ResumeSecLongGapMin`, `ResumeSecLongGapMax` |
 | 6 | `numbers_sim.csv` | `NumSimPairs`, `NumSimSettings`, `NumSimSeeds`, `NumSimBaseAgents`, `NumSimBaseTierGib`. A row of the table is `NumSim<Row>` with the endings `Fewer`, `NoDiff`, `More`, `BaseArrivalPct`, `BasePriorityPct`. `<Row>` is `EndsLru`, `NoEndLru` or `EndsClosedFirst`. The list reads `NumSimEndsClosedFirstMorePctMin` and `NumSimEndsClosedFirstMorePctMax`. |
-| 7 | `numbers_earlier.csv` | `A1.<guest>.<mode>.<field>`. `<guest>` is `C` or `Py`. `<mode>` is `S0_noswap_golden`, `S1_swap_8g_golden`, `S2_swap_32g_golden` or `V2_uffd_noswap`. `<field>` is `n_ok`, `live`, `swap_gib`, `kernel`, `kernel_per_live`, `oom`, `total_per_live`, `peak_live`, `frozen`, `disk_gib` or `sample_n`. The memory limit is `A1.cap_mib`. |
+| 7 | `numbers_earlier.csv` | `A1.<guest>.<mode>.<field>`. `<guest>` is `C` or `Py`. `<mode>` is `S0_noswap_golden`, `S1_swap_8g_golden`, `S2_swap_32g_golden` or `V2_uffd_noswap`. `<field>` is `n_ok`, `live`, `swap_gib`, `kernel`, `kernel_per_live`, `oom`, `total_per_live`, `peak_live`, `frozen`, `disk_gib` or `sample_n`. The memory limit is `A1.cap_mib`. These are the ids of the table of this file. The file holds the ids of the whole appendix: `A1` and `A11` to `A17` for the idle microVMs, `A2` and `A21` to `A23` for the `vLLM` server, `A3` and `A32` to `A35` for the agents as OS processes, and `A41` to `A43` for the mixed fleet. The heads of `analysis/earlier.py` and of the four files `analysis/earlier_q*.py` name the results file of each group. |
 | Limitations, point 1 | `numbers_pilots.csv` | `NumPilotHolePunchOtherText`, `NumPilotHolePunchPrompts`, `NumPilotHolePunchControlOtherText`, `NumPilotHolePunchControlPrompts` |
 
-The host types and the dates of the pilots are in [results/aws-pilots/README.md](results/aws-pilots/README.md). The host type of the earlier runs is in no results file.
+The host types and the dates of the pilots are in [results/aws-pilots/README.md](results/aws-pilots/README.md). The host types of the earlier runs are in no results file.
 
 ---
 
@@ -739,7 +755,7 @@ python3 -m analysis.simstudy --results results --out <folder>
 ```
 
 - The first reads the result files of the pilots in `results/aws-pilots/`. It writes `numbers_pilots.tex` (the macros) and `numbers_pilots.csv`. For each macro, the CSV file names the file, the rows, the column and the formula.
-- The second computes the numbers of the recorded `v0.0.1` runs again, from the files at the top of `results/`. It writes `numbers_earlier.csv` and `earlier_rows.tex`.
+- The second computes the numbers of the recorded `v0.0.1` runs again, from the files at the top of `results/`. It writes `numbers_earlier.csv`, `earlier_rows.tex` and the text of the pictures of the paper's appendix of earlier runs (`earlier-*.tikz`, the files that `paper/figures/` tracks).
 - Each of these two commands stops with exit code 2 when a value that it needs is not there. Neither one writes into `results/`.
 - The third reads `results/kv-sim-study46/rows.csv`, the rows of the simulator's study. It writes `numbers_sim.tex` (the macros) and `numbers_sim.csv`. For each macro, the CSV file names the rows that it reads and its formula. The head of `analysis/simstudy.py` defines the two measures of the study.
 
@@ -814,7 +830,7 @@ The same holds for the rows of a result folder. This table gives the commit that
 
 ### What ran on a real host
 
-- **Real hosts:** the recorded runs of `v0.0.1`. Their files are in `results/` and `results/archive/`. They ran on GCP, with the KVM runs and the GPU runs on separate VMs. The paper prints one part of them ([Earlier runs](#7-earlier-runs-of-v001-on-a-second-host-type)).
+- **Real hosts:** the recorded runs of `v0.0.1`. Their files are in `results/` and `results/archive/`. They ran on GCP, with the KVM runs and the GPU runs on separate VMs. The appendix of the paper is their record, and no claim of the paper rests on them ([Earlier runs](#7-earlier-runs-of-v001-the-record-of-the-earlier-report)).
 - **Pilots on AWS:** five pilots ran on 18 and 19 December 2026 (UTC). Their result files are in `results/aws-pilots/`, and the `README.md` of that folder says what each file is.
   - The swap baseline, the limits on open files, and CoPack's runs of 1,024 and 2,048 microVMs, on three `c5d.metal` machines.
   - 64 and 256 microVMs alone and beside a `vLLM` server on one `g4dn.metal` host. The server ran its own LRU order, not the plugin.

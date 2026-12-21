@@ -1,0 +1,113 @@
+% Appendix of earlier runs (arXiv version only), the subsection on coding
+% agents as OS processes beside a live LLM server on one GPU: a ramp for two
+% turns, and runs for four turns on two versions of the stack. main.tex
+% reads this file after sections/appendix-earlier. Every number here is one
+% that the analysis recomputes from the named results file: ramp() of
+% analysis/earlier.py (ids A3.*) and analysis/earlier_q3.py (ids A32.* and
+% A34.*); none is copied from a text. The picture is
+% figures/earlier-ramp.tikz, whose text the same module writes. The
+% "% src:" lines below are held, byte for byte, by a test of the analysis.
+% Change them only together with that test.
+\subsection{Coding Agents as OS Processes Beside vLLM}
+\label{app:earlier-q3}
+
+The earlier runs of this subsection ran scripted coding agents as OS processes, not as microVMs, in one cgroup beside a live \texttt{vLLM} server on one GPU.
+
+\begin{table}[t]
+\caption{Earlier single runs: scripted coding agents as OS processes in one cgroup with a limit of $3{,}072$\,MiB, beside a live \texttt{vLLM} server. One run for each cell. Host, from our run notes: one L4 GPU. Code: before the first public commit. ``None'' is the mode with no scheduling. ``Freeze'' froze idle agents to disk. ``Done'' counts agents whose final check passed. A dash marks a size that did not run.}
+\label{tab:earlier-q3-ramp}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rrrrrrr@{}}
+\toprule
+ & None & None & Freeze & Freeze & Freeze & Freeze \\
+Agents & done & OOM kills & done & OOM kills & peak live & peak MiB \\
+\midrule
+4 & 4 & 0 & 4 & 0 & 4 & 608 \\
+8 & 8 & 0 & 8 & 0 & 8 & 1,190 \\
+16 & 16 & 0 & 16 & 0 & 15 & 2,214 \\
+24 & 21 & 3 & 24 & 0 & 16 & 2,258 \\
+32 & --- & --- & 32 & 0 & 19 & 2,610 \\
+48 & --- & --- & 48 & 0 & 19 & 2,471 \\
+64 & --- & --- & 64 & 0 & 19 & 2,495 \\
+96 & --- & --- & 96 & 0 & 19 & 2,517 \\
+128 & --- & --- & 128 & 0 & 19 & 2,572 \\
+192 & --- & --- & 192 & 4 & 25 & 3,072 \\
+\bottomrule
+\end{tabular}
+\end{table}
+% src: results/real_agent_stress.csv :: 3072; 4; 0; 608; 8; 1190; 16; 15; 2214; 24; 3; 21; 2258; 32; 19; 2610; 48; 2471; 64; 2495; 96; 2517; 128; 2572; 192; 25
+
+\textbf{A ramp of agents for two turns (Table~\ref{tab:earlier-q3-ramp}).} Each agent clones a real Python repository, builds an index, applies a patch and runs \texttt{pytest}, for two turns. With no scheduling, all $16$ agents finished, and at $24$ agents the cgroup recorded $3$ OOM kills. With idle agents frozen to disk, the cgroup recorded no OOM kill up to $128$ agents, with at most $19$ agents live at once. At $192$ agents it recorded $4$ OOM kills. This mode let a waiting agent in after a timeout. The system of Section~\ref{sec:design} does not. The file names the two modes \texttt{unscheduled} and \texttt{coloc\_v22}. The two modes also ran \texttt{vLLM} with different policies, so the table says nothing about latency. Do not read from this table a capacity ratio, a result for microVMs, or the admission check of this paper.
+% src: results/real_agent_stress.csv :: 16; 24; 3; 128; 19; 192; 4
+
+\begin{table}[t]
+\caption{Earlier single runs: the runs of Table~\ref{tab:earlier-q3-ramp}, with the server's tokens per second and the means of the GPU's use and power. One run for each cell. Host, from our run notes: one L4 GPU. Code: before the first public commit. ``Nominal'' is the count of agents times a fixed size, not a measurement. A dash marks a size that did not run.}
+\label{tab:earlier-q3-load}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}rrrrrrrr@{}}
+\toprule
+ & Nominal & None & None & None & Freeze & Freeze & Freeze \\
+Agents & (GiB) & tok/s & GPU \% & GPU W & tok/s & GPU \% & GPU W \\
+\midrule
+4 & 0.55 & 17.5 & 72.6 & 60.6 & 17.6 & 72.0 & 60.9 \\
+8 & 1.09 & 27.0 & 84.2 & 65.5 & 27.0 & 87.0 & 66.6 \\
+16 & 2.19 & 37.7 & 91.6 & 68.3 & 36.6 & 91.2 & 67.9 \\
+24 & 3.28 & 43.1 & 96.7 & 70.3 & 39.2 & 95.5 & 69.9 \\
+32 & 4.38 & --- & --- & --- & 40.9 & 96.7 & 70.4 \\
+48 & 6.56 & --- & --- & --- & 43.6 & 98.3 & 71.0 \\
+64 & 8.75 & --- & --- & --- & 45.0 & 98.2 & 71.2 \\
+96 & 13.12 & --- & --- & --- & 44.7 & 99.0 & 71.4 \\
+128 & 17.50 & --- & --- & --- & 41.2 & 98.5 & 71.3 \\
+192 & 26.25 & --- & --- & --- & 37.4 & 98.2 & 71.2 \\
+\bottomrule
+\end{tabular}
+\end{table}
+% src: results/real_agent_stress.csv :: 4; 0.55; 17.5; 72.6; 60.6; 17.6; 72.0; 60.9; 8; 1.09; 27.0; 84.2; 65.5; 87.0; 66.6; 16; 2.19; 37.7; 91.6; 68.3; 36.6; 91.2; 67.9; 24; 3.28; 43.1; 96.7; 70.3; 39.2; 95.5; 69.9; 32; 4.38; 40.9; 70.4; 48; 6.56; 43.6; 98.3; 71.0; 64; 8.75; 45.0; 98.2; 71.2; 96; 13.12; 44.7; 99.0; 71.4; 128; 17.50; 41.2; 98.5; 71.3; 192; 26.25; 37.4
+
+\begin{figure}[t]
+  \centering\input{figures/earlier-ramp.tikz}%
+  \caption{Earlier single runs: the tokens per second and the mean GPU use of Table~\ref{tab:earlier-q3-load} against the count of agents. Each mark is one run. Host, from our run notes: one L4 GPU. Code: before the first public commit. The axis of agents is logarithmic. A ring marks a run in which the cgroup recorded an OOM kill. The mode ``None'' has no run above $24$ agents.}
+  \label{fig:earlier-q3-ramp}
+\end{figure}
+% src: results/real_agent_stress.csv :: 24
+
+\textbf{The server and the GPU in the same runs (Table~\ref{tab:earlier-q3-load}, Fig.~\ref{fig:earlier-q3-ramp}).} The same file has the server's tokens per second and the means of the GPU's use and power for each run. In the rows with idle agents frozen, the mean GPU use is $72.0$\% at $4$ agents, and from $48$ agents on it lies between $98.2$\% and $99.0$\%. The run with $192$ agents, which had OOM kills, is one of these. The nominal memory is a setting of the harness for each agent, times the count of agents. The two modes ran \texttt{vLLM} with different policies, so two marks at one size are not two arms of one experiment. The earlier report also gives the power limit of the GPU and the size of the server's CPU buffer for KV blocks. No results file holds them. Do not read from this table or this graph the work that the GPU did for an agent, a limit of the GPU, or a count of agents that one GPU serves.
+% src: results/real_agent_stress.csv :: 72.0; 4; 48; 98.2; 99.0; 192
+
+\begin{table}[t]
+\caption{Earlier single runs: the agents of Table~\ref{tab:earlier-q3-ramp} for four turns each, under the same limit of $3{,}072$\,MiB, on two versions of the whole stack. One run for each column. Host, from our run notes: one L4 GPU. Code: before the first public commit. Stack A is the mode ``Freeze'' of Table~\ref{tab:earlier-q3-ramp}. Stack B is a later version, the mode whose parts Appendix~\ref{app:earlier-q4} lists. TTFT is the time to first token. ``Frozen state'' is the mean size of one freeze. A dash marks a column that the file of a stack does not have.}
+\label{tab:earlier-q3-fourturn}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrrrrrr@{}}
+\toprule
+ & \multicolumn{4}{c}{Stack A} & \multicolumn{2}{c}{Stack B} \\
+Agents & 16 & 32 & 64 & 128 & 64 & 128 \\
+\midrule
+Turns done & 64 & 128 & 256 & 512 & 256 & 512 \\
+Makespan (s) & 41.2 & 78.4 & 153.7 & 316.1 & 110.1 & 225.1 \\
+Tokens per second & 47.5 & 49.5 & 51.4 & 49.3 & 69.9 & 69.2 \\
+TTFT p50 (s) & 0.38 & 1.00 & 1.65 & 1.38 & 3.04 & 4.40 \\
+TTFT p95 (s) & 6.1 & 10.9 & 17.4 & 11.9 & 34.9 & 117.1 \\
+GPU use (\%) & 91.5 & 96.5 & 98.9 & 98.6 & 98.5 & 99.0 \\
+SSD writes (GiB) & 7.1 & 15.5 & 34.8 & 70.4 & 15.4 & 30.5 \\
+Frozen state (MiB) & 103.8 & 104.8 & 105.8 & 106.1 & 11.8 & 11.9 \\
+KV hit rate (\%) & --- & --- & --- & --- & 68.4 & 68.3 \\
+Kernel memory (MiB) & 5.8 & 8.3 & 9.9 & 15.7 & 10.5 & 12.7 \\
+Agents done & 16 & 32 & 64 & 128 & 64 & 128 \\
+OOM kills & 0 & 0 & 0 & 0 & 0 & 0 \\
+\bottomrule
+\end{tabular}
+\end{table}
+% src: results/real_agent_stress_4turn_v22.csv :: 3072; 4; 16; 32; 64; 128; 256; 512; 41.2; 78.4; 153.7; 316.1; 47.5; 49.5; 51.4; 49.3; 0.38; 1.00; 1.65; 1.38; 6.1; 10.9; 17.4; 11.9; 91.5; 96.5; 98.9; 98.6; 7.1; 15.5; 34.8; 70.4; 103.8; 104.8; 105.8; 106.1; 5.8; 8.3; 9.9; 15.7; 0
+% src: results/real_agent_stress_v24_true_concurrent.csv :: 3072; 4; 64; 128; 256; 512; 110.1; 225.1; 69.9; 69.2; 3.04; 4.40; 34.9; 117.1; 98.5; 99.0; 15.4; 30.5; 11.8; 11.9; 68.4; 68.3; 10.5; 12.7; 0
+
+\textbf{Four turns on two versions of the stack (Table~\ref{tab:earlier-q3-fourturn}).} The same agents ran four turns each. The two files are two versions of the whole stack, not two settings of one stack. They name the versions \texttt{coloc\_v22} and \texttt{coloc\_v24}. The file of stack A has four sizes. The script of stack B asks for eight sizes, up to $1{,}024$ agents, and its file has the first two. No file says why that run ended there. In every run each agent passed its final check, and the cgroup recorded no OOM kill. At $128$ agents the makespan was $316.1$\,s on stack A and $225.1$\,s on stack B, with $49.3$ and $69.2$ tokens per second, $70.4$ and $30.5$\,GiB of SSD writes, and a mean frozen state of $106.1$ and $11.9$\,MiB. The p50 of TTFT was $1.38$ and $4.40$\,s, and its p95 was $11.9$ and $117.1$\,s. The two stacks differ in many parts at once, so two columns are not two arms of one experiment, and no pair of values is the effect of one part. Only the file of stack B has a KV hit rate, a count of deleted KV files and the fill of the SSD. The two files also name their column of kernel memory differently, one of them as a peak. It is the kernel memory of a cgroup of OS processes, not of VMs. Three more files count the server's evictions in these runs and in the ramp. They do not say which rows they cover, and the earlier report does not use them here. The folder \texttt{results/archive/} holds four-turn runs of other versions and settings, with parts that the artifact later dropped, and a second copy of the rows of stack A. The earlier report prints none of them, and neither do we. Do not read from this table a gain of one stack over the other, the effect of a part, or a latency of the system of Section~\ref{sec:design}.
+% src: results/real_agent_stress_4turn_v22.csv :: 128; 316.1; 49.3; 70.4; 106.1; 1.38; 11.9
+% src: results/real_agent_stress_v24_true_concurrent.csv :: 128; 225.1; 69.2; 30.5; 11.9; 4.40; 117.1
+% src: code:scripts/run_v24_true_concurrent_gpu.sh :: 1024

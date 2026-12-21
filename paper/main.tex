@@ -566,42 +566,60 @@
 \maketitle
 
 % Each section is one file under sections/. Each \input stands alone on its
-% line, so that check_sources.py and make_bib.py can follow it.
-\input{sections/0-abstract}
+% line, so that check_sources.py and make_bib.py can follow it. The % sign
+% after it takes the line's end away. Without it a section's last paragraph
+% ends in two spaces, one of the file's last line and one of this line, and
+% TeX takes only one away: the paragraph's last line then has a space more
+% than in the standalone source of arxiv/, which has one line end there.
+\input{sections/0-abstract}%
 
 \begin{IEEEkeywords}
 microVMs, snapshots, swap, KV cache, LLM serving
 \end{IEEEkeywords}
 
-\input{sections/1-introduction}
+\input{sections/1-introduction}%
 
-\input{sections/2-floor}
+\input{sections/2-floor}%
 
-\input{sections/3-design}
+\input{sections/3-design}%
 
-\input{sections/4-implementation}
+\input{sections/4-implementation}%
 
-\input{sections/5-evaluation}
+\input{sections/5-evaluation}%
 
-\input{sections/6-threats}
+\input{sections/6-threats}%
 
-\input{sections/7-related-work}
+\input{sections/7-related-work}%
 
-\input{sections/8-conclusion}
+\input{sections/8-conclusion}%
 
-\input{sections/9-ai-disclosure}
+\input{sections/9-ai-disclosure}%
 
 % The appendices are part of the arXiv version only. They stand before the
 % references, so that check_sources.py checks their numbers too.
 \ifarxiv
 \appendices
-\input{sections/appendix-a}
+\input{sections/appendix-a}%
 
-\input{sections/appendix-b}
+\input{sections/appendix-b}%
 
-\input{sections/appendix-c}
+\input{sections/appendix-c}%
 
-\input{sections/appendix-earlier}
+\input{sections/appendix-earlier}%
+
+% The four subsections of the appendix of earlier runs, and its closing
+% text. Each \input stands alone on its line here, and not inside
+% appendix-earlier.tex: check_sources.py resolves an \input against the
+% folder of the file that holds it.
+\input{sections/earlier-q1}%
+
+\input{sections/earlier-q2}%
+
+\input{sections/earlier-q3}%
+
+\input{sections/earlier-q4}%
+
+\input{sections/appendix-earlier-end}%
 \fi
 
 \bibliographystyle{IEEEtran}

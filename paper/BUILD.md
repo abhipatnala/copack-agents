@@ -43,17 +43,19 @@ The conference form is not tracked. Build it with
 gives the draft of the conference form with `[p]` and `[s]` in place of the
 pilots' and the simulator's values, because `build.sh` gives the form and
 the numbers files on the command line. The folder `arxiv/` holds a TeX
-source that compiles alone to the text of the tracked PDF. **It is not
-ready for an upload to arXiv yet:** it still holds text that does not print
-(see the end of this part). Git tracks both of its files:
+source that compiles alone to the pages of the tracked PDF. It holds the
+text that this form prints, the values of the two numbers files and two
+error messages for a missing value ("What it leaves" below). Git tracks
+both of its files:
 
 | File | What it is |
 |---|---|
-| `arxiv/main.tex` | ONE file for a plain `pdflatex main.tex`: the arXiv form without draft marks. Its first line is `\pdfoutput=1`, and its next two lines fix the form and the draft mode. Every `\input` is replaced by the file that it names. The pilots' and the simulator's numbers stand in it as the analysis builds them from `results/`. The text of every comment is gone; a comment after code leaves its `%` sign, so that the end of the line gives no space. |
+| `arxiv/main.tex` | ONE file for a plain `pdflatex main.tex`: the arXiv form without draft marks. Its first line is `\pdfoutput=1`, its second line fixes the form, and its third line is `\def\kshowmode{off}` (see "The names" below). Every `\input` is replaced by the file that it names. The pilots' and the simulator's numbers stand in it as the analysis builds them from `results/`. The text of every comment is gone; a comment after code leaves its `%` sign, so that the end of the line gives no space. |
 | `arxiv/main.bbl` | The bibliography of `DRAFT=off ./build.sh arxiv`, as BibTeX wrote it, so that no BibTeX run is needed. Its first line is the comment that the IEEEtran style writes. |
 
-These two files are the ones to upload once the script strips the text
-that does not print. Until then, upload neither. To write them again after
+These two files are the ones to upload. The paper itself still prints one
+open bracket, `[AI system, vendor and version]` in its section on the use
+of AI, which the authors fill in first. To write the two files again after
 a change to the text, build the arXiv form and run the script:
 
 ```
@@ -73,24 +75,69 @@ suite, with no TeX.
 What was tried: in a folder that held only these two files, three plain
 runs of `pdflatex main.tex` in the TeX image of this folder, with no
 network, ended with exit code 0 and with no undefined reference or
-citation. The PDF had 15 pages, and its extracted text was equal to the
-text of the tracked `main.pdf`, line for line. What was not tried: arXiv's
-own TeX system.
+citation. The PDF had 22 pages, and its extracted text was equal to the
+text of the tracked `main.pdf`, line for line. The pages of that PDF draw
+the same as the pages of a source that was written without the strip and
+built the same way (compared by their decoded content streams). What was
+not tried: arXiv's own TeX system.
 
-What the file still holds and does not print, by kind:
+**What the script takes out.** Text that the arXiv form with draft marks
+off does not print: the first argument of `\pending` and `\pendingblock`,
+the arguments of `\pendingnote`, `\draftnote` and `\draftonly`, the notes
+of `\ranset`, and the legend `\pendinglegend`; the branch that is not taken
+of each switch macro (`\cond`, `\condneeds`, `\condslot`, `\condrowdef`,
+`\ifran`, `\kpilot`, `\kformof` and its forms, `\knoaws`, `\kmixed`, and
+the "not run" branch of the slot macros); the dead branch of each
+conditional whose state is fixed in this form (`\ifdraftmarks`, `\ifanon`,
+`\ifarxiv`, `\ifknumbers` and the switches set from them); the body of a
+macro that nothing calls after that; and an argument that its macro no
+longer uses. The call stays and its argument is empty, so TeX expands the
+same tokens as before.
 
-- The arguments of the draft macros: `\pending`, `\pendingblock`,
-  `\pendingnote`, `\draftnote`, `\draftonly`, the notes of `\ranset`, and
-  the legend `\pendinglegend`. With draft marks off these macros print
-  their text alone, or nothing. Their other arguments are in the file:
-  claim ids, the experiment that settles a claim, what a number rests on
-  today, and notes.
-- The branches of the switch macros that this form does not print: `\cond`,
-  `\condslot`, `\condneeds`, `\knoaws` and `\kpilot`. They hold the text
-  for runs that did not happen.
+**What it leaves.** A macro whose branch prints in this form (`\arxivonly`,
+`\roomy`, `\sparetext`, `\notran`, `\limrow`). A conditional that changes
+while TeX runs or that tests a value (`\ifkstrict`, `\ifx`, `\ifnum`,
+`\ifcsname`). A macro whose name the text builds with `\csname`. The values
+of the two numbers files, also those that no sentence reads. The two error
+messages for a missing value.
 
-arXiv publishes the source that it gets. Do not upload these files before
-`make_arxiv.py` strips this text. The script does not strip it yet.
+**The names.** After the strip the script gives other names to the macros
+and to the colour whose names told of a working state: `\pending` is
+`\kplain`, `\pendingnote` is `\kvoid`, `\draftonly` is `\kvoidarg`,
+`\ifdraftmarks` is `\ifkshow`, the colour `pendingcolor` is `ktextcolor`,
+and so on by one fixed map of 17 control words and one colour name
+(`RENAME` in `make_arxiv.py`). In this form these macros print their text
+alone, or nothing. So the third line of `arxiv/main.tex` is
+`\def\kshowmode{off}`. The script stops when a new name is in the text
+already or when the text builds such a name with `\csname`.
+
+The script works out each switch from the text. It stops when a line that
+sets one of these switches is not the line that it knows, or when the text
+reads a numbers file: then change `GUARD_LINES` and the rules in
+`make_arxiv.py` together with the switch. The script also has a rule for
+`\ifearlierall`, the switch of an earlier form of the appendix of earlier
+runs; no source sets it now. `tests/test_paper_arxiv.py` fails when the
+tracked file holds a draft note, a branch that does not print or a dead
+branch.
+
+**Two rules of the sources keep the two builds equal page for page.** TeX
+makes a space of the end of the last line of a file that it reads, and one
+more of the end of the line that reads the file. The standalone source has
+one line end there, so one space. Two spaces are not one: TeX takes only
+the last one away at the end of a paragraph.
+
+- A line that reads a picture ends with a `%` sign:
+  `\centering\input{figures/<name>.tikz}%`. Without the sign the picture
+  stands half a space left of the centre, and under a picture as wide as
+  the column the second space gives an empty line.
+- Each line of `main.tex` that reads a section file ends with a `%` sign:
+  `\input{sections/<name>}%`. Without the sign the last paragraph of a
+  section ends in two spaces, and its last line is set tighter when it is
+  nearly full. `check_sources.py` and `make_bib.py` cut the comment before
+  they look for the `\input`, so they still follow the line.
+
+With both rules in place, every page of the tracked `main.pdf` and of the
+PDF built from the two files of `arxiv/` alone is equal as an image.
 
 ## Build
 
@@ -150,14 +197,33 @@ Sections: `0-abstract`, `1-introduction`, `2-floor` (the kernel-memory
 floor), `3-design`, `4-implementation`, `5-evaluation`, `6-threats`,
 `7-related-work`, `8-conclusion`, `9-ai-disclosure`, and for the arXiv version
 `appendix-a` (formulas), `appendix-b` (the related-work comparison table),
-`appendix-c` (the limits of Section VI in detail) and `appendix-earlier`
-(earlier single runs, made before the experiments of this paper on another
-host type; context only, and Section V-A points to it). By default
-`appendix-earlier` prints one table, the idle microVMs on a second host
-type. Its two other tables (earlier reload probes; agents as OS processes)
-and its paragraph "Not printed" are behind the switch `\ifearlierall` of
-`experiments.tex`, which is off: take the comment sign off the line
-`%\earlieralltrue` to print them. `SLOTS=all` does not turn it on.
+`appendix-c` (the limits of Section VI in detail) and the appendix of
+earlier runs. That appendix is the record of the runs of the earlier
+report (`paper-v0.0.1/` of the repository), which this paper supersedes.
+The runs were made before the experiments of this paper, on other hosts
+and with earlier code. They are not a second evaluation, no claim of the
+paper rests on them, and Section V-A points to them. `main.tex` reads the
+appendix as six files, each with its own `\input` line, because
+`check_sources.py` resolves an `\input` against the folder of the file
+that holds it:
+
+| File | What it holds |
+|---|---|
+| `appendix-earlier` | The opening: why the runs are printed, what a row is, a map of the four groups of runs, and how each relates to this paper |
+| `earlier-q1` | Idle microVMs on nested KVM: three tables and `figures/earlier-kernel.tikz` |
+| `earlier-q2` | A live vLLM server on one GPU: the sweep of eviction orders, the eviction counters, the reload probes and `figures/earlier-reload.tikz` |
+| `earlier-q3` | Coding agents as OS processes beside the server: the ramp, its load, four turns on two stacks, and `figures/earlier-ramp.tikz` |
+| `earlier-q4` | A mixed fleet of such agents: the fleet table, the evictions by phase and `figures/earlier-fleet.tikz` |
+| `appendix-earlier-end` | "Not Printed": what the earlier report or its results files give and the appendix leaves out |
+
+Every number of these files has a `% src:` line that names its results
+file. From the repository's root,
+`python3 -m analysis.earlier --results results --out <folder>` computes
+each one again and writes the text of the four pictures. Tests of the unit
+suite (`tests/test_analysis_earlier*.py`) compare the `% src:` lines, the
+rows of the tables and the pictures with what that command gives. The
+appendix has no switch: the arXiv form always prints all of it, and the
+conference form prints none of it.
 Every experiment of the plan has a table. Until the rows of its run are
 back, the table prints the pilot's values, each as a macro of the pilots'
 numbers file (see "The numbers of the pilots" below), or a placeholder such
@@ -568,6 +634,8 @@ Limits of the pin, stated plainly:
 
 `main.tex`, `sections/*.tex`, `references.bib`, `figures/architecture.tikz`
 (the source of Fig. 1, a TikZ picture that `sections/3-design.tex` reads),
+the four pictures of the appendix of earlier runs (`figures/earlier-*.tikz`,
+which `analysis/earlier.py` writes from `results/`),
 `Dockerfile`, `build.sh`, `check_sources.py`, `make_bib.py`, `bibkeys.py`,
 `test_bib_tools.py`, `make_arxiv.py`, `BUILD.md` and `.gitignore`, one
 build output, `main.pdf` (see "The tracked PDF"), and the two files of
@@ -663,8 +731,11 @@ claims publication.
   with every group of the second set on has three lines free. With `SLOTS=all` and
   rehearsal numbers of both kits the last page has 13 to 29 lines free. The
   draft build (`DRAFT=on`, no numbers file) is 15 pages. The arXiv version
-  is 15 pages in the form in which no run happened and 17 with every group
-  on. The page count moves with a few points of float height, so build the
+  is 22 pages in the form in which no run happened, the last one with two
+  references only. Before the appendix of
+  earlier runs had its four subsections it was 15 pages in that form and 17
+  with every group on; the form with every group on was not built again.
+  The page count moves with a few points of float height, so build the
   forms again after a change to a table or a figure.
 - One form is not held to the page limit: `DRAFT=off SLOTS=all` with no
   numbers file and `NoAws` set to `off`. It prints the pilot's text with a

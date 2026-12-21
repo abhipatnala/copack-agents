@@ -3,8 +3,9 @@
     python -m analysis.earlier --results results --out <folder>
 
 The old files lie at the top of ``results/``. One commit added them, before
-any kit ran, and no command of this package changes them. An appendix of
-the paper prints three tables from six of them:
+any kit ran, and no command of this package changes them. The appendix of
+earlier runs of the paper prints its tables and its pictures from them, in
+four subsections. This module holds the first table of three of them:
 
 - A1, the density runs on nested KVM: ``density_c_1024.summary.json`` and
   ``density_py.summary.json`` (one object for each mode: the harness's last
@@ -12,10 +13,18 @@ the paper prints three tables from six of them:
 - A2, the reload of offloaded KV against a prefill: ``vllm_stage0b_14b.csv``.
 - A3, the ramp of real agents: ``real_agent_stress.csv``.
 
+``recompute()`` then calls the module of each subsection, which adds its
+numbers to the same object: ``earlier_q1`` (idle microVMs, ids ``A11`` to
+``A17``), ``earlier_q2`` (a live vLLM server, ``A21`` to ``A23``),
+``earlier_q3`` (agents as OS processes, ``A32`` to ``A35``) and
+``earlier_q4`` (a mixed fleet, ``A41`` to ``A43``). The head of each module
+names its files.
+
 The command writes ``numbers_earlier.csv`` (for each number: its id, the
 printed value, the file, the row or field, and the raw value or the
-arithmetic) and ``earlier_rows.tex`` (the rows of the three tables, each
-table with the ``% src:`` lines that name its file and its values). Every
+arithmetic), ``earlier_rows.tex`` (the rows of the tables, each table with
+the ``% src:`` lines that name its file and its values) and the text of the
+four pictures that ``paper/figures/`` tracks (``earlier-*.tikz``). Every
 value is one row's or one field's, or plain arithmetic on them. Each of
 these runs is one run: there is no interval, and none is made.
 
@@ -31,6 +40,7 @@ import json
 import re
 import sys
 from dataclasses import dataclass, field
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 NUMBERS_COLUMNS = ("id", "printed", "file", "where", "raw")
@@ -71,6 +81,18 @@ class Earlier:
 
 def fmt_int(x: float) -> str:
     return f"{int(round(float(x))):,}"
+
+
+def fmt_half_up(x: float, places: int) -> str:
+    """A value with `places` decimals, rounded from its decimal text with a tie going up.
+
+    Python's own format rounds the binary form of the number, so the file's 24.65 would print as 24.6
+    and its 153.65 as 153.7. The decimal text of a field of a JSON file is the file's own text.
+    shortcut: only the disk use of the density files is printed through this function, the one field
+    with a tie that the binary form rounds down in today's files; use it at every format call of the
+    five modules when a file with another such tie is added.
+    """
+    return str(Decimal(repr(float(x))).quantize(Decimal(1).scaleb(-places), rounding=ROUND_HALF_UP))
 
 
 def _summary(results: Path, file: str) -> dict[str, dict]:
@@ -117,7 +139,7 @@ def density(results: Path, out: Earlier) -> None:
             out.note("A1", f"{tag}.peak_live", fmt_int(cs["peak_live_vms"]), file, f"[{mode}] coordinator_summary.peak_live_vms",
                      cs["peak_live_vms"])
             out.note("A1", f"{tag}.frozen", fmt_int(cs["frozen_vms"]), file, f"[{mode}] coordinator_summary.frozen_vms", cs["frozen_vms"])
-            out.note("A1", f"{tag}.disk_gib", f"{e['disk_delta_gb']:.1f}", file, f"[{mode}] disk_delta_gb", e["disk_delta_gb"])
+            out.note("A1", f"{tag}.disk_gib", fmt_half_up(e["disk_delta_gb"], 1), file, f"[{mode}] disk_delta_gb", e["disk_delta_gb"])
             checked = re.fullmatch(r"CAP_OK:(\d+)/(\d+)", str(e["status"]))
             if not checked:
                 raise EarlierError(f"results/{file}: the status of {mode} is not CAP_OK:<checked>/<sample>")
@@ -222,29 +244,55 @@ def ramp(results: Path, out: Earlier) -> None:
 
 
 def recompute(results_dir: Path | str) -> Earlier:
+    # The four modules import from this one, so this one imports them here and not at its head.
+    from analysis import earlier_q1, earlier_q2, earlier_q3, earlier_q4
+
     out, results = Earlier(), Path(results_dir)
     try:
         density(results, out)
+        earlier_q1.q1(results, out)
         reload_sweep(results, out)
+        earlier_q2.recompute(results, out)
         ramp(results, out)
+        earlier_q3.add(results, out)
+        earlier_q4.fleet(results, out)
+        earlier_q4.evictions(results, out)
     except (KeyError, TypeError, ZeroDivisionError) as e:  # a field or a column that a table needs is not in the file
         raise EarlierError(f"an old result file lacks a value that a table needs: {type(e).__name__}: {e}") from e
     return out
 
 
 def render_tex(out: Earlier) -> str:
+    from analysis import earlier_q1, earlier_q2
+
     lines = ["% Rows of the tables of the earlier single runs. Made by `python -m analysis.earlier` from results/.",
-             "% Do not edit: the values are the old files' own."]
-    for block in ("A1", "A2", "A3"):
+             "% Do not edit: the values are the old files' own. A block with no row is a paragraph of the text,",
+             "% or a table whose rows stand in a later block (the rows of A1 are among those of A11)."]
+    # The first subsection's blocks: a table or a paragraph. Its first table holds the rows of A1 with its own.
+    for block in earlier_q1.BLOCKS:
+        lines += [f"%% ---- {block} rows ----", *(out.rows[block] if block in earlier_q1.TABLES else []),
+                  *earlier_q1.src_lines(out, block), ""]
+    for block in ("A2", *earlier_q2.BLOCKS, "A3", "A32", "A34", "A41", "A43"):
         lines += [f"%% ---- {block} rows ----", *out.rows[block]]
         lines += [f"% src: results/{file} :: " + "; ".join(values) for file, values in out.sources.get(block, {}).items()]
         lines.append("")
     return "\n".join(lines)
 
 
-def write(out: Earlier, out_dir: Path | str) -> None:
+def pictures(results_dir: Path | str) -> dict[str, str]:
+    """The text of each tracked picture of the appendix, by its file name in paper/figures/."""
+    from analysis import earlier_q1, earlier_q2, earlier_q3, earlier_q4
+
+    results = Path(results_dir)
+    return {"earlier-kernel.tikz": earlier_q1.kernel_graph(results), earlier_q2.TIKZ_NAME: earlier_q2.reload_tikz(results),
+            earlier_q3.PICTURE: earlier_q3.ramp_picture(results), "earlier-fleet.tikz": earlier_q4.graph(results)}
+
+
+def write(out: Earlier, out_dir: Path | str, drawn: dict[str, str] | None = None) -> None:
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+    for name, text in (drawn or {}).items():
+        (out_dir / name).write_text(text, encoding="utf-8")
     (out_dir / "earlier_rows.tex").write_text(render_tex(out), encoding="utf-8")
     with (out_dir / "numbers_earlier.csv").open("w", newline="", encoding="utf-8") as fh:
         w = csv.DictWriter(fh, fieldnames=list(NUMBERS_COLUMNS), lineterminator="\n")
@@ -255,18 +303,22 @@ def write(out: Earlier, out_dir: Path | str) -> None:
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--results", default="results", help="the results folder with the old files at its top")
-    ap.add_argument("--out", required=True, help="the folder for numbers_earlier.csv and earlier_rows.tex")
+    ap.add_argument("--out", required=True, help="the folder for numbers_earlier.csv, earlier_rows.tex and the four pictures")
     args = ap.parse_args(argv)
     try:
-        out = recompute(args.results)
+        out, drawn = recompute(args.results), pictures(args.results)
     except (EarlierError, json.JSONDecodeError) as e:
         print(f"STOPPED: {e}", file=sys.stderr)
         return 2
-    write(out, args.out)
+    write(out, args.out, drawn)
     printed = sum(1 for n in out.numbers if n["printed"] != NOT_PRINTED)
     print(f"numbers_earlier.csv: {printed} printed numbers and {len(out.numbers) - printed} for context, from results/")
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    # The four modules import analysis.earlier. Run that module's main(), so that an error they raise is the class
+    # that main() catches, and not a second copy of it under the name __main__.
+    from analysis.earlier import main as _main
+
+    raise SystemExit(_main())
