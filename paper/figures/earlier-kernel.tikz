@@ -1,0 +1,81 @@
+% Kernel memory of the cgroup against the live VMs: one mark for each row of the
+% earlier density runs. Made by `python -m analysis.earlier_q1 --graph` from the
+% run files results/density_c_1024.csv, density_c_1024_v22_smart.csv, density_py.csv
+% and density_py_v22_smart.csv. Do not edit: a test compares this file with the
+% command's text. A TikZ picture for one column; it reads no other file. The
+% appendix reads it with \input inside the figure; the \input does not stand alone
+% on its line there, so check_sources.py does not read the coordinates as numbers
+% of the paper. Each list below holds the rows of one mode as live VMs/kernel
+% memory in MiB, as the run file has them. Both axes are logarithmic: the picture
+% itself takes the logarithm, so that x and y are in decades. Black marks are the
+% C guest, grey marks the Python guest.
+\begin{tikzpicture}[x=2.7cm,y=1.7cm,font=\sffamily\scriptsize,
+  qbox/.style={draw,rectangle,inner sep=0pt,minimum size=2.8pt,line width=0.4pt},
+  qboxf/.style={qbox,fill},
+  qring/.style={draw,circle,inner sep=0pt,minimum size=3.8pt,line width=0.4pt},
+  qdot/.style={fill,circle,inner sep=0pt,minimum size=2pt},
+  qplus/.style={inner sep=0pt,font=\sffamily\scriptsize},
+  qcross/.style={inner sep=0pt,font=\sffamily\scriptsize}]
+\draw[black!70] (0.4,0.55) -- (3.05,0.55);
+\draw[black!70] (0.4,0.55) -- (0.4,3.6);
+\foreach \t/\l in {3/3,10/10,30/30,100/100,300/300,1000/{1,000}}
+  \draw[black!70] ({log10(\t)},0.55) -- ++(0,-2pt) node[below,inner sep=2pt] {\l};
+\foreach \t/\l in {10/10,30/30,100/100,300/300,1000/{1,000},3000/{3,000}}
+  \draw[black!70] (0.4,{log10(\t)}) -- ++(-2pt,0) node[left,inner sep=2pt] {\l};
+\node at (1.72,0.18) {Live VMs in the row};
+\node[rotate=90] at (-0.02,2.15) {Kernel memory (MiB)};
+% results/density_c_1024.csv, S0_noswap_unique
+\foreach \n/\k in {8/27.0,3/10.4}
+  \node[qbox,black] at ({log10(\n)},{log10(\k)}) {};
+% results/density_c_1024.csv, S0_noswap_golden
+\foreach \n/\k in {8/25.7,16/51.3,24/76.9,32/102.5,48/153.8,64/204.9,96/307.4,122/390.8}
+  \node[qboxf,black] at ({log10(\n)},{log10(\k)}) {};
+% results/density_c_1024.csv, S1_swap_8g_golden
+\foreach \n/\k in {8/25.7,16/51.3,24/76.9,32/102.6,48/153.8,64/205.0,96/307.5,128/410.1,192/615.2,256/820.1,315/1009.3}
+  \node[qring,black] at ({log10(\n)},{log10(\k)}) {};
+% results/density_c_1024.csv, S2_swap_32g_golden
+\foreach \n/\k in {8/25.7,16/51.3,24/76.9,32/102.5,48/153.8,64/205.0,96/307.5,128/410.1,192/615.2,256/820.1,384/1230.0,512/1640.0,768/2459.9,897/2873.1}
+  \node[qdot,black] at ({log10(\n)},{log10(\k)}) {};
+% results/density_c_1024.csv, V2_uffd_noswap
+\foreach \n/\k in {8/26.5,16/53.0,24/79.5,32/106.1,48/159.0,64/212.1,88/289.6,95/312.8,97/319.8,96/316.9,96/317.4,96/318.1,96/319.3,96/320.7,76/256.4}
+  \node[qplus,black] at ({log10(\n)},{log10(\k)}) {$+$};
+% results/density_c_1024.csv, V2_smart_uffd_noswap
+\foreach \n/\k in {8/26.6,16/53.1,24/79.7,32/104.2}
+  \node[qcross,black] at ({log10(\n)},{log10(\k)}) {$\times$};
+% results/density_c_1024_v22_smart.csv, V2_smart_uffd_noswap
+\foreach \n/\k in {8/26.6,16/53.1,24/79.5,32/106.1,48/159.0,64/212.0,93/306.0,100/329.4,99/326.5,100/330.4,100/331.0,98/325.3,98/327.0,98/328.6,79/265.9}
+  \node[qcross,black] at ({log10(\n)},{log10(\k)}) {$\times$};
+% results/density_py.csv, S0_noswap_unique
+\foreach \n/\k in {8/14.1,16/28.2,24/42.2,26/45.8}
+  \node[qbox,black!45] at ({log10(\n)},{log10(\k)}) {};
+% results/density_py.csv, S0_noswap_golden
+\foreach \n/\k in {8/14.0,16/27.9,24/41.7,32/55.5,48/83.2,64/110.9,96/166.2,119/206.0}
+  \node[qboxf,black!45] at ({log10(\n)},{log10(\k)}) {};
+% results/density_py.csv, S1_swap_8g_golden
+\foreach \n/\k in {8/13.6,16/27.5,24/41.3,32/55.2,48/82.8,64/110.5,96/165.8,128/221.1,192/331.6,256/442.2,305/526.9}
+  \node[qring,black!45] at ({log10(\n)},{log10(\k)}) {};
+% results/density_py.csv, V2_uffd_noswap
+\foreach \n/\k in {8/14.8,16/29.5,24/44.2,32/58.9,48/88.3,64/117.7,69/127.0,69/127.2,69/127.4,69/127.8,70/130.1,70/130.8,84/155.1}
+  \node[qplus,black!45] at ({log10(\n)},{log10(\k)}) {$+$};
+% results/density_py.csv, V2_smart_uffd_noswap
+\foreach \n/\k in {8/17.1,16/31.7,24/45.1,32/59.8,48/88.5,64/117.9,67/123.5,67/124.0,68/124.6,67/123.2,68/125.9,67/126.7,78/145.6}
+  \node[qcross,black!45] at ({log10(\n)},{log10(\k)}) {$\times$};
+% results/density_py_v22_smart.csv, V2_smart_uffd_noswap
+\foreach \n/\k in {8/14.8,16/29.5,24/44.2,32/58.9,48/88.4,60/110.8,60/110.7,60/110.7,60/111.2,60/110.3,61/113.0,60/113.5,70/131.1}
+  \node[qcross,black!45] at ({log10(\n)},{log10(\k)}) {$\times$};
+% the legend
+\node[qbox] at (1.88,1.90) {};
+\node[anchor=west,inner sep=1pt] at (1.95,1.90) {no swap, fresh boot};
+\node[qboxf] at (1.88,1.73) {};
+\node[anchor=west,inner sep=1pt] at (1.95,1.73) {no swap};
+\node[qring] at (1.88,1.56) {};
+\node[anchor=west,inner sep=1pt] at (1.95,1.56) {8 GiB swap};
+\node[qdot] at (1.88,1.39) {};
+\node[anchor=west,inner sep=1pt] at (1.95,1.39) {32 GiB swap};
+\node[qplus] at (1.88,1.22) {$+$};
+\node[anchor=west,inner sep=1pt] at (1.95,1.22) {freeze and exit};
+\node[qcross] at (1.88,1.05) {$\times$};
+\node[anchor=west,inner sep=1pt] at (1.95,1.05) {clustered reads, A and B};
+\node[anchor=west,inner sep=1pt] at (1.84,0.88) {black: C guest};
+\node[anchor=west,inner sep=1pt,black!45] at (1.84,0.72) {grey: Python guest};
+\end{tikzpicture}

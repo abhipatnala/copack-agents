@@ -1,0 +1,45 @@
+% The earlier reload probes of the 14B model: the time of the cold prefill
+% and of the reload of each probe, against the nominal context size, for
+% the two sizes of the CPU buffer. One mark for each request.
+% Made by `python -m analysis.earlier_q2` from results/vllm_stage0b_14b.csv.
+% Do not edit: a test compares this file with what the command writes.
+% Every plotted value stands in a \reloadseries line below,
+%   \reloadseries{place in the legend}{buffer in GiB}{cold or reload}
+%                {a or b: the first or the second buffer size of the file}
+%                {context in thousands of tokens/time in s, ...}
+% The marks of the two buffer sizes stand side by side at each context
+% size, so that equal times do not hide each other. A line only joins the
+% marks of one series.
+% A TikZ picture for one column. The appendix reads it with \input inside
+% the figure; the \input does not stand alone on its line there, so
+% check_sources.py does not read the values and tick labels below as
+% numbers of the paper. x is the context in thousands of tokens, y is a
+% time in s.
+\tikzset{probe cold/.style={densely dashed},probe reload/.style={solid},
+  probefill cold/.style={fill=white},probefill reload/.style={fill=black},
+  probeshift a/.style={xshift=-2pt},probeshift b/.style={xshift=2pt}}
+\newcommand{\probemarka}[2]{\draw[probefill #1,line width=0.5pt] #2 circle (1.5pt);}
+\newcommand{\probemarkb}[2]{\draw[probefill #1,line width=0.5pt] #2 ++(-1.4pt,-1.4pt) rectangle ++(2.8pt,2.8pt);}
+\newcommand{\reloadseries}[5]{%
+  \begin{scope}[probeshift #4]
+  \foreach \x/\y [remember=\x as \px (initially 0),remember=\y as \py (initially 0),count=\i] in {#5} {
+    \ifnum\i>1 \draw[probe #3,black!55,line width=0.5pt] (\px,\py) -- (\x,\y);\fi}
+  \foreach \x/\y in {#5} {\csname probemark#4\endcsname{#3}{(\x,\y)}}
+  \end{scope}
+  \draw[probe #3,black!55,line width=0.5pt] (1.2,{20.6-1.9*#1}) -- ++(16pt,0);
+  \csname probemark#4\endcsname{#3}{(1.2,{20.6-1.9*#1}) ++(8pt,0)}
+  \node[anchor=west,inner sep=0pt,xshift=20pt] at (1.2,{20.6-1.9*#1}) {#3, #2\,GiB buffer};}
+\begin{tikzpicture}[x=0.23cm,y=0.17cm,font=\sffamily\scriptsize]
+\draw[black!70] (0,0) -- (27.5,0);
+\draw[black!70] (0,0) -- (0,21.5);
+\foreach \c/\l in {8.192/{8,192},16.384/{16,384},24.576/{24,576}}
+  \draw[black!70] (\c,0) -- ++(0,-2pt) node[below,inner sep=2pt] {\l};
+\foreach \s in {0,5,10,15,20}
+  \draw[black!70] (0,\s) -- ++(-2pt,0) node[left,inner sep=2pt] {\s};
+\node at (13.75,-3.7) {Context size (tokens, nominal)};
+\node[rotate=90] at (-3.2,10.75) {Time of one request (s)};
+\reloadseries{0}{2.0}{cold}{a}{8.192/4.8873,16.384/10.5782,24.576/17.3786}
+\reloadseries{1}{6.0}{cold}{b}{8.192/5.1771,16.384/10.6269,24.576/17.1524}
+\reloadseries{2}{2.0}{reload}{a}{8.192/2.1769,16.384/13.4646,24.576/19.9623}
+\reloadseries{3}{6.0}{reload}{b}{8.192/2.1674,16.384/4.0922,24.576/6.0105}
+\end{tikzpicture}

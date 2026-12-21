@@ -82,7 +82,7 @@ Swap & & Live VMs & Stopped by & Swap in & Kernel \\
 % Section III.
 \ifkswapplot
 \begin{figure}[t]
-  \centering\input{figures/swap-plot.tikz}
+  \centering\input{figures/swap-plot.tikz}%
   \caption{The stops of Table~\ref{tab:swap} against the swap size. A bar joins the smallest and the largest run of a size. With no swap it is the bracket of two harness rows. Filled marks stopped with swap full, and open marks at the kernel-memory floor. The lines are the cost model with its own inputs, as in the text: the memory limit plus the swap, over \pv{ModelSwappablePerVm} plus \pv{ModelKernelPerVm}\,MiB for each VM (dashed), and the memory limit over \pv{ModelKernelPerVm}\,MiB (dotted).}
   \label{fig:swapplot}
 \end{figure}
