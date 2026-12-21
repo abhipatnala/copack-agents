@@ -30,8 +30,8 @@
 \fi
 \limrow{Burst}{Many wakes at once}{The cost of the admission reserve is not known, and no run on a real host has tested the admission bound.}
 \limrow{Cycles}{Freeze and wake repeated on one sandbox}{The size of a woken VM is not set against one that was never frozen.}
-\limrow{Faults}{A fault that is injected on a real host}{The commit is tested by kills and by a model of power loss, on stand-in VMs only.}
-\ifran{Loss}{\limadd{A freeze that is durable before the kill}{What a safer order costs is not known.}}{\limadd{The time for which the last pages are at risk; a freeze that is durable before the kill}{A crash in that time loses the agent's last live period, and what a safer order costs is not known.}}
+\limrow{Faults}{A fault that is injected on a real host; a restart over frozen agents}{The commit is tested by kills and by a model of power loss, on stand-in VMs only. No run restarted a coordinator or a host.}
+\ifran{Loss}{\limadd{A freeze that is durable before the kill}{What a safer order costs is not known.}}{\limadd{The time for which the last pages are at risk; a freeze that is durable before the kill}{A merge that fails in that time loses the agent's last live period; after a crash of the host the default start-up starts the agent again from the golden snapshot. What a safer order costs is not known.}}
 \ifkspare\limadd{The freeze on a stable snapshot interface}{Firecracker's document for the version that we ran calls its snapshots a developer preview~\cite{firecracker2026snapshotdocv111}.}\fi
 \limrow{Map}{The next command under the freeze and under swap}{We do not know where the freeze wins.}
 % --- Both sides on one host -------------------------------------------------
@@ -58,7 +58,7 @@
 % src: code:benchmarks/density_stress.py :: 16
 % src: derived :: 128
 
-\textbf{What is not measured.} Table~\ref{tab:limits} lists it. \ifarxiv Apart from the earlier runs of Appendix~\ref{app:earlier}, which are no result of this paper, every\else Every\fi{} memory result comes from one host class, one kernel and one Firecracker version, and each GPU experiment from one GPU type. \notran{Onehost}{The one-host pilot is not among the memory results: it ran its microVMs on \texttt{g4dn.metal}, and the memory runs used \texttt{c5d.metal}. }The Lambda MicroVMs reference\notran{Tuned}{, the runs with changed swap settings} and the hole-punch test of the CPU tier are pilots of one run.
+\textbf{What is not measured.} Table~\ref{tab:limits} lists it. \ifarxiv Apart from the earlier runs of Appendix~\ref{app:earlier}, which are no result of this paper, every\else Every\fi{} memory result comes from one host class, one kernel and one Firecracker version, and each GPU experiment from one GPU type. \notran{Onehost}{\arxivonly{The one-host pilot is not among the memory results: it ran its microVMs on \texttt{g4dn.metal}, and the memory runs used \texttt{c5d.metal}. }}The Lambda MicroVMs reference\notran{Tuned}{, the runs with changed swap settings} and the hole-punch test of the CPU tier are pilots of one run.
 
 \begin{table*}[t]
 \centering
