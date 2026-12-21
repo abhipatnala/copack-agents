@@ -1,16 +1,24 @@
-# CoPack-Agents (`v0.0.1`)
+# CoPack-Agents
 
 [![CI](https://github.com/abhipatnala/copack-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/abhipatnala/copack-agents/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 
-**`copack-agents` (`v0.0.1`)** is a Linux research prototype for packing stateful AI agents alongside a local `vLLM 0.35.0` server when both share the same tight physical RAM pool and local NVMe SSD (motivated by single-GPU Linux servers and future unified-memory workstations such as NVIDIA DGX Spark and AMD Strix Halo).
+**`copack-agents`** is a Linux research prototype for packing stateful AI agents alongside a local `vLLM 0.35.0` server when both share the same tight physical RAM pool and local NVMe SSD (motivated by single-GPU Linux servers and future unified-memory workstations such as NVIDIA DGX Spark and AMD Strix Halo). It is the code and the data of the paper *Freeze and Exit: Parking Idle Agent MicroVMs Beside a Local LLM Server*.
 
-It combines a zero-swap Firecracker microVM memory coordinator, four small C11 memory/paging helpers, a lock-free shared-memory phase table, an out-of-tree `vLLM 0.35.0` KV-cache eviction plugin, and a deadline key for `vLLM`'s request queue (label `vft` in code and result rows).
+The paper studies one question first: where does the plain way to pack idle agent sandboxes stop? That way keeps each Firecracker microVM alive and lets Linux swap its memory out. The paper measures a floor of host-kernel memory that swap leaves in RAM for each live VM. Then it describes CoPack, which *freezes* an idle microVM: it ends the VM process and keeps the pages that the guest wrote as a delta over one base image. A table of agent phases connects the sandboxes to the KV cache of the LLM server. The measurements are pilots on AWS and a study in a simulator ([Results](#results-pilots-on-aws-and-a-simulator)).
 
-> **Technical Report & Runbook:** [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [BibTeX](paper/references.bib)) &middot; [Replication Guide](docs/REPLICATION_GUIDE.md) &middot; [Kits and their code versions](docs/kits.md)
+The code combines a zero-swap Firecracker microVM memory coordinator, four small C11 memory/paging helpers, a lock-free shared-memory phase table, an out-of-tree `vLLM 0.35.0` KV-cache eviction plugin, and a deadline key for `vLLM`'s request queue (label `vft` in code and result rows). The package version is still `0.0.1`.
 
-This file has two parts. The first part is the design, the recorded results of `v0.0.1` and the [Quickstart](#quickstart). The second part starts at [Checks](#checks). It tells you how to check the tree, set up a host, start each kind of run and read a result row. [What ran on a real host](#what-ran-on-a-real-host) gives the limits of the second part.
+> **Paper:** [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [BibTeX](paper/references.bib) | [how to build it](#the-paper))
+>
+> **arXiv source:** [paper/arxiv/main.tex](paper/arxiv/main.tex) with [paper/arxiv/main.bbl](paper/arxiv/main.bbl): one TeX file of the same PDF for a plain `pdflatex main.tex`, written by `paper/make_arxiv.py`. It is not ready for an upload to arXiv yet ([paper/BUILD.md](paper/BUILD.md), "The arXiv source").
+>
+> **Earlier version:** the technical report of `v0.0.1`, [paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf). The paper supersedes it. [Earlier runs](#7-earlier-runs-of-v001-on-a-second-host-type) says what the paper keeps of its runs.
+>
+> **Guides:** [Replication Guide](docs/REPLICATION_GUIDE.md) of the `v0.0.1` runs &middot; [Kits and their code versions](docs/kits.md)
+
+This file has two parts. The first part is the design, the results and the [Quickstart](#quickstart). The second part starts at [Checks](#checks). It tells you how to check the tree, set up a host, start each kind of run and read a result row. [What ran on a real host](#what-ran-on-a-real-host) gives the limits of the second part.
 
 ## What is in each folder
 
@@ -25,8 +33,8 @@ This file has two parts. The first part is the design, the recorded results of `
 | `results/` | The recorded result files of `v0.0.1`. `results/archive/` holds older runs. A new run writes under `results/runs/<experiment id>/`. |
 | `results/aws-pilots/` | The result files of the pilots that ran on AWS on 18 and 19 December 2026 (UTC). Its own `README.md` says what each file is. |
 | `results/kv-sim-study46/` | The rows of a study of the eviction order in the KV-cache simulator: 46 settings and 10 seeds. Each value is from a simulator, with no GPU and no drive. Its own `README.md` names the command that makes the rows. |
-| `paper/` | The earlier technical report, its figures and the scripts that build them. |
-| `paper-ieee/` | The paper in the IEEE conference class, with its own build script and `BUILD.md`. |
+| `paper/` | The paper in the IEEE conference class, with its own build script and `BUILD.md`. `main.pdf` is its arXiv form, with the appendices. |
+| `paper-v0.0.1/` | The earlier version of the paper: the technical report of `v0.0.1`, its figures and the scripts that build them. |
 | `docs/` | The replication guide of the recorded runs, and the kits table. |
 | `tests/` | The test suite. `tests/test_scheduler.py` holds the 27 scheduler tests of `v0.0.1`. |
 
@@ -34,52 +42,185 @@ This file has two parts. The first part is the design, the recorded results of `
 
 ## Problem Summary
 
-Running stateful AI agents and a local LLM on one tight-RAM Linux host exposes three failure modes in stock Linux and stock `vLLM 0.35.0`:
+Running stateful AI agents and a local LLM on one tight-RAM Linux host raises three problems in stock Linux and stock `vLLM 0.35.0`. The paper measures the first one on real hosts. For the other two it has one pilot, a simulator and a proof. Each number below is a pilot number: it comes from one run of a setting, or from a few, and it has no interval. [Results](#results-pilots-on-aws-and-a-simulator) has each number with its limits and its source.
 
-1. **Swap runs out of RAM due to kernel metadata.** Linux swap pages out anonymous guest memory, but idle microVMs stay alive as host processes whose page tables, KVM structures, and slab caches cannot be swapped. Inside a strict `5.0 GiB` cgroup v2 cap, even `32 GiB` of NVMe swap hits OOM at `N = 905` calibrated microVMs because kernel metadata alone reaches `2.81 GiB` (`56.1%` of the cap).
-2. **`vLLM` KV eviction is blind to agent state, and undersized CPU staging buffers thrash.** Default LRU eviction treats KV blocks from destroyed sandboxes the same as active turns. Separately, when `cpu_bytes_to_use` is smaller than `1.25×` a single prompt's KV footprint (`4.50 GiB` for `Qwen2.5-Coder-14B-AWQ` at 24k tokens, 48 layers), NVMe reloads run slower than cold recomputation (`0.79×–0.87×`).
-3. **Static priority queues can delay long-context Turn-0 agents.** `vLLM`'s `--scheduling-policy priority` assigns a fixed arrival integer and never re-ages queued requests. Under mixed fleets (short 2-turn tasks alongside 22k-token multi-step runs), with static shortest-prefill-first scheduling, continuous short arrivals can delay heavy Turn-0 requests past HTTP timeouts.
+1. **Swap leaves the host-kernel memory of each idle microVM in RAM.** Linux swap pages out anonymous guest memory. But an idle microVM stays alive as a host process, and its page tables, KVM structures and slab caches stayed in RAM in the pilots. On `c5d.metal`, each live idle VM held `3.22 MiB` of host-kernel memory (the mean of `13` baseline runs, for one guest size, untuned swap and a limit of `65,536` open files). In a cgroup v2 limit of `5,120 MiB`, the swap baseline stopped in one of two ways. In the `5` runs with `8`, `32` or `48 GiB` of swap, it stopped because swap was full. In the `7` runs with `64 GiB` of swap or more, the first OOM kill came with swap not full, at `1,568` to `1,584` live VMs. Kernel memory was then `98.7%` to `99.6%` of the limit. So swap does pack idle VMs, and more swap packs more of them, up to that floor.
+2. **`vLLM` KV eviction is blind to agent state, and a small CPU staging buffer can make a reload slower than a prefill.** Default LRU eviction treats KV blocks from destroyed sandboxes the same as active turns. Separately, offload pays only where a reload of a prompt's KV is faster than a prefill from an empty cache. In the pilot on `g6.8xlarge` (one run for each cell), with a CPU tier of `2.0 GiB` the reloads of prompts of `16,384` and `24,576` tokens ran at `0.89×` and `0.93×` the speed of the prefill. With `6.0 GiB` they ran `4.50×` and `4.28×` faster. The pilot timed two tier sizes, with one reload at a time, so it gives no rule for the size of the buffer. An eviction order that reads the phase of the agent ran only in a simulator.
+3. **A static priority puts no limit on how often later requests go ahead of an earlier one.** `vLLM`'s `--scheduling-policy priority` takes one priority integer for each request and never re-ages a queued request. With a key such as shortest prefill first, each later short request can go ahead of an earlier long one. For its deadline key, the paper proves a bound on this overtaking. It measures no effect of the key, and no run of the paper timed a request that such a queue delayed.
 
 ---
 
 ## System Overview
 
-![CoPack-Agents Architecture](paper/figures/fig1_architecture.svg)
+This part describes the code. [Results](#results-pilots-on-aws-and-a-simulator) says which parts of it the paper measures on a real host: the freeze is, and the phase table, the eviction order, the deadline key, the I/O gate and the disk-quota GC are not.
 
-`copack-agents` (`v0.0.1`) targets these bottlenecks on Linux (`cgroup v2`, `userfaultfd`, `O_DIRECT`, `vLLM 0.35.0`) with zero external Python runtime dependencies, no turn-count hints, and no artificial concurrency caps:
+`copack-agents` targets these bottlenecks on Linux (`cgroup v2`, `userfaultfd`, `O_DIRECT`, `vLLM 0.35.0`) with zero external Python runtime dependencies, no turn-count hints, and no artificial concurrency caps:
 
-- **Zero-swap dirty-page freeze/thaw (`copack_agents/fc_coordinator.py`, `csrc/`):** MicroVMs fork from one shared read-only golden snapshot with fresh guest entropy (`PUT /entropy`). Under memory pressure, the coordinator kills the idle VM process immediately (reclaiming 100% of guest RAM and kernel page tables) and merges only changed 4 KiB dirty pages into sparse `mem.delta` via `merge_diff` (buffered `pwrite` + `fdatasync` + `POSIX_FADV_DONTNEED`, with a validated `.h128` golden-hash filter; `--direct` is opt-in). On restore, `uffd_daemon` faults back touched pages via `userfaultfd` and `O_DIRECT` (with optional 32 KiB clustering and hot-set prefetching).
-- **Hard RAM admission (`copack_agents/active_set.py`):** `SplitPhaseMemoryBudget` admits sandboxes only when `current + inflight + tool_burst + observed_VmRSS` stays within a Linux PSI-scaled cgroup v2 headroom cap.
-- **Lock-free phase table & `auto_belady` KV eviction (`copack_agents/phase_shm.py`, `copack_agents/vllm_phase_policy.py`):** A 256 KiB seqlock shared-memory table (`PhaseMapSHM`) publishes live agent phases (`CLOSED`, `IDLE`, `THINKING`, `ACTING`) to `vLLM`. `PHASE_CLOSED` is emitted strictly on `destroy_agent()` (and pruned from `SHARED` owner sets). The `vLLM` plugin computes quantized time-to-reuse estimates from observed queue-wait and tool-duration EWMAs. `auto_belady` is the label of this mode in code and result rows: the rule estimates the next request of an agent, not the next use of a block, and it makes no optimality claim.
+- **Zero-swap dirty-page freeze/thaw (`copack_agents/fc_coordinator.py`, `csrc/`):** MicroVMs fork from one shared read-only golden snapshot with fresh guest entropy (`PUT /entropy`). Under memory pressure, the coordinator first pauses an idle VM and takes a diff snapshot: the VM state and the pages that the guest wrote since the last snapshot. Then it ends the VM process, which returns the guest memory and the page tables to the memory limit. The dirty pages stay in RAM until the merge commits them. In the pilots a frozen VM kept a small rest of kernel memory ([part 2 of the results](#2-the-freeze-under-the-same-limit-c5dmetal)). The merge writes only the changed 4 KiB dirty pages into sparse `mem.delta` via `merge_diff` (buffered `pwrite` + `fdatasync` + `POSIX_FADV_DONTNEED`, with a validated `.h128` golden-hash filter; `--direct` is opt-in). On restore, `uffd_daemon` faults back touched pages via `userfaultfd` and `O_DIRECT` (with optional 32 KiB clustering and hot-set prefetching).
+- **RAM admission (`copack_agents/active_set.py`):** `SplitPhaseMemoryBudget` admits sandboxes only when `current + inflight + tool_burst + observed_VmRSS` stays within a Linux PSI-scaled cgroup v2 headroom cap. The paper calls this check an earlier form: it guards only sandboxes that are OS processes, and not microVMs. For a microVM, a wake or a first start waits until the memory in use and the reserves of the starts fit under a fixed share of the memory limit. That rule bounds how many VMs start at once, and not the memory of the VMs that run.
+- **Lock-free phase table & `auto_belady` KV eviction (`copack_agents/phase_shm.py`, `copack_agents/vllm_phase_policy.py`):** A 256 KiB seqlock shared-memory table (`PhaseMapSHM`) publishes live agent phases (`CLOSED`, `IDLE`, `THINKING`, `ACTING`) to `vLLM`. `PHASE_CLOSED` is emitted strictly on `destroy_agent()` (and pruned from `SHARED` owner sets). The `vLLM` plugin computes quantized time-to-reuse estimates from observed queue-wait and tool-duration EWMAs. `auto_belady` is the label of this mode in code and result rows: the rule estimates the next request of an agent, not the next use of a block, and it makes no optimality claim. Two rules have a name here. `auto_belady` is the earlier form, which Appendix A of the paper gives in full. `phase_eta_v1` is the later level: it is the eviction order that the paper describes, and the one that ran in the simulator.
 - **Deadline key (label `vft`) & per-agent `cache_salt` (`copack_agents/priority_proxy.py`):** Sets each request's `vLLM` priority integer once, at submission, to its arrival time in monotonic wall-clock milliseconds plus a size term capped at `20 s`, minus two bounded bonuses (`5 s` for a warm session, and a credit for earlier delays). `vLLM` then serves the earliest deadline first, and arrival cut-in inside its static priority queue is bounded to `50 s` at the default settings, a bound that limits who may go ahead, not how long a request waits, and that holds only when one helper stamps every request once. This is not a virtual finish time: it keeps no account of the service an agent has received, so it gives no fairness among agents. The helper also sets a 128-bit per-agent `HMAC-SHA256` `cache_salt`, which stops prefix reuse across agents: a mitigation, not an isolation boundary.
-- **Shared NVMe coordination (`copack_agents/io_gate.py`, `copack_agents/nvme_kv_gc.py`):** A 64-byte atomic shared-memory I/O gate pauses background sandbox checkpoint writes during active `vLLM` KV prefills, and an `st_mtime`-based disk-quota GC keeps NVMe KV cache growth bounded (recorded `0` deletions in our runs since disk usage peaked at `23.9%` of the drive).
+- **Shared NVMe coordination (`copack_agents/io_gate.py`, `copack_agents/nvme_kv_gc.py`):** A 64-byte shared-memory I/O gate delays the SSD writes of a freeze while a request waits for its first token. The gate can delay a merge and cannot stop it. `copack_agents/nvme_kv_gc.py` is an `st_mtime`-based disk-quota GC for the KV files on the NVMe drive. The paper does not describe this GC and measures nothing of it.
 
 ---
 
-## Key Measured Results (GCP)
+## Results: pilots on AWS and a simulator
 
-All datasets are checked into [`results/`](results/). Because GCP L4 GPU instances do not expose nested `/dev/kvm`, Firecracker KVM density (`n2-standard-32`) and live GPU co-location (`g2-standard-8`/`12`, NVIDIA L4, `--enforce-eager`, OS-process delta sandboxes) ran on separate VMs. See [`paper/main.pdf`](paper/main.pdf) for full methodology, regressions, and recorded-run caveats.
+These are the results of the paper ([paper/main.pdf](paper/main.pdf)). It measures two things: pilots that ran on AWS on 18 and 19 December 2026 (UTC), and a study of the eviction order in a simulator. Read each number below with these limits:
 
-### 1. Firecracker MicroVM Density in Strict `5.0 GiB` RAM (Nested KVM)
-- **Calibrated C microVMs (`512 GiB` nominal):** `1,024 / 1,024` intact, `0` OOM, `0` swap, `256–266 MiB` end (`321–331 MiB` mid-ramp peak) kernel RAM. Linux `32 GiB` swap OOM-killed at `N = 905` (`2.81 GiB` kernel RAM). Clustered mode saved `7.5%` SSD delta (`40.58 → 37.53 GiB`) but regressed wake p50 (`369.9 → 676.5 ms`) and sweep time (`729 → 1,149 s`) on uniform-random page touches.
-- **Real Alpine Python 3.14 microVMs:** `512 / 512` intact, `0` OOM, `0` swap. On spatially local Python heaps, clustering cut wake p50 (`223.2 → 185.7 ms`), SSD delta by `25.4%` (`24.65 → 18.40 GiB`), and sweep time by `2.42×` (`345.5 → 142.6 s`). Linux `8 GiB` swap OOM-killed at `N = 313` (`32 GiB` swap was not run on Python).
+- **A pilot** is one run of a setting, or a few (one to three), with no seeds. A pilot number is the value of one run, or the range or the mean of a few runs. It has no interval. It shows that something ran, and not how large an effect is. Compare a number only with numbers from the same host type.
+- **The simulator** has no GPU and reads nothing from a drive. A miss costs a fixed time, so its counts of misses support no claim on time.
+- **No planned experiment ran.** [docs/kits.md](docs/kits.md) lists the kits of the planned evaluation on AWS, and each one is "built, not run". So that evaluation, with its seeds, is not in the paper.
 
-### 2. Live `vLLM 0.35.0` Policy Sweep (`14B-AWQ` & `7B`, NVIDIA L4)
-- **`Qwen2.5-Coder-14B-Instruct-AWQ` (`8.0 GiB` CPU KV, 96 turns):** Against same-priority `ARC + Pri`, `auto_belady + Pri` reduced makespan by **`5.9%`** (`439.0 → 413.2 s`), TTFT p50 by **`17.1%`** (`8.39 → 6.95 s`), and NVMe reads by **`8.5%`** (`158.9 → 145.5 GiB`) with comparable TTFT p95 (`115.2` vs `114.5 s`). Against `LRU + FCFS` (no `LRU + Pri` run collected), combined gains were `-19.3%` makespan and `4.10×` TTFT p50. *(Recorded `T4` runs passed trace sleep into `expected_tool_s` and used `cache_salt=None`; the trace-sleep leak is fixed in `v0.0.1`.)*
-- **Staging-buffer cliff (`14B-AWQ`):** `2.0 GiB` CPU KV thrashed to `0.79×` (`16k`) and `0.87×` (`24k`); raising to `6.0 GiB` restored `2.60×` and `2.85×` reload speedups.
+The result files are in [`results/aws-pilots/`](results/aws-pilots/) and [`results/kv-sim-study46/`](results/kv-sim-study46/). [Where each number comes from](#where-each-number-comes-from) names the command and the macro of each number below.
 
-### 3. Randomized Heterogeneous Coding Fleet (Live L4 `vLLM` + `3.0 GiB` SB + `3.0 GiB` CPU KV)
-*Both `LRU + FCFS` (control) and `CoPack-Agents (vft)` run zero-swap delta checkpointing + `destroy_agent()` with per-agent `cache_salt` and `seed = 42`. Table compares the combined scheduler bundle (`vft + auto_belady + PhaseMapSHM + NVMeIOGate + warm-session admit order`) against `LRU + FCFS`.*
+### 1. Idle microVMs under swap: the kernel-memory floor (`c5d.metal`)
 
-| Scheduler | `N` (Turns) | OK / OOM / Err | Makespan | Decode `tok/s` | TTFT p50 / p95 | Simple / Cplx Done | Cplx Cold / Warm p50 | Total KV Hit % | NVMe Read |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Unscheduled (no freeze) | 48 (`100/216`) | 28/48 / **20 OOM** / 20 | 160.6 s *(crash)* | 53.8 | 18.3 / 68.3 s | 97.2 s / *0 ok* | 34.0 s / *crash* | 44.6% | 5.4 GiB |
-| `LRU + FCFS` (control) | 48 (`216/216`) | 48/48 / 0 / 0 | 568.6 s | 36.5 | 21.6 / 73.7 s | 118.6 / 487.7 s | **33.1** / 11.5 s | 56.5% | 180.6 GiB |
-| **CoPack-Agents (`v0.0.1`, `vft`)** | **48 (`216/216`)** | **48/48 / 0 / 0** | **493.4 s (`-13.2%`)** | **44.3 (`+21.4%`)** | **14.6 / 57.0 s** | **79.3 / 430.6 s** | 67.1 / **9.19 s** | **70.1% (`+13.6 pts`)** | **129.5 GiB (`-28.3%`)** |
-| `LRU + FCFS` (control) | 96 (`425/425`) | 96/96 / 0 / 0 | **1,293.7 s** | 29.8 | 97.8 / 158.0 s | 267.0 / **1,151.7 s** | **85.6** / 81.4 s | 25.8% | 523.9 GiB |
-| **CoPack-Agents (`v0.0.1`, `vft`)** | **96 (`425/425`)** | **96/96 / 0 / 0** | 1,312.3 s (`+1.4%`) | **30.5 (`+2.3%`)** | **86.0 / 148.7 s** | **198.0** / 1,153.0 s | 115.2 / **75.2 s** | **28.7% (`+2.9 pts`)** | **500.9 GiB (`-4.4%`)** |
+The baseline keeps each idle Firecracker microVM alive in one cgroup with a memory limit of `5,120 MiB`, and Linux swaps. The harness adds VMs until the first OOM kill. Swap is untuned, the limit on open files is `65,536`, and no `vLLM` server runs on this host.
 
-![Messy Heterogeneous Scheduler Comparison](paper/figures/fig5_messy_pure_scheduler.svg)
+| Swap (GiB) | Runs | Live VMs at the stop | Stopped by | Swap in use (GiB) | Kernel memory, share of the limit |
+|---:|---:|---:|---|---:|---:|
+| 0 | 1 | no kill at 96 started, a kill at 128 | no swap | 0.0 | 6.1% (at 96 VMs) |
+| 8 | 1 | 304 | swap full | 7.6 | 19.1% |
+| 32 | 3 | 896 to 904 | swap full | 31.9 | 56.4% to 56.6% |
+| 48 | 1 | 1,280 | swap full | 47.7 | 80.6% |
+| 64 | 3 | 1,576 to 1,584 | kernel memory | 60.0 | 99.2% to 99.6% |
+| 96 | 3 | 1,576 to 1,584 | kernel memory | 59.9 to 60.0 | 99.2% to 99.6% |
+| 128 | 1 | 1,568 | kernel memory | 59.7 | 98.7% |
+
+- Each live idle VM held `3.22 MiB` of host-kernel memory at the stop (`3.205` to `3.229 MiB` in the `13` runs of the table). In one run with `96 GiB` of swap, page tables are `2.25 MiB` of its `3.222 MiB`: the tables of the VM process and the second-stage tables of KVM.
+- Part of the figure is a setting. Firecracker grows the descriptor table of its process to the limit on open files. Kernel memory for each live VM was `2.732 MiB` at a limit of `4,096` (one run, with no swap), `3.22 MiB` at `65,536` and `11.1 MiB` at `1,048,576`. At the largest limit, on another machine of the same type, the baseline stopped at `448` to `456` live VMs with swap not full (`5` runs with `32 GiB` of swap or more).
+- Tuned swap has no result. `5` runs changed one or two swap settings: zswap, a soft memory limit, or both. None reached a stop. Each ended when the harness gave up, with `0` OOM kills.
+- The first OOM kill is a stop that is generous to the baseline on the count of VMs. It says nothing on latency.
+- The figure holds for one guest size, one page size and one count of vCPUs, on one host type. The runs of the table ran on one machine, so each range is from run to run on one host.
+
+### 2. The freeze under the same limit (`c5d.metal`)
+
+CoPack's freeze ends the VM process of an idle sandbox and keeps its dirty pages as a delta on the SSD. The same harness ran it under the same memory limit and limit on open files, with no swap.
+
+- The harness created `2,048` sandboxes. That was its target, and not a limit that it found. In its rows, `94` to `97` VMs were live and the others were frozen. The run had `0` OOM kills and a swap peak of `0 MiB`.
+- The peak memory of the run was `4,578 MiB` of the `5,120 MiB`. The run did not trace what the peak held. So this is a run in which no kill was seen, and not a bound.
+- A fit of the group's kernel memory on its live and its frozen VMs gives `0.0051` to `0.0054 MiB` for each frozen VM, in four runs at two limits on open files and two targets. It gives `3.43` to `3.44 MiB` for each live VM under CoPack at `65,536` open files.
+- The freeze moves the stored pages and does not make them smaller. The four runs stored `37.2` to `38.7 MiB` on disk for each created VM. A VM of the baseline held `38.8 MiB` of anonymous memory and swap. So the two ways need about the same storage for each VM, and what the freeze gains is RAM.
+- The paper gives no wake time. The wake column of the harness mixes the first start of each VM with its wakes, so it is not the time to wake a frozen VM.
+- No stock way to park an idle VM ran beside the freeze: no full snapshot with an exit, no kept process and no teardown.
+
+### 3. MicroVMs beside a `vLLM` server on one host (`g4dn.metal`)
+
+This pilot is one run. On one `g4dn.metal` host, the freeze mode of the harness created `256` microVMs under the same memory limit, with `82` to `87` live at a time. Beside them, `vLLM 0.35.0` served `8` closed-loop streams of a small model on one T4 GPU, with its KV offload to a file tier on the local SSD.
+
+- The VM run had `0` OOM kills, and the server had `0` failed requests.
+- The time to first token at p95 was `574`, `574` and `575 ms` in the load phases before, beside and after the VM runs. So it shows no effect of the VMs.
+- The ramp to `256` VMs took `168.9 s` beside the server and `164.9 s` alone.
+- The server was stock `vLLM` with its own LRU order. It loaded neither CoPack's eviction order nor the phase table. Mean CPU use was `4.5%`. So the two sides ran together on a lightly loaded host, and the pilot shows no more than that. It does not show what the phase table or the I/O gate change.
+
+### 4. Reload of offloaded KV against a prefill (`g6.8xlarge`)
+
+One run for each cell, on one L4 GPU, with `vLLM 0.35.0` and `Qwen/Qwen2.5-Coder-14B-Instruct-AWQ`. The ratio is the prefill time over the reload time.
+
+| CPU tier (GiB) | Prompt (tokens) | Prefill (ms) | Reload (ms) | Ratio |
+|---:|---:|---:|---:|---:|
+| 2.0 | 8,192 | 4,382 | 689 | 6.36 |
+| 2.0 | 16,384 | 9,067 | 10,153 | 0.89 |
+| 2.0 | 24,576 | 14,725 | 15,818 | 0.93 |
+| 6.0 | 8,192 | 4,455 | 688 | 6.47 |
+| 6.0 | 16,384 | 9,079 | 2,018 | 4.50 |
+| 6.0 | 24,576 | 14,704 | 3,439 | 4.28 |
+
+At `2.0 GiB`, the reloads of the two longer prompts each read `4,032 MiB` from the drive, which is more than the tier holds. So the paper does not say that the tier served them. The sweep times one reload at a time, so it says nothing on reloads that run together.
+
+### 5. A managed reference: AWS Lambda MicroVMs
+
+A function ran, was suspended and was resumed, with a heap of 0 to `1,024 MiB` and an idle gap of 10 to `3,600 s`, in `10` resumes for each cell. The median resume of a cell took `0.62` to `0.63 s` after idle gaps of up to 5 minutes, and `0.86 s` after gaps of 15 minutes or more. This is context, and not a baseline. The paper measured no wake time of CoPack to set beside it, and the two differ in hardware and in what a wake is. These rows name no host type.
+
+### 6. The eviction order in a simulator
+
+The eviction order of the paper (the level `phase_eta_v1` of the plugin) ran only in a simulator of the CPU tier. A setting is a simulated workload, a size of the CPU tier and a queue order. The study has `23` pairs of a workload and a tier size, each under two queue orders: `46` settings, each on `10` seeds. The base setting has `16` agents and a CPU tier of `3.0 GiB`. The simulator counts the misses of the CPU tier in blocks.
+
+| Reference, and what our order saw | Settings where our order has fewer misses | No difference | More misses | Base setting, arrival order | Base setting, priority order |
+|---|---:|---:|---:|---:|---:|
+| LRU; published session ends | 46 | 0 | 0 | 49.5% fewer | 43.0% fewer |
+| LRU; no session end | 38 | 8 | 0 | 42.5% fewer | 30.0% fewer |
+| LRU with closed sessions first; published session ends | 34 | 10 | 2 | 43.2% fewer | 33.6% fewer |
+
+- A difference counts if the 95% bootstrap interval of its mean over the seeds does not hold zero.
+- Where our order showed no difference to LRU, the tool times are heavy-tailed or the human waits are mixed.
+- The `2` settings with more misses than LRU with closed sessions first have heavy-tailed tool times at `3.0 GiB`, one under each queue order. There our order had `8.9%` and `10.7%` more misses.
+- No run on a GPU measured the eviction order or the deadline key. The key has a proved bound on overtaking and no measured effect.
+
+### 7. Earlier runs of `v0.0.1`, on a second host type
+
+Before the pilots, earlier runs were made on GCP. Their result files and their report came out with the release `v0.0.1`, so this file calls them the runs of `v0.0.1`. The code that ran them is older than that release: it is a version from before the first public commit. It is not the commit that the tag `v0.0.1` names, which is the commit that the pilots ran. The appendix of the paper prints one part of those runs: idle Firecracker microVMs in one cgroup with a limit of `5,120 MiB`. It is a second sample of the kernel memory of a live VM, and it is context only. Read it with these limits:
+
+- Each row is one run of one setting, with no seed, no repeat and no interval.
+- No results file of these runs names a host, a kernel, a date or a commit. The host type, `n2-standard-32` with nested KVM, is from the authors' run notes.
+- The code is from before the first public commit. After it, the freeze got a commit through a journal, and the admission check and the harness were reworked. So no row here measures the system of the paper, and no claim of the paper rests on one.
+
+| Guest and mode | Started (VMs) | Live (VMs) | Swap (GiB) | Kernel (MiB) | Kernel for each live VM (MiB) | OOM kills |
+|---|---:|---:|---:|---:|---:|---:|
+| C, no swap | 128 | 122 | 0.0 | 391 | 3.20 | 6 |
+| C, 8 GiB swap | 320 | 315 | 8.0 | 1,009 | 3.20 | 5 |
+| C, 32 GiB swap | 904 | 897 | 32.0 | 2,873 | 3.20 | 7 |
+| C, freeze and exit | 1,024 | 76 | 0.0 | 256 | 3.37 | 0 |
+| Python, 8 GiB swap | 312 | 305 | 8.0 | 527 | 1.73 | 7 |
+| Python, freeze and exit | 512 | 84 | 0.0 | 155 | 1.85 | 0 |
+
+"Live" is the count at the stop (swap rows) or at the end (freeze rows).
+
+- The swap rows keep every VM alive and stop at the first OOM kill. At each of the three swap stops, the swap in use equals the size of the swap device. The RAM in use plus the swap in use, over the live VMs, is `42.3` and `42.2 MiB` for the C guest and `43.2 MiB` for the Python guest. So these runs stopped because swap ran out. They do not show a limit of swap, and no run tried a larger swap device.
+- Kernel memory grew with the live VMs. It is `3.20 MiB` for each live VM of the C guest in all three baseline rows. That is close to the `3.22 MiB` of part 1, on another host type and under nested KVM. It is `1.73 MiB` for the Python guest, so the figure moves with the guest. The runs do not say with what, because they record no guest size.
+- In the freeze rows, the earlier code started `1,024` C VMs and `512` Python VMs and froze idle ones to disk. At most `105` and `84` VMs were live at once, and `948` and `428` were frozen at the end. The frozen state took `40.6` and `24.6 GiB` of disk. A last sample of `100` and `64` VMs passed a check in the guest after a wake. The runs did not check every VM.
+- Do not read from this table that swap cannot hold `1,024` VMs, that `1,024` VMs were resident at once, or how long a wake takes.
+
+**What the paper leaves out.** The earlier report ([paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf)) and the files at the top of [`results/`](results/) hold more runs of `v0.0.1`. The paper prints none of them, so this file gives none of their numbers. The source of the appendix, [paper/sections/appendix-earlier.tex](paper/sections/appendix-earlier.tex), has the reasons. In short:
+
+- **The wake times and the run times of the density runs.** The harness did not time every row in the same way.
+- **The reload probes of the CPU staging buffer on one L4 GPU.** Each cell is one probe, only two buffer sizes ran, and the context sizes are nominal. So the probes give no threshold, and they support no rule for the size of the buffer. Part 4 has the reload pilot of the paper.
+- **Scripted agents as OS processes beside a `vLLM` server.** The agents were not microVMs. The freeze mode let a waiting agent in after a timeout, which the system of the paper does not. The two modes ran `vLLM` with different policies. So the runs give no capacity ratio, and they say nothing on latency.
+- **The policy sweep on the L4 GPU.** The phase policy got the future tool times of its trace, which the code no longer does. So the sweep does not show what the eviction order gains.
+- **The mixed-fleet comparison.** Its two arms differ in many things at once, and the two arms did not get the same prompts. So its table does not compare two schedulers.
+- **The comparison over four turns.** It set two versions of the whole stack against each other.
+
+The source holds the second and the third of these as tables behind a switch that is off. The PDF does not print them.
+
+### What the paper does not measure
+
+The section "Threats to Validity and Limitations" of the paper lists it. The main points:
+
+- No stock way to park an idle VM ran beside the freeze. No tuned swap reached a stop, and no swap baseline follows the phase of the agent.
+- The time of a wake and of a freeze, many wakes at once, and a fault that is injected on a real host. The crash-safe commit is tested by kills and by a model of power loss, on stand-in VMs only.
+- The effect of the phase table, of the I/O gate and of the deadline key.
+- The eviction order on a GPU.
+- Any experiment on a replay of agent sessions. No result comes from an agent workload: the test guest of the memory runs runs no tool.
+- Each memory result of the pilots comes from one host class, one kernel and one Firecracker version, and each GPU pilot from one GPU type.
+
+### Where each number comes from
+
+The number files are build output, and git does not track them. Three commands write them from the tracked result files ([The analysis build](#the-analysis-build)):
+
+```bash
+python3 -m analysis.pilots --results results --out <folder>     # numbers_pilots.csv
+python3 -m analysis.simstudy --results results --out <folder>   # numbers_sim.csv
+python3 -m analysis.earlier --results results --out <folder>    # numbers_earlier.csv
+```
+
+In each file, the column `printed` holds the number as this file gives it. A setting, such as a swap size, a tier size, a prompt length or the memory limit, is in the column `what`, `rows` or `formula` of its macro.
+
+| Part | File | Macros (column `macro`) or ids (column `id`) |
+|---|---|---|
+| Problem Summary, point 1 | `numbers_pilots.csv` | `NumPilotKernelPerVm`, `NumPilotKernelPerVmRuns`, `NumPilotSwapFullRuns`, `NumPilotFloorRuns`, `NumPilotFloorVmsMin`, `NumPilotFloorVmsMax`, `NumPilotFloorKernelSharePctMin`, `NumPilotFloorKernelSharePctMax` |
+| Problem Summary, point 2 | `numbers_pilots.csv` | The four `Ratio` macros of part 4 for 16,384 and 24,576 tokens |
+| 1, the table | `numbers_pilots.csv` | `NumPilotSwap<Size>` with the endings `Runs`, `VmsMin`, `VmsMax`, `SwapFullRuns`, `SwapUsedGibMin`, `SwapUsedGibMax`, `KernelSharePctMin`, `KernelSharePctMax`. `<Size>` is `Zero`, `Eight`, `ThreeTwo`, `FourEight`, `SixFour`, `NineSix` or `OneTwoEight`. The row with no swap also reads `NumPilotNoSwapSixtyFiveK` with the endings `StartedNoKill`, `StartedAtKill`, `KernelSharePct`. "Stopped by" is "swap full" when `SwapFullRuns` is equal to `Runs`, and "kernel memory" when it is 0. |
+| 1, the list | `numbers_pilots.csv` | `NumPilotKernelPerVm`, `NumPilotKernelPerVmMin`, `NumPilotKernelPerVmMax`, `NumPilotKernelPerVmRuns`, `NumPilotLimitSixtyFiveKPageTablesBothPerVm`, `NumPilotLimitSixtyFiveKKernelPerVm`, `NumPilotLimitFourKKernelPerVm`, `NumPilotLimitFourKRuns`, `NumPilotLimitOneMKernelPerVmMean`, `NumPilotLimitOneMFloorVmsMin`, `NumPilotLimitOneMFloorVmsMax`, `NumPilotLimitOneMFloorRuns`, `NumPilotTunedRuns`, `NumPilotTunedOomKills` |
+| 2 | `numbers_pilots.csv` | `NumPilotCopack` with the endings `Created`, `LiveMin`, `LiveMax`, `OomKills`, `SwapPeakMb`, `RamPeakMb`, `FrozenVmKernelMibMin`, `FrozenVmKernelMibMax`, `FitRuns`, `FitLiveVmKernelMibMin`, `FitLiveVmKernelMibMax`. The disk for each created VM is the smallest and the largest of the four macros `NumPilotCopackRun<Run>DiskMibPerVm`. The baseline's value is `NumPilotRamSwapPerVm`. |
+| 3 | `numbers_pilots.csv` | `NumPilotOneHost` with the endings `Vms`, `LiveMin`, `LiveMax`, `Streams`, `OomKills`, `LlmErrors`, `TtftPNineFiveMsAloneBefore`, `TtftPNineFiveMsBeside`, `TtftPNineFiveMsAloneAfter`, `RampSecBeside`, `RampSecAlone`, `CpuPctBeside` |
+| 4 | `numbers_pilots.csv` | `NumPilotReload<Cell>` with the endings `PrefillMs`, `ReloadMs`, `Ratio`, `ReadMib`. `<Cell>` is `TierTwo` or `TierSix`, then `CtxEightK`, `CtxSixteenK` or `CtxTwentyFourK`. The model is `NumPilotReloadModel`. |
+| 5 | `numbers_pilots.csv` | `NumPilotLambda` with the endings `HeapMibMax`, `GapSecMax`, `ResumesPerCellMin`, `ResumeSecShortGapMin`, `ResumeSecShortGapMax`, `ResumeSecLongGapMin`, `ResumeSecLongGapMax` |
+| 6 | `numbers_sim.csv` | `NumSimPairs`, `NumSimSettings`, `NumSimSeeds`, `NumSimBaseAgents`, `NumSimBaseTierGib`. A row of the table is `NumSim<Row>` with the endings `Fewer`, `NoDiff`, `More`, `BaseArrivalPct`, `BasePriorityPct`. `<Row>` is `EndsLru`, `NoEndLru` or `EndsClosedFirst`. The list reads `NumSimEndsClosedFirstMorePctMin` and `NumSimEndsClosedFirstMorePctMax`. |
+| 7 | `numbers_earlier.csv` | `A1.<guest>.<mode>.<field>`. `<guest>` is `C` or `Py`. `<mode>` is `S0_noswap_golden`, `S1_swap_8g_golden`, `S2_swap_32g_golden` or `V2_uffd_noswap`. `<field>` is `n_ok`, `live`, `swap_gib`, `kernel`, `kernel_per_live`, `oom`, `total_per_live`, `peak_live`, `frozen`, `disk_gib` or `sample_n`. The memory limit is `A1.cap_mib`. |
+| Limitations, point 1 | `numbers_pilots.csv` | `NumPilotHolePunchOtherText`, `NumPilotHolePunchPrompts`, `NumPilotHolePunchControlOtherText`, `NumPilotHolePunchControlPrompts` |
+
+The host types and the dates of the pilots are in [results/aws-pilots/README.md](results/aws-pilots/README.md). The host type of the earlier runs is in no results file.
 
 ---
 
@@ -122,6 +263,8 @@ copack-agents cleanup-shm
 ```
 
 `doctor` only reads the host. It exits with 1 when it finds an error, such as no `/dev/kvm`. `cleanup-shm` deletes files. Without the install, `python3 -m copack_agents.cli` takes the same commands.
+
+`gen-vllm-config` refuses a CPU buffer below a margin over the KV size of one prompt (`safety_margin` in `copack_agents/config.py`). This check is a guard from `v0.0.1`, and its margin is a heuristic. It is not a result of the paper, whose reload pilot gives no rule for the size of the buffer.
 
 ### Running `vLLM 0.35.0` with the Phase-Aware Policy
 ```bash
@@ -607,17 +750,25 @@ Two words in the comments of the analysis code name documents of the authors tha
 
 ### The paper
 
-`paper/` holds the earlier technical report, of `v0.0.1`. Section 5 of the [Replication Guide](docs/REPLICATION_GUIDE.md) has its two build commands, `make figures` and `make pdf`. The analysis build computes the recorded numbers of that report again. `analysis/reference/audit_rows.json` lists the result: 6 numbers of `paper/main.tex` differ from the value that the build computes, and 18 have no source in the result files.
+`paper/` holds the paper, in the IEEE conference class. [paper/main.pdf](paper/main.pdf) is the one tracked PDF: the arXiv form, with the appendices and without draft marks. The conference form is a build variant, and git does not track its PDF. The numbers of the paper are those of [Results](#results-pilots-on-aws-and-a-simulator).
 
-`paper-ieee/` holds the paper in the IEEE conference class. Its build needs Docker and `python3`. Run it in that folder, with the numbers file of the analysis build:
+The build needs Docker and `python3`. Run it in `paper/`. Each run writes into `paper/out/`, which git ignores:
 
 ```bash
-NUMBERS=<path>/numbers.tex ./build.sh icdcs
+DRAFT=off ./build.sh arxiv             # the arXiv form: out/main-arxiv-final.pdf
+DRAFT=off ./build.sh icdcs             # the conference form: out/main-final.pdf
+cp out/main-arxiv-final.pdf main.pdf   # the copy step that refreshes the tracked PDF
 ```
 
-- With `NUMBERS`, each table and sentence that has a number of a run reads its macro from the file. Without it, the paper prints working numbers and placeholders such as `[n]`.
+- No run of `build.sh` writes `paper/main.pdf`. Only the copy step does.
+- A rebuild gives the same text as the tracked PDF, and not the same bytes. The build takes the date of the PDF from the last commit that touched the folder.
+- Without `DRAFT=off` the build makes a draft with status marks. `./build.sh` writes the draft of the conference form, `out/main.pdf`, and `./build.sh arxiv` writes the draft of the arXiv form, `out/main-arxiv.pdf`. `./build.sh anon` writes the form for double-blind review, `out/main-anon.pdf`.
+- The build runs `python3 -m analysis.pilots` and `python3 -m analysis.simstudy` itself, and the paper reads its numbers from their macros.
+- `NUMBERS=<path>/numbers.tex ./build.sh icdcs` gives the build the numbers file of the analysis build. Then each table and sentence that has a number of a planned run reads its macro from the file. Without it, the paper prints working numbers and placeholders such as `[n]`.
 - A planned cell that did not run has the value `NOTRUN` in the numbers file. That value stops no build and does not print as a number.
-- [paper-ieee/BUILD.md](paper-ieee/BUILD.md) has the details of the build. It describes the image, the variants and switches, and how the build takes its numbers. It also says what the paper prints for a cell that did not run, and what the build checks at its end.
+- [paper/BUILD.md](paper/BUILD.md) has the details of the build. It describes the image, the variants and switches, and how the build takes its numbers. It also says what the paper prints for a cell that did not run, and what the build checks at its end.
+
+`paper-v0.0.1/` holds the earlier version: the technical report of `v0.0.1`, [paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf). The paper supersedes it. `make figures` and `make pdf` build that report, and Section 5 of the [Replication Guide](docs/REPLICATION_GUIDE.md) has both commands. The analysis build computes the recorded numbers of that report again. `analysis/reference/audit_rows.json` lists the result: 6 numbers of the report's `main.tex` differ from the value that the build computes, and 18 have no source in the result files. The column `where` of that file names the report as `paper/main.tex`, which is its path in the tree that the audit read.
 
 ## The provenance columns of a row
 
@@ -649,7 +800,7 @@ The same holds for the rows of a result folder. This table gives the commit that
 | Result folder | Commit in its rows | Tree hash of that commit | In the history of this repository |
 |---|---|---|---|
 | `results/kv-sim-study46/` | `dfc33f410aac45b47b87e3c44ff95a38eb058139` | `fc3fac37365c1c0851895f339adce120ba34151f` | No |
-| `results/aws-pilots/` | `df43d56833c6888fa08ed88415686c9242996a54` | `3451d13373d455dd0b1dabcf8a1f100634c13a3d` | Yes: the commit of `v0.0.1` |
+| `results/aws-pilots/` | `df43d56833c6888fa08ed88415686c9242996a54` | `3451d13373d455dd0b1dabcf8a1f100634c13a3d` | Yes: the commit that the tag `v0.0.1` names |
 
 `git rev-parse "<commit>^{tree}"` prints the tree hash of a commit that you have. You cannot get the tree of the simulator's rows from this repository, so that line of the table is the authors' record. The simulator's rows have `dirty` 0. The memory pilot ran its commit with a patch that is not in this repository ([What ran on a real host](#what-ran-on-a-real-host)).
 
@@ -657,13 +808,13 @@ The same holds for the rows of a result folder. This table gives the commit that
 
 ## Current Limitations & Roadmap
 
-1. **Static CPU KV Buffer in Stock `vLLM 0.35.0`:** `TieringOffloadingSpec` allocates one fixed `pin_memory=True` CPU buffer at startup. At `N = 96` (`70.1% → 28.7%` KV hits once live KV reaches `~15 GiB`), idle RAM in the sandbox cgroup cannot yet shift to CPU KV (`copack_agents/rebalancer.py` is currently an experimental, unwired prototype). Future goal: **elastic slab-based KV ↔ sandbox RAM swapping** (`128–256 MiB` slabs).
+1. **Static CPU KV Buffer in Stock `vLLM 0.35.0`:** `TieringOffloadingSpec` allocates one fixed `pin_memory=True` CPU buffer at startup. Idle RAM in the sandbox cgroup cannot yet shift to CPU KV (`copack_agents/rebalancer.py` is currently an experimental, unwired prototype). CoPack moves no RAM between the memory limit of the sandboxes and the CPU tier. In one pilot on AWS with stock `vLLM` on an L4 GPU, a hole punched into the shared-memory files of the tier did not raise the free memory of the host. After it, `11` of `16` prompts got another text than before, against `0` of `16` in the control run. So a tier that gives memory back needs a change inside `vLLM`. Future goal: **elastic slab-based KV ↔ sandbox RAM swapping** (`128–256 MiB` slabs).
 2. **Engine & OS Coupling:** `v0.0.1` is Linux-only (`cgroup v2`, `/dev/kvm`, `userfaultfd`, 4 KiB pages) and binds tightly to `vLLM 0.35.0`'s internal `LRUCachePolicy` hooks (`_iter_evictable`, `_unindex`). Next engineering milestone: clean `SandboxBackend` and `InferenceEngineAdapter` abstractions + OpenAI-compatible proxy server.
-3. **Separate KVM and L4 Hosts & Open Single-Factor Ablations:** GCP's L4 VMs lack nested `/dev/kvm`, so Firecracker and live GPU runs used separate instances; follow-up runs on combined bare-metal Linux+GPU hardware will also add `LRU + vft` and `auto_belady + FCFS` single-factor ablations.
+3. **Both Sides on One Host & Open Single-Factor Ablations:** GCP's L4 VMs lack nested `/dev/kvm`, so the Firecracker runs and the live GPU runs of `v0.0.1` used separate instances. One pilot on AWS ran microVMs beside a `vLLM` server on one bare-metal `g4dn.metal` host ([part 3 of the results](#3-microvms-beside-a-vllm-server-on-one-host-g4dnmetal)). Its server was stock `vLLM` with its own LRU order, so the effect of the phase table and of the I/O gate on one host is not measured. No run on a GPU has the `LRU + vft` or the `auto_belady + FCFS` single-factor ablation. The planned runs on bare-metal hosts with GPUs are in the kits of [docs/kits.md](docs/kits.md), and no kit ran.
 
 ### What ran on a real host
 
-- **Real hosts:** the recorded runs of `v0.0.1`. Their files are in `results/` and `results/archive/`. They ran on GCP, with the KVM runs and the GPU runs on separate VMs.
+- **Real hosts:** the recorded runs of `v0.0.1`. Their files are in `results/` and `results/archive/`. They ran on GCP, with the KVM runs and the GPU runs on separate VMs. The paper prints one part of them ([Earlier runs](#7-earlier-runs-of-v001-on-a-second-host-type)).
 - **Pilots on AWS:** five pilots ran on 18 and 19 December 2026 (UTC). Their result files are in `results/aws-pilots/`, and the `README.md` of that folder says what each file is.
   - The swap baseline, the limits on open files, and CoPack's runs of 1,024 and 2,048 microVMs, on three `c5d.metal` machines.
   - 64 and 256 microVMs alone and beside a `vLLM` server on one `g4dn.metal` host. The server ran its own LRU order, not the plugin.
@@ -671,12 +822,12 @@ The same holds for the rows of a result folder. This table gives the commit that
   - A hole punched into the CPU tier of a running `vLLM` server, on `g6.8xlarge` and `g7.2xlarge`.
   - Suspend and resume of AWS Lambda MicroVMs. These rows name no host type and no commit.
 
-  Each row that names a commit names `df43d56`, the commit of `v0.0.1`. The memory pilot ran the density harness of that commit with a patch. `kvm_cells.csv` has the SHA-256 of the patch, and the patch is not in this repository. A value of a pilot comes from one to three runs and has no interval. The rows of the pilots are not rows of a planned experiment. They have no experiment id, they are not under `results/runs/`, and the analysis build does not read them.
+  Each row that names a commit names `df43d56`, the commit that the tag `v0.0.1` names. That is the code of the release. It is not the older code of the earlier runs on GCP, which is from before the first public commit. The memory pilot ran the density harness of that commit with a patch. `kvm_cells.csv` has the SHA-256 of the patch, and the patch is not in this repository. A value of a pilot comes from one to three runs and has no interval. The rows of the pilots are not rows of a planned experiment. They have no experiment id, they are not under `results/runs/`, and the analysis build does not read them.
 - **A simulator:** the rows of `results/kv-sim-study46/` are from the KV-cache simulator. It has no GPU and reads nothing from a drive, so a count of its misses supports no claim on time.
 - **A development machine only:** the code that came after `v0.0.1`. Up to this commit, that code ran on a development machine in four places:
   - The test suite, with mock and stub runtimes.
   - The analysis commands that build number files from the tracked results: `python3 -m analysis`, `python3 -m analysis.pilots` and `python3 -m analysis.simstudy`.
-  - The build of `paper-ieee/`, which runs the last two of these commands itself.
+  - The build of `paper/`, which runs the last two of these commands itself.
   - One rerun of the simulator's study, with the command of `results/kv-sim-study46/README.md`. It gave 5,520 rows. They are equal to the tracked rows in each column but `commit`.
 
   That code did not run with a real microVM, a real LLM server, a GPU, real cgroup files or root. No kit ran.

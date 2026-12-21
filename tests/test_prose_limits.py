@@ -1,4 +1,4 @@
-"""README.md and docs/REPLICATION_GUIDE.md: three sentences that state a limit."""
+"""README.md and docs/REPLICATION_GUIDE.md: two sentences that state a limit."""
 
 from __future__ import annotations
 
@@ -17,10 +17,6 @@ def sentence_with(text: str, words: str) -> str:
 
 
 class ProseTest(unittest.TestCase):
-    def test_readme_disk_share_is_of_the_drive(self) -> None:
-        readme = (REPO / "README.md").read_text(encoding="utf-8")
-        self.assertIn("disk usage peaked at `23.9%` of the drive", sentence_with(readme, "23.9%"))
-
     def test_readme_cut_in_bound_states_its_two_limits(self) -> None:
         readme = (REPO / "README.md").read_text(encoding="utf-8")
         sentence = sentence_with(readme, "bounded to `50 s`")
