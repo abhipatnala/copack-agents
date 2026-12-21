@@ -1,5 +1,5 @@
 {
- "about": "Values recomputed by the numbers audit from the results files of commit df43d56833c6888fa08ed88415686c9242996a54. One entry per number in the paper or README.",
+ "about": "Values recomputed by the numbers audit from the results files of commit df43d56833c6888fa08ed88415686c9242996a54. One entry per number in the paper or README. Each \"where\" is a path and a line in the tree of that commit, where paper/ held the technical report that is now in paper-v0.0.1/; a \"where\" in README.md is a line of the README of that commit.",
  "rows": [
   {
    "claim": "No-swap unique | 11",

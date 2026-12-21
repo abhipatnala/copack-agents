@@ -35,11 +35,13 @@ check: $(TEST_HELPERS)
 analysis:
 	python3 -m analysis --results results --out analysis/out --config analysis/contrasts.json --experiment-ids plan/experiment-ids.csv
 
+# figures and pdf build the earlier technical report of v0.0.1 (paper-v0.0.1/).
+# The paper in paper/ has its own build: paper/build.sh, see paper/BUILD.md.
 figures:
-	python3 paper/generate_figures.py
+	python3 paper-v0.0.1/generate_figures.py
 
 pdf: figures
-	python3 paper/build_pdf.py
+	python3 paper-v0.0.1/build_pdf.py
 
 clean:
 	rm -rf $(BIN_DIR)

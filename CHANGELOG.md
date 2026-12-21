@@ -20,12 +20,16 @@ Code after `v0.0.1`. The package version is still `0.0.1`, so the `harness_versi
 - **Analysis build** (`analysis/`, `make analysis`) with the planned experiment ids (`plan/experiment-ids.csv`).
 - **Result files of the AWS pilots** (`results/aws-pilots/`) and the commands that build their numbers and the numbers of the earlier runs (`analysis/pilots.py`, `analysis/earlier.py`, `analysis/pilot_export.py`).
 - **Rows of the simulator's study of the eviction order** (`results/kv-sim-study46/`) and the command that builds its numbers (`analysis/simstudy.py`).
-- **The paper in the IEEE conference class** (`paper-ieee/`), with its build script.
+- **The paper in the IEEE conference class** (`paper/`), with its build script and its arXiv form as a tracked PDF (`paper/main.pdf`).
+- **A standalone TeX source of that PDF** (`paper/arxiv/main.tex` and `paper/arxiv/main.bbl`), the script that writes it (`paper/make_arxiv.py`) and a test that the tracked source is what the script writes (`tests/test_paper_arxiv.py`). It is the base of an upload to arXiv and is not ready for one yet (`paper/BUILD.md`, "The arXiv source").
 - **Kits table** (`docs/kits.md`), and README parts on checks, host setup, runs, the provenance columns and what ran on a real host.
 
 ### Changed
 - The test suite grew beyond the scheduler tests of `tests/test_scheduler.py`. `make check` runs it.
 - The option names of `docs/REPLICATION_GUIDE.md` follow the harnesses (`--out`, `--max-vms`, `--memory-max-mb`).
+- The README tells the story of the paper: its first paragraphs say what the paper studies, its results are the pilots on AWS and the simulator's study, and "Problem Summary" follows the paper. Of the runs of `v0.0.1` it keeps the one table that the paper prints. It names the technical report of `v0.0.1` (`paper-v0.0.1/`) as the earlier version that the paper (`paper/`) supersedes, and it names the command and the macro of each number.
+- **The paper is in `paper/`.** The folder was `paper-ieee/`. `paper/main.tex` and `paper/main.pdf` are now the paper. The paper's build writes into `paper/out/`, which git ignores, and never writes the tracked PDF (`paper/BUILD.md`).
+- **The technical report of `v0.0.1` is in `paper-v0.0.1/`**, with its figures and its two scripts. The folder was `paper/`. Its `main.tex` lost the line with the e-mail address, and no other file in it changed. The paper supersedes the report, which stays for the record of the earlier runs. `make figures` and `make pdf` build the report at its new path.
 
 ## [0.0.1] - 2026-12-18
 
