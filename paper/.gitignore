@@ -1,0 +1,11 @@
+# main.pdf at the top of this folder is tracked: the arXiv form without draft
+# marks, copied from out/ by hand (BUILD.md, "The tracked PDF").
+# Everything that build.sh writes is ignored:
+# every PDF and every intermediate file of LaTeX
+/out/
+# the script's own log
+/build.log
+# The pilots' numbers file that build.sh makes in a tree with results/aws-pilots/
+/pilots-out/
+# The same for the simulator's numbers file (results/kv-sim-study46/)
+/sim-out/

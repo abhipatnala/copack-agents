@@ -18,7 +18,7 @@ make check
 # On Linux: compile all 4 C helpers with -Werror
 make build
 
-# Regenerate the five vector figures of paper/ from the recorded CSV/JSON results
+# Regenerate the five vector figures of paper-v0.0.1/ from the recorded CSV/JSON results
 make figures
 ```
 
@@ -33,6 +33,6 @@ Notes on the tests:
 
 - Include unit tests in `tests/test_scheduler.py` covering new scheduling invariants (e.g., anti-starvation, admission bounds, phase transitions).
 - Ensure CI (`build-c-helpers` and `python-tests`) passes cleanly.
-- If modifying the recorded benchmark results of `paper/`, commit the raw CSV/JSON outputs and regenerate figures via `make figures`.
+- If modifying the recorded benchmark results of `paper-v0.0.1/`, commit the raw CSV/JSON outputs and regenerate figures via `make figures`.
 - Rows of a new run go under `results/runs/<experiment id>/`. The analysis build makes their numbers and figures (see "The analysis build" in [README.md](README.md)).
 - Keep credentials, account and resource ids, host names and home paths out of commits and result files.
