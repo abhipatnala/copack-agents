@@ -1,0 +1,86 @@
+% The ramp of the earlier runs of coding agents as OS processes: the file's
+% tokens per second and its mean GPU use against the count of agents, for
+% the two modes of the ramp. Made by ramp_picture() of analysis/earlier_q3.py
+% from results/real_agent_stress.csv. Do not edit: a test of the analysis
+% holds this file byte for byte. Every point is a value of the table beside
+% it. A TikZ picture for one column. The text reads it with \input inside the
+% figure; the \input does not stand alone on its line there, so
+% check_sources.py does not read the coordinates and tick labels below as
+% numbers of the paper.
+% x is the base-2 logarithm of the count of agents, in both panels. y is
+% tokens per second in the upper panel and percent in the lower panel, each
+% from zero. A ring marks a run in which the cgroup recorded an OOM kill.
+\begin{tikzpicture}[font=\sffamily\scriptsize,
+  mnone/.style={rectangle,draw,inner sep=0pt,line width=0.5pt,minimum size=4.8pt},
+  mfreeze/.style={circle,fill,inner sep=0pt,minimum size=2.6pt},
+  mkill/.style={circle,draw,inner sep=0pt,line width=0.4pt,minimum size=7.6pt}]
+% upper panel: tokens per second
+\begin{scope}[shift={(-1.785cm,2.3cm)},x=1.05cm,y=0.06cm]
+\draw[black!70] (1.7,0) -- (7.85,0);
+\draw[black!70] (1.7,0) -- (1.7,52);
+\foreach \y in {0,10,20,30,40,50}
+  \draw[black!70] (1.7,\y) -- ++(-2pt,0) node[left,inner sep=2pt] {\y};
+\foreach \x in {2,3,4,5,6,7,7.585}
+  \draw[black!70] (\x,0) -- ++(0,-2pt);
+\foreach \x in {4.585,5.585,6.585}
+  \draw[black!70] (\x,0) -- ++(0,-1.2pt);
+\node[rotate=90] at (0.75,26) {Tokens per second};
+\node[mnone] at (5.0,17) {};
+\node[anchor=west] at (5.15,17) {None};
+\node[mfreeze] at (5.0,10.5) {};
+\node[anchor=west] at (5.15,10.5) {Freeze};
+\node[mkill] at (5.0,4) {};
+\node[anchor=west] at (5.15,4) {run with an OOM kill};
+% unscheduled, gen_toks_per_s at n_agents 4, 8, 16, 24
+\node[mnone] at (2.0000,17.5) {};
+\node[mnone] at (3.0000,27.0) {};
+\node[mnone] at (4.0000,37.7) {};
+\node[mnone] at (4.5850,43.1) {};
+\node[mkill] at (4.5850,43.1) {};
+% coloc_v22, gen_toks_per_s at n_agents 4, 8, 16, 24, 32, 48, 64, 96, 128, 192
+\draw[black!45,line width=0.4pt] (2.0000,17.6) -- (3.0000,27.0) -- (4.0000,36.6) -- (4.5850,39.2) -- (5.0000,40.9) -- (5.5850,43.6) -- (6.0000,45.0) -- (6.5850,44.7) -- (7.0000,41.2) -- (7.5850,37.4);
+\node[mfreeze] at (2.0000,17.6) {};
+\node[mfreeze] at (3.0000,27.0) {};
+\node[mfreeze] at (4.0000,36.6) {};
+\node[mfreeze] at (4.5850,39.2) {};
+\node[mfreeze] at (5.0000,40.9) {};
+\node[mfreeze] at (5.5850,43.6) {};
+\node[mfreeze] at (6.0000,45.0) {};
+\node[mfreeze] at (6.5850,44.7) {};
+\node[mfreeze] at (7.0000,41.2) {};
+\node[mfreeze] at (7.5850,37.4) {};
+\node[mkill] at (7.5850,37.4) {};
+\end{scope}
+% lower panel: mean GPU use
+\begin{scope}[shift={(-1.785cm,0cm)},x=1.05cm,y=0.017cm]
+\draw[black!70] (1.7,0) -- (7.85,0);
+\draw[black!70] (1.7,0) -- (1.7,104);
+\foreach \y in {0,50,100}
+  \draw[black!70] (1.7,\y) -- ++(-2pt,0) node[left,inner sep=2pt] {\y};
+\foreach \l/\x in {4/2,8/3,16/4,32/5,64/6,128/7,192/7.585}
+  \draw[black!70] (\x,0) -- ++(0,-2pt) node[below,inner sep=2pt] {\l};
+\foreach \x in {4.585,5.585,6.585}
+  \draw[black!70] (\x,0) -- ++(0,-1.2pt);
+\node[rotate=90] at (0.75,52) {GPU use (\%)};
+\node at (4.775,-36) {Agents};
+% unscheduled, gpu_util_avg_pct at n_agents 4, 8, 16, 24
+\node[mnone] at (2.0000,72.6) {};
+\node[mnone] at (3.0000,84.2) {};
+\node[mnone] at (4.0000,91.6) {};
+\node[mnone] at (4.5850,96.7) {};
+\node[mkill] at (4.5850,96.7) {};
+% coloc_v22, gpu_util_avg_pct at n_agents 4, 8, 16, 24, 32, 48, 64, 96, 128, 192
+\draw[black!45,line width=0.4pt] (2.0000,72.0) -- (3.0000,87.0) -- (4.0000,91.2) -- (4.5850,95.5) -- (5.0000,96.7) -- (5.5850,98.3) -- (6.0000,98.2) -- (6.5850,99.0) -- (7.0000,98.5) -- (7.5850,98.2);
+\node[mfreeze] at (2.0000,72.0) {};
+\node[mfreeze] at (3.0000,87.0) {};
+\node[mfreeze] at (4.0000,91.2) {};
+\node[mfreeze] at (4.5850,95.5) {};
+\node[mfreeze] at (5.0000,96.7) {};
+\node[mfreeze] at (5.5850,98.3) {};
+\node[mfreeze] at (6.0000,98.2) {};
+\node[mfreeze] at (6.5850,99.0) {};
+\node[mfreeze] at (7.0000,98.5) {};
+\node[mfreeze] at (7.5850,98.2) {};
+\node[mkill] at (7.5850,98.2) {};
+\end{scope}
+\end{tikzpicture}
