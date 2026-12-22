@@ -452,15 +452,19 @@ class TestOrderOfARealRun(unittest.TestCase):
         self.assertLess(main.index('print("CHECKS OK'), main.index(".mkdir("))
         self.assertEqual(code.count("run.run_call("), 1)
         self.assertEqual(code.count("self.write_c8_cell("), 1)
-        # Test C makes a folder in three places, with one call in each: the run's folder in c8_main, the lane's raw
-        # folder in run_call, and the call's folder in write_c8_cell. run_call runs only from the plan's loop, after
-        # the checks, and write_c8_cell only from run_call.
+        # Test C makes a folder in four places, with one call in each: the run's folder in c8_main, the lane's raw
+        # folder in run_call and in c8_write_servers, and the call's folder in write_c8_cell. run_call runs only
+        # from the plan's loop, after the checks, and write_c8_cell only from run_call. c8_write_servers runs from
+        # run_call and from check_kinds, which c8_main calls only after the run script's own checks have passed.
         at = code.index("    def run_call(")
         run_call = code[at:code.index("    def watched_call(", at)]
         write = code[code.index("    def write_c8_cell("):code.index("    def left_out_c8(")]
+        servers = code[code.index("def c8_write_servers("):code.index("C8_SERVER_PATH_KEYS = ")]
         self.assertEqual(main.count(".mkdir("), 1)
         self.assertEqual(run_call.count(".mkdir("), 1)
         self.assertEqual(write.count(".mkdir("), 1)
+        self.assertEqual(servers.count(".mkdir("), 1)
+        self.assertEqual(code.count("c8_write_servers("), 3)  # its definition, run_call and check_kinds
 
 
 class TestDryRun(unittest.TestCase):
