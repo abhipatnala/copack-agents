@@ -40,7 +40,24 @@ def _pump(src: socket.socket, dst: socket.socket) -> None:
                 pass
 
 
-def start_fake_vsock_proxy(uds_path: Path, guest_path: Path) -> socket.socket:
+def stop_listener(srv: socket.socket, thread: threading.Thread) -> None:
+    """Close a listening socket and wait for the thread that serves it.
+
+    shutdown() ends the thread's accept() with an error. close() alone does
+    not: the thread stays in the call, and when the kernel starts the call
+    again (after a signal, or a stop and a continue), it runs on whatever
+    socket has the descriptor number by then, and takes a connection of a
+    later test.
+    """
+    try:
+        srv.shutdown(socket.SHUT_RDWR)
+    except OSError:
+        pass
+    srv.close()
+    thread.join(timeout=10.0)
+
+
+def start_fake_vsock_proxy(uds_path: Path, guest_path: Path) -> tuple[socket.socket, threading.Thread]:
     """Firecracker's host-side vsock socket, reduced to its handshake."""
     srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     srv.bind(str(uds_path))
@@ -67,8 +84,9 @@ def start_fake_vsock_proxy(uds_path: Path, guest_path: Path) -> socket.socket:
             threading.Thread(target=_pump, args=(conn, guest), daemon=True).start()
             threading.Thread(target=_pump, args=(guest, conn), daemon=True).start()
 
-    threading.Thread(target=serve, daemon=True).start()
-    return srv
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return srv, thread
 
 
 class _FakeFC:
@@ -122,10 +140,11 @@ class TestGuestDaemon(unittest.TestCase):
             guest_srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
             guest_srv.bind(str(guest_path))
             guest_srv.listen(8)
-            threading.Thread(
+            guest_thread = threading.Thread(
                 target=daemon.serve_guest, args=(guest_srv, fake_pytest(td), str(ws)), daemon=True
-            ).start()
-            proxy = start_fake_vsock_proxy(uds, guest_path)
+            )
+            guest_thread.start()
+            proxy, proxy_thread = start_fake_vsock_proxy(uds, guest_path)
             try:
                 # What FCCoordinator does after it loads a snapshot.
                 self.assertGreaterEqual(wait_guest_ready(uds, daemon.GUEST_VSOCK_PORT, None, timeout_s=5.0), 0.0)
@@ -150,8 +169,11 @@ class TestGuestDaemon(unittest.TestCase):
                 self.assertTrue(guest.call(slot, {"op": "VERIFY", "agent_id": "a07", "expected_turns": 1}, 20.0)["ok"])
                 self.assertFalse(guest.call(slot, {"op": "VERIFY", "agent_id": "a07", "expected_turns": 2}, 20.0)["ok"])
             finally:
-                proxy.close()
-                guest_srv.close()
+                stop_listener(proxy, proxy_thread)
+                stop_listener(guest_srv, guest_thread)
+            # No stand-in thread is left in accept() for the tests that follow.
+            self.assertFalse(proxy_thread.is_alive(), "the proxy's thread still waits in accept()")
+            self.assertFalse(guest_thread.is_alive(), "the guest's thread still waits in accept()")
 
     def test_a_guest_that_hangs_up_is_an_error(self) -> None:
         with short_tmpdir() as td:
