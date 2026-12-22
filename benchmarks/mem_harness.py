@@ -2067,6 +2067,7 @@ class RunContext:
 
     seed: int = 42
     fd_limit: int = 0            # 0: keep the inherited limit, raised to 65,536 if lower
+    merge_gate_budget_ms: int = 0  # the coordinator's setting of that name for a scheduled mode; 0: off
     runtime: str = "firecracker"  # or "mock" on a host without KVM
     runs: RunsWriter = field(default_factory=lambda: RunsWriter("", "DRY"))
     commit: str = ""

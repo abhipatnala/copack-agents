@@ -101,6 +101,9 @@ class PathsConfig:
             ensure_private_dir(d, 0o700)
 
 
+REAPER_ORDERS = ("score", "oldest_idle")
+
+
 @dataclass
 class CoordinatorConfig:
     backend: str = "uffd"  # "uffd" | "file"
@@ -138,6 +141,25 @@ class CoordinatorConfig:
     admission_reserve: bool = True
     admission_burst_mb: float = 16.0
     fresh_vm_mb: float = 0.0
+    # The most time, in whole ms, that one run of the merge helper waits at the I/O
+    # gate over all of its chunks (merge_diff --gate-budget-ms). Each try of a merge
+    # has its own. 0 = no budget, the default: the merge waits as it always did.
+    # 250 is the one value of the experiments.
+    merge_gate_budget_ms: int = 0
+    # A synced mark (live.mark) in an agent's folder for each live period, so that a
+    # coordinator that starts over existing folders can tell the agent that it lost
+    # one. False, the default: no mark, no call, no report.
+    lost_period_marks: bool = False
+    # Which VM the reaper parks first.
+    #   "score", the default: the phase-aware score, with smart_mode's back-off after
+    #     repeated freezes and its skip of a short thinking pause.
+    #   "oldest_idle": the oldest idle VM first, the VM with the longest time since its
+    #     last use. It has the cooldown, the emergency path and the same freeze, and none
+    #     of the score's own rules: no phase factor, no trim factor, no back-off after
+    #     repeated freezes, no break-even skip. So the gap between the two orders measures
+    #     the whole picking rule, not the sort alone. The watermarks and admission are
+    #     the same for both.
+    reaper_order: str = "score"
     paths: PathsConfig = field(default_factory=PathsConfig)
 
     def apply_smart_defaults(self) -> None:
@@ -169,6 +191,15 @@ class CoordinatorConfig:
             )
         if self.uffd_cluster_kb not in (4, 8, 16, 32, 64, 128, 256):
             raise ValueError(f"uffd_cluster_kb must be power of 2 in 4..256: {self.uffd_cluster_kb}")
+        if not isinstance(self.lost_period_marks, bool):
+            raise ValueError(f"lost_period_marks must be true or false: {self.lost_period_marks!r}")
+        if self.reaper_order not in REAPER_ORDERS:
+            raise ValueError(f"reaper_order must be one of {REAPER_ORDERS}: {self.reaper_order!r}")
+        budget = self.merge_gate_budget_ms
+        if isinstance(budget, bool) or not isinstance(budget, int) or not 0 <= budget <= 2147483647:
+            raise ValueError(
+                f"merge_gate_budget_ms must be a whole number of ms from 0 (off) to 2147483647: {budget!r}"
+            )
         self.paths.validate()
 
 

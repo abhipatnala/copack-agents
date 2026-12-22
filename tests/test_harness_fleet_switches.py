@@ -7,6 +7,7 @@ their traces are compared. And each switch changes one thing only.
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import tempfile
 import unittest
@@ -76,6 +77,31 @@ class TestDefaultsKeepTheBaseBehaviour(unittest.TestCase):
             self.assertFalse(c.pass_admit_order)
             self.assertEqual(c.sched, "fcfs")
             self.assertEqual(messy.resolve_cell(mode, priority=True).sched, "vft")
+
+    def test_the_kv_collector_is_an_option_and_without_it_the_cell_is_as_before(self) -> None:
+        # --kv-gc off turns the collector off in every cell that had it, on turns it on, and it changes
+        # nothing else of the cell. With no option the cell is the one of before the option.
+        for mode, evict in (("coloc_v24", None), ("coloc_v22", None), ("delta", "lru"), ("delta", "phase_eta_v1"),
+                            ("delta", "none")):
+            more = {} if evict is None else {"evict": evict, "sched": "fcfs", "io_gate": False, "admit_order": "fifo"}
+            plain = messy.resolve_cell(mode, **more)
+            with self.subTest(mode=mode, evict=evict):
+                self.assertEqual(messy.resolve_cell(mode, kv_gc=None, **more), plain)
+                self.assertEqual(plain.use_kv_gc, mode == "coloc_v24" or evict in ("lru", "phase_eta_v1"))
+                for value, on in (("off", False), ("on", True)):
+                    self.assertEqual(messy.resolve_cell(mode, kv_gc=value, **more),
+                                     dataclasses.replace(plain, use_kv_gc=on))
+        with self.assertRaisesRegex(ValueError, "--kv-gc"):
+            messy.resolve_cell("coloc_v24", kv_gc="maybe")
+        args = messy.build_parser().parse_args(["--mode", "coloc_v24"])
+        self.assertIsNone(args.kv_gc)
+        self.assertEqual(messy.build_parser().parse_args(["--mode", "coloc_v24", "--kv-gc", "off"]).kv_gc, "off")
+
+    def test_kv_gc_off_makes_no_collector_and_the_rest_of_the_run_is_the_same(self) -> None:
+        on, _, _ = run_cell(evict="lru", sched="fcfs", io_gate=False, admit_order="fifo")
+        off, _, _ = run_cell(evict="lru", sched="fcfs", io_gate=False, admit_order="fifo", kv_gc="off")
+        self.assertEqual((on["created"], off["created"]), (["kv_gc"], []))
+        self.assertEqual(off["agents"], on["agents"])
 
 
 class TestEachSwitchAlone(unittest.TestCase):

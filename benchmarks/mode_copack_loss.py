@@ -4,6 +4,8 @@
 row of density.jsonl what the coordinator stamped at each freeze:
 
   - the time from the kill of the VM to the durable commit (the loss window);
+  - the same from the exit of the VM's processes, which is the shorter one
+    (the columns exit_window_ms_*, after all the others);
   - how many freezes were timed, did not commit, or have a late stamp;
   - the bytes in the diff slot at the kill and at the commit;
   - the rate of freezes;
@@ -29,6 +31,11 @@ from pathlib import Path
 from typing import Any
 
 from benchmarks import mem_harness as mh
+
+# The file and the schema of the lines that a harness writes from
+# `CopackLoss.freeze_entries()`: one line for each freeze. This file writes none.
+FREEZES_FILE = "density-freezes.jsonl"
+FREEZES_SCHEMA = "copack-density-freezes/1"
 
 # The slot counts as charged to the sandbox cgroup when the cgroup's shmem
 # rose by at least this part of the slot's size while the slot was written
@@ -88,6 +95,29 @@ def window_columns(entries: list[dict[str, Any]], freeze_calls: int, full: bool)
         # From the first kill to the last one, and the busiest second.
         "freezes_per_s": round((len(kills) - 1) / span_s, 3) if span_s > 0 else None,
         "freezes_per_s_peak": peak if kills else None,
+    }
+
+
+def exit_window_columns(entries: list[dict[str, Any]]) -> dict[str, object]:
+    """The window from the exit of the VM, where `window_columns` has it from the kill.
+
+    The kill is sent before the VM's processes end, so the window from the
+    kill is the longer one. The VM process itself ended between the two
+    stamps: the time for which its pages were in the slot alone is at least
+    the window of these columns and at most the window from the kill.
+
+    Only from entries with both stamps exact: the commit's own stamp of
+    merge_diff, and an exit stamp at which both processes were seen gone. An
+    entry of an older coordinator has no exit stamp and is in no number here.
+    """
+    exact = [float(e["exit_window_ms"]) for e in entries
+             if e.get("committed") and e.get("durable_exact") and e.get("exit_exact")
+             and e.get("exit_window_ms") is not None]
+    return {
+        "exit_window_ms_p50": _p(exact, 50),
+        "exit_window_ms_p95": _p(exact, 95),
+        "exit_window_ms_max": _p(exact, 100),
+        "freezes_in_exit_window": len(exact),
     }
 
 
@@ -268,4 +298,15 @@ class CopackLoss(mh.ModeHooks):
             "slot_charged": verdict,
             "slot_charged_why": why,
         })
+        # After every column that the row had before these existed.
+        out.update(exit_window_columns(entries))
         return out
+
+    def freeze_entries(self) -> list[dict[str, Any]]:
+        """One record for each freeze of the cell's coordinator that ended a real
+        VM, oldest first (FCCoordinator.freeze_entries). A harness writes each as
+        one line of FREEZES_FILE, with FREEZES_SCHEMA and the run's id. Empty for
+        a live baseline, for the stand-in runtime and for a style with its own
+        freeze: there no entry exists."""
+        entries_of = getattr(self.coordinator, "freeze_entries", None)
+        return entries_of() if callable(entries_of) else []

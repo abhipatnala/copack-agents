@@ -462,12 +462,13 @@ The harness finds a mode from a file by the glob `benchmarks/mode_*.py`. A copy 
 |---|---|---|
 | The husk control | `--modes husk_uffd` | `V2_uffd_noswap` |
 | Agent-aware swap | `--modes swap_agent` (under pressure), `--modes swap_agent_turn_end` (at each turn end) | `S1_swap_96g_golden` |
-| Tuned swap settings | `--modes tuned_all`, `tuned_ksm`, `tuned_memhigh`, `tuned_nomglru`, `tuned_noreadahead`, `tuned_reclaim_psi`, `tuned_swapdrive`, `tuned_swappiness100`, `tuned_zswap`, `tuned_zswap_cap`, `tuned_zswap_memhigh` | `S1_swap_96g_golden` |
+| Tuned swap settings | `--modes tuned_all`, `tuned_all8`, `tuned_ksm`, `tuned_memhigh`, `tuned_nomglru`, `tuned_noreadahead`, `tuned_reclaim_psi`, `tuned_swapdrive`, `tuned_swappiness100`, `tuned_zswap`, `tuned_zswap_cap`, `tuned_zswap_memhigh` | `S1_swap_96g_golden` |
 | Freeze cycles | `python3 -m benchmarks.freeze_cycles --cycles N --cycle-agents M` and the arguments of a density run | A scheduled mode |
 | Faults | `--fault-plan "<kind>:<range>*<count>"` on a density run | A scheduled mode |
 | Shapes on any mode | `--guest-mem-mb`, `--vcpus`, `--touch`, `--touch-mb` | |
 | What a run with `--touch-mb` or `--fc-fd-limit` adds to each row | `touch_mb`: the size that the first turn's `TOUCH` asked for. `touch_written_mb`: the mean size that the guests wrote in it, from the guest's count of pages (empty on `--runtime mock`). A scattered touch writes less than it asks for, as pages repeat | |
 | A limit on open files for each microVM process alone | `--fc-fd-limit` | A live baseline (`S...`) |
+| A budget in ms for one merge's waits at the I/O gate | `--merge-gate-budget-ms` (0: off) | A scheduled mode |
 | Shapes on a cold-boot mode (`S<n>_..._unique`) | `--page-size`, `--track-dirty`, `--net-device` | |
 
 One command line of each kind, in its check form:
@@ -684,12 +685,14 @@ COPACK_FC_CONFIG=<overlay file> python3 -m benchmarks.messy_real_world_stress --
 |---|---|---|
 | `dram` | no `swap_max_mb`, or 0 | The reference. Each microVM stays live, with no swap. |
 | `copack` | no `swap_max_mb`, or 0 | It freezes idle microVMs to disk. Admission holds a wake while the cap has no room. |
+| `snap_full` | no `swap_max_mb`, or 0 | The stock snapshot of Firecracker in the place of the freeze. It parks an idle microVM with a Full snapshot and ends its process. It wakes the microVM from its own memory file. The reaper and the admission are those of `copack`. The drive must have room for one memory file of the guest's size for each microVM. |
 | `swap_plain` | `swap_max_mb` above 0 | Each microVM stays live. The kernel swaps under the cap. |
 | `swap_tuned` | `swap_max_mb` above 0, and `tuned_setting` | `swap_plain` with one tuned setting of the host, for example `"tuned_setting": "all"`. |
 | `swap_agent` | `swap_max_mb` above 0 | One cgroup for each microVM. A turn end marks the microVM idle, and a pressure watch reclaims. |
 | `swap_agent_turn_end` | `swap_max_mb` above 0 | One cgroup for each microVM. It reclaims from the microVM at each turn end. |
+| any of the four `swap_` modes, with `"swap_file_backend": true` | `swap_max_mb` above 0 | The same mode, but each microVM maps the one golden memory file with the File backend of Firecracker. It has no pager process and no dirty-page tracking. Without the key, each microVM of a swap mode has a pager process, as a microVM of `copack` has. |
 
-The runtime refuses an overlay whose swap size contradicts its mode.
+The runtime refuses an overlay whose swap size contradicts its mode. It refuses `swap_file_backend` in a mode that is not a `swap_` mode.
 
 **The steps of one cell.** One stand-in serves one harness line. A second line on the same stand-in fails.
 

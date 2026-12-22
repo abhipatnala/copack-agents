@@ -14,7 +14,7 @@ mkdir -p "$(dirname "$OUT_IMG")"
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-mkdir -p "$TMP_DIR"/{sbin,proc,sys,dev,tmp}
+mkdir -p "$TMP_DIR"/{sbin,proc,sys,dev,tmp,run}
 cp "$BIN_PATH" "$TMP_DIR/sbin/init"
 chmod 0755 "$TMP_DIR/sbin/init"
 

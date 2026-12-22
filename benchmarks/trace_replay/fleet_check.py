@@ -45,6 +45,17 @@ CALL_TIME_KEYS = ("llm_ms", "llm_ttft_ms")
 # that horizon, so its answer cannot arrive inside the run in any mode.
 HORIZON_KEY = "horizon_ms"
 MARK_KEY = "llm_over_horizon"
+# Optional keys of a call that has a tool, and of `end` if it has one. A file
+# may give them on some tool commands only. `sched_ms`: the fixed time of the
+# tool command, in ms on the clock of `arrival_ms`. `idle_before_ms`: how long
+# the agent's sandbox had no command before it, by the file's own times.
+SCHED_KEYS = ("sched_ms", "idle_before_ms")
+# A tool command is "after idle" when its `idle_before_ms` is this or more.
+AFTER_IDLE_MS = 30000.0
+# Optional key of a tool object, true or absent. The tool's names have no
+# class of their own, and the tool runs `analyze` because it is after idle.
+# So a reader can tell it from a tool of the read class.
+NO_CLASS_KEY = "no_class"
 
 
 class FleetError(ValueError):
@@ -75,12 +86,32 @@ def _has_keys(obj: object, keys: tuple[str, ...]) -> bool:
 def _check_tool(tool: object, where: str) -> None:
     if tool is None:
         return
-    _need(_has_keys(tool, TOOL_KEYS), f"{where}: tool keys")
+    _need(isinstance(tool, dict) and set(TOOL_KEYS) <= set(tool) <= {*TOOL_KEYS, NO_CLASS_KEY}, f"{where}: tool keys")
+    if NO_CLASS_KEY in tool:
+        _need(tool[NO_CLASS_KEY] is True and tool["op"] == "analyze",
+              f"{where}: {NO_CLASS_KEY} is true or absent, and only on a tool with the op analyze")
     _need(isinstance(tool["name"], str) and tool["name"] != "", f"{where}: tool name")
     _need(tool["op"] in TOOL_OPS, f"{where}: tool op {tool['op']!r}")
     _need(tool["ms"] is None or (_is_num(tool["ms"]) and tool["ms"] >= 0), f"{where}: tool ms")
     _need(not (tool["op"] == "sleep" and tool["ms"] is None), f"{where}: a sleep tool needs ms")
     _need(_is_int(tool["n_calls"]) and tool["n_calls"] >= 1, f"{where}: tool n_calls")
+
+
+def _check_sched(step: dict, where: str, prev_sched: float, arrival_ms: float) -> float:
+    """The two optional keys of a tool command. Returns the latest `sched_ms` of the agent so far."""
+    for key in SCHED_KEYS:
+        if key in step:
+            _need(step["tool"] is not None, f"{where}: {key} needs a tool")
+            _need(_is_num(step[key]) and step[key] >= 0, f"{where}: {key} must be a finite number, 0 or more")
+    if step["tool"] is not None and NO_CLASS_KEY in step["tool"]:
+        _need(step.get("idle_before_ms", 0.0) >= AFTER_IDLE_MS,
+              f"{where}: {NO_CLASS_KEY} is only on a tool after idle (idle_before_ms of {AFTER_IDLE_MS:g} or more)")
+    if "sched_ms" in step:
+        # No command of an agent is before the agent: both are on the fleet clock.
+        _need(step["sched_ms"] >= arrival_ms, f"{where}: sched_ms is below the agent's arrival_ms")
+        _need(step["sched_ms"] >= prev_sched, f"{where}: sched_ms is below the sched_ms of an earlier call of the agent")
+        return step["sched_ms"]
+    return prev_sched
 
 
 def check_fleet(fleet: dict) -> tuple[int, int]:
@@ -132,9 +163,11 @@ def check_fleet(fleet: dict) -> tuple[int, int]:
         calls = a["calls"]
         _need(isinstance(calls, list) and len(calls) >= 1, f"{aid}: needs at least one call")
         prev_prompt = 0
+        prev_sched = 0.0
         for k, c in enumerate(calls):
             where = f"{aid}[{k}]"
-            _need(isinstance(c, dict) and set(CALL_KEYS) <= set(c) <= set(CALL_KEYS + CALL_TIME_KEYS + (MARK_KEY,)),
+            _need(isinstance(c, dict)
+                  and set(CALL_KEYS) <= set(c) <= set(CALL_KEYS + CALL_TIME_KEYS + (MARK_KEY,) + SCHED_KEYS),
                   f"{where}: call keys")
             # The mark of a call that is longer than its run. In a file with
             # `scaling.horizon_ms`, a call has the mark if and only if its
@@ -158,6 +191,7 @@ def check_fleet(fleet: dict) -> tuple[int, int]:
             for key in ("gap_ms", "gap_after_tool_ms"):
                 _need(_is_num(c[key]) and c[key] >= 0, f"{where}: {key}")
             _check_tool(c["tool"], where)
+            prev_sched = _check_sched(c, where, prev_sched, a["arrival_ms"])
             for key in ("prompt_tokens", "cached_tokens", "output_tokens"):
                 _need(_is_int(c[key]), f"{where}: {key} must be an integer")
             _need(c["prompt_tokens"] >= 0, f"{where}: prompt_tokens")
@@ -170,10 +204,28 @@ def check_fleet(fleet: dict) -> tuple[int, int]:
             prev_prompt = c["prompt_tokens"]
         n_calls += len(calls)
         end = a["end"]
-        _need(_has_keys(end, ("tool", "gap_ms")), f"{aid}: end keys")
+        _need(isinstance(end, dict) and {"tool", "gap_ms"} <= set(end) <= {"tool", "gap_ms", *SCHED_KEYS},
+              f"{aid}: end keys")
         _check_tool(end["tool"], f"{aid}.end")
+        _check_sched(end, f"{aid}.end", prev_sched, a["arrival_ms"])
         _need(_is_num(end["gap_ms"]) and end["gap_ms"] >= 0, f"{aid}: end.gap_ms")
     return len(agents), n_calls
+
+
+def sched_steps(fleet: dict) -> list[dict]:
+    """The calls and ends of a checked fleet file that have `sched_ms`: one for each tool command with a fixed time."""
+    return [s for a in fleet["agents"] for s in a["calls"] + [a["end"]] if "sched_ms" in s]
+
+
+def after_idle(steps: list[dict], start_ms: float = 0.0, end_ms: float = math.inf) -> tuple[int, int, int]:
+    """Of these tool commands, those after idle with `sched_ms` from `start_ms` to before `end_ms`.
+
+    Returns (offered commands, those of them that run a real operation: not
+    a sleep, those of the real ones whose tool has the mark `no_class`).
+    """
+    got = [s for s in steps if s.get("idle_before_ms", 0.0) >= AFTER_IDLE_MS and start_ms <= s["sched_ms"] < end_ms]
+    real = [s for s in got if s["tool"]["op"] != "sleep"]
+    return len(got), len(real), sum(1 for s in real if NO_CLASS_KEY in s["tool"])
 
 
 def marked_calls(fleet: dict) -> int:
@@ -211,7 +263,14 @@ def main(argv: list[str]) -> int:
             return 1
         # A file with a horizon also gets the count of its marked calls.
         over = f", {marked_calls(fleet)} calls longer than the horizon" if HORIZON_KEY in fleet["scaling"] else ""
-        print(f"OK {Path(name).name}: {agents} agents, {calls} calls{over}")
+        # A file with fixed command times also gets their count, and the count of those after idle.
+        steps = sched_steps(fleet)
+        fixed = ""
+        if steps:
+            offered, real, no_class = after_idle(steps)
+            fixed = (f", {len(steps)} tool commands with a fixed time, {offered} of them after idle "
+                     f"({real} real operations, {no_class} of them with a tool of no class)")
+        print(f"OK {Path(name).name}: {agents} agents, {calls} calls{over}{fixed}")
     return 0
 
 

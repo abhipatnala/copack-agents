@@ -1,0 +1,94 @@
+% e1-slots.tex: the alias file for E1 (returning agents on one GPU host), as
+% k1-slots.tex is for the first kit.
+%
+% Left: the name of a slot of the paper (a set-up at a level, or at a burst).
+% Right: the stem of the macro names that the analysis writes for it in
+% numbers_e1.tex (python3 -m analysis.e1_returns). The text and the figure
+% add the suffix of the value, one of the \ksufRet... macros at the end of
+% this file or another suffix of that file. If a run names a cell in another
+% way, change its line here and nothing else.
+% Made by `python3 -m analysis.e1_returns --paper paper` from the entry
+% returns of analysis/contrasts.json. Do not edit: a test compares this file
+% with what the command writes.
+%
+% This file holds names only, and no value.
+
+% Set-up 1: tuned swap, stock vLLM.
+\kalias{RetSwapTunedReal}{NumRetSwapTunedReal}
+\kalias{RetSwapTunedEighth}{NumRetSwapTunedEighth}
+\kalias{RetSwapTunedQuarter}{NumRetSwapTunedQuarter}
+\kalias{RetSwapTunedHalf}{NumRetSwapTunedHalf}
+\kalias{RetSwapTunedThreeQuarters}{NumRetSwapTunedThreeQuarters}
+\kalias{RetSwapTunedAbove}{NumRetSwapTunedAbove}
+\kalias{RetSwapTunedBurstEight}{NumRetSwapTunedBurstEight}
+\kalias{RetSwapTunedBurstThreeTwo}{NumRetSwapTunedBurstThreeTwo}
+% Set-up 2: stock snapshot, exit, restore.
+\kalias{RetStockSnapReal}{NumRetStockSnapReal}
+\kalias{RetStockSnapEighth}{NumRetStockSnapEighth}
+\kalias{RetStockSnapQuarter}{NumRetStockSnapQuarter}
+\kalias{RetStockSnapHalf}{NumRetStockSnapHalf}
+\kalias{RetStockSnapThreeQuarters}{NumRetStockSnapThreeQuarters}
+\kalias{RetStockSnapAbove}{NumRetStockSnapAbove}
+\kalias{RetStockSnapBurstEight}{NumRetStockSnapBurstEight}
+\kalias{RetStockSnapBurstThreeTwo}{NumRetStockSnapBurstThreeTwo}
+% Set-up 3: CoPack, coordination off.
+\kalias{RetCopackOffReal}{NumRetCopackOffReal}
+\kalias{RetCopackOffEighth}{NumRetCopackOffEighth}
+\kalias{RetCopackOffQuarter}{NumRetCopackOffQuarter}
+\kalias{RetCopackOffHalf}{NumRetCopackOffHalf}
+\kalias{RetCopackOffThreeQuarters}{NumRetCopackOffThreeQuarters}
+\kalias{RetCopackOffAbove}{NumRetCopackOffAbove}
+\kalias{RetCopackOffBurstEight}{NumRetCopackOffBurstEight}
+\kalias{RetCopackOffBurstThreeTwo}{NumRetCopackOffBurstThreeTwo}
+% Set-up 4: CoPack, coordination on, with the wait budget.
+\kalias{RetCopackOnReal}{NumRetCopackOnReal}
+\kalias{RetCopackOnEighth}{NumRetCopackOnEighth}
+\kalias{RetCopackOnQuarter}{NumRetCopackOnQuarter}
+\kalias{RetCopackOnHalf}{NumRetCopackOnHalf}
+\kalias{RetCopackOnThreeQuarters}{NumRetCopackOnThreeQuarters}
+\kalias{RetCopackOnAbove}{NumRetCopackOnAbove}
+\kalias{RetCopackOnBurstEight}{NumRetCopackOnBurstEight}
+\kalias{RetCopackOnBurstThreeTwo}{NumRetCopackOnBurstThreeTwo}
+% Set-up 5: swap that follows the agent's phase.
+\kalias{RetSwapPhaseEighth}{NumRetSwapPhaseEighth}
+\kalias{RetSwapPhaseQuarter}{NumRetSwapPhaseQuarter}
+\kalias{RetSwapPhaseHalf}{NumRetSwapPhaseHalf}
+\kalias{RetSwapPhaseThreeQuarters}{NumRetSwapPhaseThreeQuarters}
+\kalias{RetSwapPhaseAbove}{NumRetSwapPhaseAbove}
+\kalias{RetSwapPhaseBurstEight}{NumRetSwapPhaseBurstEight}
+\kalias{RetSwapPhaseBurstThreeTwo}{NumRetSwapPhaseBurstThreeTwo}
+% Set-up 4G: the gate only, with the wait budget.
+\kalias{RetGateOnlyHalf}{NumRetGateOnlyHalf}
+\kalias{RetGateOnlyThreeQuarters}{NumRetGateOnlyThreeQuarters}
+\kalias{RetGateOnlyBurstThreeTwo}{NumRetGateOnlyBurstThreeTwo}
+% Set-up 4E: the eviction order only.
+\kalias{RetOrderOnlyHalf}{NumRetOrderOnlyHalf}
+\kalias{RetOrderOnlyThreeQuarters}{NumRetOrderOnlyThreeQuarters}
+\kalias{RetOrderOnlyBurstThreeTwo}{NumRetOrderOnlyBurstThreeTwo}
+% Set-up 3A: CoPack, coordination off, a second time (A/A).
+\kalias{RetCopackOffAgainHalf}{NumRetCopackOffAgainHalf}
+% Set-up 4C: CoPack, coordination on, as coded (no wait budget).
+\kalias{RetCopackOnAsCodedHalf}{NumRetCopackOnAsCodedHalf}
+% Set-up 3U: CoPack, coordination off, with a guest state that is unique for each agent.
+\kalias{RetCopackOffUniqueHalf}{NumRetCopackOffUniqueHalf}
+% The host, the decision rule for set-up 4, and the rule of the wait budget. HostSessionsSpans (only when
+% the repeats of a point differ) names those points with their lowest and highest counts, for the caption.
+\kalias{RetHost}{NumRetHost}
+\kalias{RetRule}{NumRetRule}
+\kalias{RetBudget}{NumRetBudget}
+% The tuned screen: Screen<candidate> and ScreenWinner.
+\kalias{RetScreen}{NumRetScreen}
+% The runs of a level: Level<level>Runs and Level<level>DistinctSessions.
+\kalias{RetLevel}{NumRetLevel}
+
+% The suffixes that the figure reads.
+\newcommand{\ksufRetSessions}{Sessions}
+\newcommand{\ksufRetSessionsLow}{SessionsLow}
+\newcommand{\ksufRetSessionsHigh}{SessionsHigh}
+\newcommand{\ksufRetMark}{Mark}
+\newcommand{\ksufRetCmdMs}{CmdMs}
+\newcommand{\ksufRetFailedPct}{FailedPct}
+\newcommand{\ksufRetTtftMs}{TtftMs}
+\newcommand{\ksufRetLostPct}{LostPct}
+\newcommand{\ksufRetRealMark}{RealMark}
+\newcommand{\ksufRetRealCmdMs}{RealCmdMs}

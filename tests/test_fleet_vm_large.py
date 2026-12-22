@@ -65,7 +65,8 @@ class TestLargeFleet(unittest.TestCase):
     def test_a_fleet_above_the_limit_is_refused(self) -> None:
         with self.assertRaises(ValueError) as ctx:
             messy.validate_fleet(small_fleet(messy.MAX_FLEET_THREADS + 1, calls=1))
-        self.assertIn("starts at most 1024 on time", str(ctx.exception))
+        # E1 raised the limit from 1,024 to 2,048, then to 2,496.
+        self.assertIn("starts at most 2496 on time", str(ctx.exception))
 
     def test_the_time_a_thread_needs_before_its_send_is_the_lateness(self) -> None:
         build = messy._filler_text

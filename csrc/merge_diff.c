@@ -81,13 +81,88 @@ static long g_fault_ops = 0;
 static bool g_fault_torn = false;
 static bool g_fault_log = false;
 
-static void fault_init(void) {
+/* A stop before a named step, for a crash driver that acts at that step:
+ * COPACK_FAULT_STOP_AT=<step>    one name of STOP_STEPS, as written there
+ * COPACK_FAULT_STOP_MARKER=PATH  a file that does not exist yet; needed with STOP_AT
+ * COPACK_FAULT_STOP_NTH=N        stop the N-th time that the step is reached (default 1)
+ * COPACK_FAULT_STOP_AGENT=TEXT   copied into the marker; [A-Za-z0-9_.-], at most 64
+ * At the step the helper makes the marker ("create, fail if it exists"), writes
+ * one JSON line, syncs the file and its folder, and stops itself with SIGSTOP.
+ * SIGCONT goes on with the step; SIGKILL ends the helper with the step not done.
+ * A marker that exists already makes no stop. Read only when STOP_AT is set. */
+static const char *const STOP_STEPS[] = {
+    "pwrite target (new page, in place)", "pwrite journal (page image)",
+    "fdatasync target (new pages)", "fdatasync target (base image)", "fdatasync gen (old record)",
+    "pwrite journal (page index)", "pwrite journal (new bitmap)", "pwrite journal (new vmstate)",
+    "pwrite journal (header)", "fdatasync journal", "rename journal (COMMIT)", "fsync dir (commit)",
+    "pwrite target (redo page)", "fdatasync target (redo pages)",
+    "pwrite bitmap.tmp", "fdatasync bitmap.tmp", "rename bitmap",
+    "pwrite vmstate.tmp", "fdatasync vmstate.tmp", "rename vmstate",
+    "pwrite gen.tmp", "fdatasync gen.tmp", "rename gen",
+    "fsync dir (apply)", "fsync bitmap dir (apply)", "fsync vmstate dir (apply)", "unlink journal",
+};
+#define N_STOP_STEPS (sizeof(STOP_STEPS) / sizeof(STOP_STEPS[0]))
+static const char *g_stop_at = NULL;
+static const char *g_stop_marker = NULL;
+static const char *g_stop_agent = "";
+static long g_stop_nth = 1;
+static long g_stop_seen = 0;
+static uint64_t g_stop_gen = 0;    /* the generation that this run writes, when known */
+static bool g_stop_recover = false;
+
+/* Returns 0, or 2 after it printed why the stop's variables are refused. */
+static int fault_init(void) {
     const char *k = getenv("COPACK_FAULT_KILL_AT");
     if (k && *k) g_fault_kill_at = strtol(k, NULL, 10);
     const char *t = getenv("COPACK_FAULT_TORN");
     g_fault_torn = (t && *t == '1');
     const char *l = getenv("COPACK_FAULT_LOG");
     g_fault_log = (l && *l == '1');
+
+    const char *s = getenv("COPACK_FAULT_STOP_AT");
+    if (!s || !*s) return 0;
+    bool known = false;
+    for (size_t i = 0; i < N_STOP_STEPS; i++) known = known || strcmp(s, STOP_STEPS[i]) == 0;
+    if (!known) {
+        fprintf(stderr, "merge_diff: COPACK_FAULT_STOP_AT is not a step name: %s\nThe step names, in order:\n", s);
+        for (size_t i = 0; i < N_STOP_STEPS; i++) fprintf(stderr, "  %s\n", STOP_STEPS[i]);
+        return 2;
+    }
+    const char *m = getenv("COPACK_FAULT_STOP_MARKER");
+    if (!m || !*m) {
+        fprintf(stderr, "merge_diff: COPACK_FAULT_STOP_AT needs COPACK_FAULT_STOP_MARKER, the path of the marker\n");
+        return 2;
+    }
+    const char *n = getenv("COPACK_FAULT_STOP_NTH");
+    if (n && *n) {
+        char *end = NULL;
+        errno = 0;
+        long long v = strtoll(n, &end, 10);
+        if (errno != 0 || end == n || *end != '\0' || v < 1 || v > 2147483647LL || n[0] < '0' || n[0] > '9') {
+            fprintf(stderr, "merge_diff: COPACK_FAULT_STOP_NTH needs a whole number of 1 to 2147483647, got %s\n", n);
+            return 2;
+        }
+        g_stop_nth = (long)v;
+    }
+    const char *a = getenv("COPACK_FAULT_STOP_AGENT");
+    if (a) {
+        size_t len = strlen(a);
+        bool ok = len <= 64;
+        for (size_t i = 0; ok && i < len; i++) {
+            char c = a[i];
+            ok = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+                 c == '_' || c == '.' || c == '-';
+        }
+        if (!ok) {
+            fprintf(stderr, "merge_diff: COPACK_FAULT_STOP_AGENT may hold only A-Z a-z 0-9 _ . - and at most "
+                            "64 characters\n");
+            return 2;
+        }
+        g_stop_agent = a;
+    }
+    g_stop_at = s;
+    g_stop_marker = m;
+    return 0;
 }
 
 static void die_now(void) {
@@ -96,10 +171,59 @@ static void die_now(void) {
     for (;;) pause();
 }
 
+static int pwrite_raw(int fd, const void *buf, size_t len, off_t off);
+static int dir_of(const char *path, char *out, size_t out_len);
+
+/* Make the marker, make it durable, and stop. No stop when the marker cannot be made,
+ * and then no marker either: a marker on disk always means a stop. */
+static void stop_here(const char *step) {
+    char dir[PATH_BUF];
+    if (dir_of(g_stop_marker, dir, sizeof(dir)) != 0) {
+        /* Named before the marker exists, so that a path too long for it leaves no marker. */
+        fprintf(stderr, "merge_diff: no stop before %s: the folder of the marker %s cannot be named "
+                        "(its path is too long)\n", step, g_stop_marker);
+        return;
+    }
+    int fd = open(g_stop_marker, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0600);
+    if (fd < 0) {
+        if (errno != EEXIST)
+            fprintf(stderr, "merge_diff: no stop before %s: cannot make %s: %s\n", step, g_stop_marker,
+                    strerror(errno));
+        return;
+    }
+    uint64_t ns = now_ns();
+    char line[512];
+    int len = snprintf(line, sizeof(line),
+                       "{\"schema\": \"copack-helper-stop/1\", \"agent\": \"%s\", \"gen\": %" PRIu64
+                       ", \"step\": \"%s\", \"nth\": %ld, \"pid\": %ld, \"mono_ms\": %" PRIu64 ".%06" PRIu64
+                       ", \"recover\": %s}\n",
+                       g_stop_agent, g_stop_gen, step, g_stop_nth, (long)getpid(), (uint64_t)(ns / 1000000U),
+                       (uint64_t)(ns % 1000000U), g_stop_recover ? "true" : "false");
+    bool ok = len > 0 && (size_t)len < sizeof(line) && pwrite_raw(fd, line, (size_t)len, 0) == 0;
+    ok = ok && fsync(fd) == 0;
+    close(fd);
+    if (ok) {
+        int dfd = open(dir, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+        ok = dfd >= 0 && fsync(dfd) == 0;
+        if (dfd >= 0) close(dfd);
+    }
+    if (!ok) {
+        /* The helper does not stop, so the marker must not say that it did. */
+        int saved = errno;
+        bool gone = unlink(g_stop_marker) == 0;
+        fprintf(stderr, "merge_diff: no stop before %s: the marker %s could not be written and synced (%s)%s\n",
+                step, g_stop_marker, strerror(saved), gone ? "; it was removed" : "; it could not be removed");
+        return;
+    }
+    fflush(NULL);
+    kill(getpid(), SIGSTOP);
+}
+
 /* Returns true when the caller is the step chosen to die. */
 static bool fault_point(const char *step) {
     g_fault_ops++;
     if (g_fault_log) fprintf(stderr, "FAULTPOINT %ld %s\n", g_fault_ops, step);
+    if (g_stop_at && strcmp(step, g_stop_at) == 0 && ++g_stop_seen == g_stop_nth) stop_here(step);
     return g_fault_kill_at > 0 && g_fault_ops == g_fault_kill_at;
 }
 
@@ -266,10 +390,23 @@ static bool io_gate_busy(const coloc_io_gate_t *gate) {
     return true;
 }
 
+/* --gate-budget-ms N: this run waits at the gate for at most N ms over all of
+ * its chunks. A wait counts as its nominal 2.5 ms, so the budget is a count of
+ * waits: N * 2 / 5, rounded down. When it is spent, the run asks the gate no
+ * more and waits no more. Off (the default) when the option is not given. */
+static bool g_gate_budget_on = false;
+static uint64_t g_gate_budget_ms = 0;
+static uint64_t g_gate_budget_yields = 0;
+static bool g_gate_budget_spent = false;
+
 static void maybe_yield_io_gate(coloc_io_gate_t *gate, uint64_t *yields) {
     if (!gate) return;
     int spins = 0;
-    while (io_gate_busy(gate) && spins < 40) {
+    while (!g_gate_budget_spent && io_gate_busy(gate) && spins < 40) {
+        if (g_gate_budget_on && *yields >= g_gate_budget_yields) {
+            g_gate_budget_spent = true;
+            break;
+        }
         (*yields)++;
         __atomic_fetch_add(&gate->total_yields, 1, __ATOMIC_RELAXED);
         struct timespec req = { .tv_sec = 0, .tv_nsec = 2500000L }; /* 2.5 ms */
@@ -581,6 +718,7 @@ static int apply_journal(merge_ctx_t *ctx, bool verify, uint64_t *out_gen, uint6
         fprintf(stderr, "merge_diff: redo journal %s is corrupt (bad header)\n", ctx->redo_path);
         goto out;
     }
+    g_stop_gen = hdr.gen; /* for a stop's marker: the generation that this journal commits */
     if (hdr.bm_bytes > 0 && !ctx->bitmap_path) {
         fprintf(stderr, "merge_diff: redo journal %s holds a bitmap; pass --bitmap\n", ctx->redo_path);
         goto out;
@@ -770,6 +908,7 @@ static void usage(const char *prog) {
     fprintf(stderr,
             "Usage: %s --diff PATH --target PATH [--bitmap PATH] [--hot-bitmap PATH]\n"
             "          [--golden PATH] [--base PATH] [--io-gate PATH] [--gate-stale-ms N]\n"
+            "          [--gate-budget-ms N]\n"
             "          [--vmstate-new PATH --vmstate PATH] [--direct] [--no-fdatasync]\n"
             "       %s --recover --target PATH [--bitmap PATH] [--vmstate PATH]\n",
             prog, prog);
@@ -807,6 +946,19 @@ int main(int argc, char **argv) {
         } else if (strcmp(argv[i], "--gate-stale-ms") == 0 && i + 1 < argc) {
             long ms = strtol(argv[++i], NULL, 10);
             g_gate_stale_ns = (ms > 0) ? (uint64_t)ms * 1000000ULL : 0;
+        } else if (strcmp(argv[i], "--gate-budget-ms") == 0 && i + 1 < argc) {
+            /* A whole number of 1 to 2147483647. Anything else is refused before any work. */
+            const char *txt = argv[++i];
+            char *end = NULL;
+            errno = 0;
+            long long ms = strtoll(txt, &end, 10);
+            if (errno != 0 || end == txt || *end != '\0' || ms < 1 || ms > 2147483647LL) {
+                fprintf(stderr, "merge_diff: --gate-budget-ms needs a whole number of 1 to 2147483647, got %s\n", txt);
+                return 2;
+            }
+            g_gate_budget_on = true;
+            g_gate_budget_ms = (uint64_t)ms;
+            g_gate_budget_yields = (uint64_t)ms * 2ULL / 5ULL;
         } else if (strcmp(argv[i], "--vmstate-new") == 0 && i + 1 < argc) {
             vmstate_new_path = argv[++i];
         } else if (strcmp(argv[i], "--vmstate") == 0 && i + 1 < argc) {
@@ -831,7 +983,8 @@ int main(int argc, char **argv) {
         usage(argv[0]);
         return 2;
     }
-    fault_init();
+    if (fault_init() != 0) return 2;
+    g_stop_recover = recover_only;
 
     uint64_t t0 = now_ns();
     uint64_t yields = 0;
@@ -971,6 +1124,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "merge_diff: generation record %s is unreadable; refusing to merge\n", ctx.gen_path);
         return 3;
     }
+    g_stop_gen = (old_gen.present ? old_gen.gen : 0) + 1;
 
     struct stat tst;
     if (fstat(target_fd, &tst) != 0) {
@@ -1055,6 +1209,7 @@ int main(int argc, char **argv) {
     }
 
     uint64_t merged_bytes = 0;
+    uint64_t chunks = 0; /* pieces of at most BUF_BYTES; the gate is asked before each */
     uint64_t inplace_bytes = 0;
     uint64_t skipped_clean_bytes = 0;
     uint64_t extents = 0;
@@ -1098,6 +1253,7 @@ int main(int argc, char **argv) {
 
         while (remain > 0) {
             maybe_yield_io_gate(io_gate, &yields);
+            chunks++;
 
             size_t chunk = (remain > BUF_BYTES) ? (size_t)BUF_BYTES : (size_t)remain;
             if (pread_all(diff_fd, buf, chunk, (off_t)cur) != 0) {
@@ -1354,12 +1510,15 @@ int main(int argc, char **argv) {
 #endif
 
     uint64_t t_end = now_ns();
+    /* start_mono_ns is t0 on the clock of commit_mono_ns: scan_ms, prepare_sync_ms
+     * and commit_ms are the three parts of the time between the two stamps. */
     printf("{\"merged_bytes\":%" PRIu64 ",\"merged_mb\":%.3f,\"skipped_clean_mb\":%.3f"
            ",\"extents\":%" PRIu64 ",\"io_gate_yields\":%" PRIu64 ",\"direct\":%s,\"elapsed_ms\":%.3f"
            ",\"gen\":%" PRIu64 ",\"inplace_mb\":%.3f,\"journal_mb\":%.3f"
            ",\"skipped_clean_bytes\":%" PRIu64 ",\"journal_bytes\":%" PRIu64
            ",\"scan_ms\":%.3f,\"prepare_sync_ms\":%.3f,\"commit_ms\":%.3f,\"apply_ms\":%.3f"
-           ",\"commit_mono_ns\":%" PRIu64 ",\"commit_synced\":%s,\"slot_bytes_at_commit\":%" PRIu64 "}\n",
+           ",\"commit_mono_ns\":%" PRIu64 ",\"commit_synced\":%s,\"slot_bytes_at_commit\":%" PRIu64
+           ",\"start_mono_ns\":%" PRIu64 ",\"chunks\":%" PRIu64,
            merged_bytes, (double)merged_bytes / (1024.0 * 1024.0),
            (double)skipped_clean_bytes / (1024.0 * 1024.0),
            extents, yields, use_direct ? "true" : "false",
@@ -1371,7 +1530,13 @@ int main(int argc, char **argv) {
            (double)((t_prepared - t_scan) / 1000ULL) / 1000.0,
            (double)((t_committed - t_prepared) / 1000ULL) / 1000.0,
            (double)((t_end - t_committed) / 1000ULL) / 1000.0,
-           t_committed, skip_fdatasync ? "false" : "true", slot_bytes_at_commit);
+           t_committed, skip_fdatasync ? "false" : "true", slot_bytes_at_commit, t0, chunks);
+    /* Only with --gate-budget-ms: without it the line ends as it always did. */
+    if (g_gate_budget_on) {
+        printf(",\"gate_budget_ms\":%" PRIu64 ",\"gate_budget_spent\":%s",
+               g_gate_budget_ms, g_gate_budget_spent ? "true" : "false");
+    }
+    printf("}\n");
 
     if (io_gate) munmap(io_gate, COLOC_IO_GATE_SIZE);
     free(golden_hashes);
