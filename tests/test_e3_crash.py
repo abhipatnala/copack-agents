@@ -868,6 +868,20 @@ class DriverOnTheStandInVm(unittest.TestCase):
             self.assertIn(f"VOID (build_failed: {kept['lines'][-1]})", run.text)
             self.assertNotIn("build_error", row, "no row field is new")
             self.out_passes_the_leak_rule(run)
+        with SCRATCH.case("e3_build_error_load") as d, short_link(d) as short:
+            run = self.new_run(d, short)
+            # The study's form: the golden boots, and the VM exits 1 at its first snapshot load.
+            rc = run.run("none*1", frozen=0, live=0, env={"E3_STANDIN_EXIT_AT_LOAD": "1"})
+            (row,) = run.rows()
+            kept = e3.read_json(run.out / "trials" / row["trial_id"] / e3.BUILD_ERROR_FILE)
+            print(f"RESULT a VM that exits 1 at its first load: exit {rc}, void {row['void_why']!r}, kept {kept}",
+                  file=sys.stderr)
+            self.assertEqual(row["void_why"], "build_failed")
+            # The last line is the exception that ended the child: its type, a colon, its text.
+            self.assertNotEqual(kept["rc"], 0, kept)
+            self.assertRegex(kept["lines"][-1], r"^[A-Za-z_][\w.]*: \S", kept)
+            self.assertIn(f"VOID (build_failed: {kept['lines'][-1]})", run.text)
+            self.out_passes_the_leak_rule(run)
 
     def test_a_boot_id_that_cannot_be_read_is_no_reboot(self) -> None:
         # The boot has three states: same, another, unknown.

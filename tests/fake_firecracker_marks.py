@@ -298,6 +298,9 @@ def main() -> int:
             elif (method, path) == ("PUT", "/vsock"):
                 vm.pinned = str(body.get("uds_path", ""))
             elif (method, path) == ("PUT", "/snapshot/load"):
+                if os.environ.get("E3_STANDIN_EXIT_AT_LOAD") == "1":
+                    print("stand-in VM: exit 1 at the snapshot load", file=sys.stderr, flush=True)
+                    os._exit(1)   # a VM process that dies at its first load
                 vm.load(body)
             elif (method, path) == ("PATCH", "/vm") and body.get("state") == "Resumed":
                 vm.resume()
