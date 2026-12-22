@@ -17,6 +17,7 @@ import os
 import platform
 import re
 import resource
+import shutil
 import subprocess
 import sys
 import threading
@@ -303,6 +304,46 @@ def set_fd_limit(fd_limit: int) -> int:
     except (OSError, ValueError) as exc:
         raise RuntimeError(f"cannot set the file-descriptor limit to {fd_limit}: {exc}") from exc
     return current_fd_limit()
+
+
+def check_fc_fd_limit(limit: int, mock: bool = False, proc_root: str | Path = "/proc") -> None:
+    """Refuse a --fc-fd-limit that a spawn could not set. Changes nothing.
+    0 sets nothing and passes. (Shape.check refuses a value from 1 to 63.)"""
+    if limit <= 0 or mock:
+        return
+    # The kernel refuses a limit above fs.nr_open to every process, root too.
+    text = (_read(Path(proc_root) / "sys" / "fs" / "nr_open") or "").strip()
+    if not text.isdigit():
+        raise RuntimeError("--fc-fd-limit: cannot read the kernel's fs.nr_open (/proc/sys/fs/nr_open)")
+    if limit > int(text):
+        raise RuntimeError(
+            f"--fc-fd-limit {limit} is above the kernel's fs.nr_open of {text}: the kernel refuses "
+            f"such a limit, also to root"
+        )
+    _soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    if hard != resource.RLIM_INFINITY and hard < limit and os.geteuid() != 0:
+        raise RuntimeError(
+            f"cannot set the file-descriptor limit of a VM process to {limit}: the hard limit "
+            f"is {hard} and only root can raise it"
+        )
+    if shutil.which("prlimit") is None:
+        raise RuntimeError("--fc-fd-limit needs the prlimit tool (util-linux), and it is not on the PATH")
+
+
+def fc_fd_limit_words(limit: int) -> list[str]:
+    """The words that go before a VM's spawn command for --fc-fd-limit ([] for 0).
+
+    prlimit sets both limits of that one process, as Firecracker's jailer does
+    (src/jailer/src/resource_limits.rs at v1.11.0), and the harness keeps its
+    own. Firecracker sizes its descriptor table at its start with
+    dup2(0, limit - 1) and goes on when that call fails (resize_fdtable in
+    src/firecracker/src/main.rs). The call fails when descriptor 0 is closed,
+    so the shell opens descriptor 0 on the null device. Each word runs the
+    next with an exec, so the process id stays the one that the spawn returned.
+    """
+    if limit <= 0:
+        return []
+    return ["prlimit", f"--nofile={limit}:{limit}", "--", "sh", "-c", 'exec "$@" </dev/null', "sh"]
 
 
 # --- Results rows and provenance ---------------------------------------------
@@ -1772,11 +1813,33 @@ class HookCalls:
 # whether KVM tracks its dirty pages, whether it has a network device, and how a
 # turn touches its memory. (The descriptor limit is the older option --fd-limit.)
 # The default shape is the harness as it was, and its rows are unchanged.
+# Two later fields, the size of the first turn's touch and a descriptor limit
+# for the VM process alone, are columns only of a run that sets one of them
+# (Shape.late_columns).
 
 PAGE_SIZES = ("4k", "2m", "thp")
 NET_DEVICES = ("none", "tap")
 TOUCH_WORDS = {"scattered": "uniform", "dense": "seq"}  # the C guest's TOUCH modes
+LATE_SHAPE_COLUMNS = ("touch_mb", "fc_fd_limit")  # --touch-mb and --fc-fd-limit
+# After those two, in the same runs: the size that the guests wrote in their first turn.
+TOUCH_WRITTEN_COLUMN = "touch_written_mb"
 GOLDEN_SHAPE_FILE = "golden.shape"
+
+
+def touch_reply_pages(reply: str) -> int | None:
+    """The C guest's count of the pages it has ever written, from a TOUCH reply
+    "OK <gen> <ever_dirty>" (None for any other reply)."""
+    parts = reply.split()
+    return int(parts[2]) if len(parts) == 3 and parts[0] == "OK" and parts[2].isdigit() else None
+
+
+def touch_written_mb(pages: list[int], mock: bool) -> float | None:
+    """The mean over the VMs of the pages each wrote in its first turn, in MiB
+    with 6 decimal places. None on the stand-in runtime (its guest writes 1/64
+    of the pages) and when no VM has such a count."""
+    if mock or not pages:
+        return None
+    return round(sum(pages) / len(pages) * 4096 / MIB, 6)
 
 
 @dataclass(frozen=True)
@@ -1787,6 +1850,8 @@ class Shape:
     track_dirty: int = 0       # a cold boot with KVM dirty-page tracking on (1) or off (0)
     net_device: str = "none"   # none, or one tap device for each VM
     touch: str = "scattered"   # how a turn touches memory: scattered or dense
+    touch_mb: float = 36.5     # MiB that the first turn of the C guest touches
+    fc_fd_limit: int = 0       # RLIMIT_NOFILE of each VM process of a live baseline; 0: what it inherits
 
     def heap_mb(self) -> int:
         """The heap that the C guest allocates: the guest's memory less 160 MiB for
@@ -1820,8 +1885,25 @@ class Shape:
             raise ValueError("--page-size 2m needs an even --guest-mem-mb")
         if workload != "calib_c" and (self.touch != "scattered" or self.guest_mem_mb != 672):
             raise ValueError("--touch and --guest-mem-mb are options of the calib_c guest")
+        if self.touch_mb != Shape().touch_mb:
+            if workload != "calib_c":
+                raise ValueError("--touch-mb is an option of the calib_c guest")
+            # The guest touches at most its heap, and a size under one page of 4 KiB can
+            # be no page: the row would name a size that the guest did not touch. (The
+            # default in a smaller heap is the harness as it was: the whole heap.)
+            if not 1 / 256 <= self.touch_mb <= self.heap_mb():  # also refuses nan
+                raise ValueError(f"--touch-mb must be from one page (1/256 MiB) to the guest's heap "
+                                 f"of {self.heap_mb()} MiB, got {self.touch_mb}")
+            # A row keeps 6 decimal places: a size with more would not be the number sent.
+            if round(self.touch_mb, 6) != self.touch_mb:
+                raise ValueError(f"--touch-mb takes at most 6 decimal places, got {self.touch_mb!r}")
+        if self.fc_fd_limit != 0 and self.fc_fd_limit < 64:
+            raise ValueError(f"--fc-fd-limit must be 0 or at least 64, got {self.fc_fd_limit}")
         why = self.needs_cold_boot()
         for mode in base_modes:
+            if self.fc_fd_limit and mode.startswith("V2_"):
+                raise ValueError(f"mode {mode} starts its VMs through the coordinator, which "
+                                 f"--fc-fd-limit does not reach: use --fd-limit, or a live baseline (S...)")
             if why and not (mode.startswith("S") and mode.endswith("_unique")):
                 raise ValueError(f"mode {mode} starts its VMs from a golden snapshot, and {why}: "
                                  f"use a cold-boot mode (S<n>_..._unique)")
@@ -1839,8 +1921,18 @@ class Shape:
         """The options that differ from the default shape, for the cell's name."""
         base = Shape()
         return {name: getattr(self, name) for name in
-                ("guest_mem_mb", "vcpus", "page_size", "track_dirty", "net_device", "touch")
+                ("guest_mem_mb", "vcpus", "page_size", "track_dirty", "net_device", "touch",
+                 *LATE_SHAPE_COLUMNS)
                 if getattr(self, name) != getattr(base, name)}
+
+    def late_columns(self) -> dict[str, object]:
+        """The two later fields, as columns after every other column of a row.
+        A shape with both defaults gives none: its files have the columns that
+        they had, so a file from before these fields still takes its rows. A
+        shape that sets one of them gives both, so its rows name both values."""
+        base = Shape()
+        late = {name: getattr(self, name) for name in LATE_SHAPE_COLUMNS}
+        return late if any(late[name] != getattr(base, name) for name in late) else {}
 
     def columns(self, cold_boot: bool, restore_tracks: bool = False) -> dict[str, object]:
         """The shape for every row. `track_dirty` says what the VM has. A cold boot

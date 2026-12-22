@@ -465,7 +465,9 @@ The harness finds a mode from a file by the glob `benchmarks/mode_*.py`. A copy 
 | Tuned swap settings | `--modes tuned_all`, `tuned_ksm`, `tuned_memhigh`, `tuned_nomglru`, `tuned_noreadahead`, `tuned_reclaim_psi`, `tuned_swapdrive`, `tuned_swappiness100`, `tuned_zswap`, `tuned_zswap_cap`, `tuned_zswap_memhigh` | `S1_swap_96g_golden` |
 | Freeze cycles | `python3 -m benchmarks.freeze_cycles --cycles N --cycle-agents M` and the arguments of a density run | A scheduled mode |
 | Faults | `--fault-plan "<kind>:<range>*<count>"` on a density run | A scheduled mode |
-| Shapes on any mode | `--guest-mem-mb`, `--vcpus`, `--touch` | |
+| Shapes on any mode | `--guest-mem-mb`, `--vcpus`, `--touch`, `--touch-mb` | |
+| What a run with `--touch-mb` or `--fc-fd-limit` adds to each row | `touch_mb`: the size that the first turn's `TOUCH` asked for. `touch_written_mb`: the mean size that the guests wrote in it, from the guest's count of pages (empty on `--runtime mock`). A scattered touch writes less than it asks for, as pages repeat | |
+| A limit on open files for each microVM process alone | `--fc-fd-limit` | A live baseline (`S...`) |
 | Shapes on a cold-boot mode (`S<n>_..._unique`) | `--page-size`, `--track-dirty`, `--net-device` | |
 
 One command line of each kind, in its check form:
