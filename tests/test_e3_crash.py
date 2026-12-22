@@ -830,6 +830,44 @@ class DriverOnTheStandInVm(unittest.TestCase):
                              [("none", ""), ("K1.P2", ""), ("K3.P2.adopt", ""), ("none", "")], run.text)
             self.assertEqual(rc, 0, run.text)
             self.out_passes_the_leak_rule(run)
+            note = e3.read_json(run.data / "golden" / e3.GOLDEN_SLOT_FILE)
+            self.assertEqual(note, {"vsock": str(run.data / "work" / "slot" / "vsock.sock")})
+            # A second run on the same --data takes the golden as it is, at the path it pins.
+            first = run.out
+            run.out = d / "out2"
+            rc = run.run("K3.P2.adopt*1,none*1", "--p2-steps", "fdatasync journal", "--keep-data", "always",
+                         frozen=1, live=0)
+            rows = run.rows()
+            print(f"RESULT golden slot, a second run on the same golden, every trial's data kept: exit {rc}, rows "
+                  f"{[(r['cell'], r['void_why'], r['data_kept']) for r in rows]}", file=sys.stderr)
+            self.assertEqual([(r["void_why"], r["data_kept"]) for r in rows],
+                             [("", f"t/{r['trial_id']}") for r in rows], run.text)
+            self.assertEqual(rc, 0, run.text)
+            # A golden of the earlier layout (no note of its pinned path) is refused before any trial.
+            (run.data / "golden" / e3.GOLDEN_SLOT_FILE).rename(d / "note.away")
+            run.out = d / "out3"
+            rc = run.run("none*1", frozen=0, live=0)
+            print(f"RESULT golden slot, a golden with no note of its path: exit {rc}, state file "
+                  f"{(run.out / e3.STATE_FILE).exists()}", file=sys.stderr)
+            self.assertEqual((rc, (run.out / e3.STATE_FILE).exists()), (e3.EXIT_REFUSED, False), run.text)
+            self.assertIn("pins another vsock path", run.text)
+            run.out = first
+
+    def test_a_failed_build_keeps_its_reason(self) -> None:
+        with SCRATCH.case("e3_build_error") as d, short_link(d) as short:
+            run = self.new_run(d, short)
+            # A stand-in VM that ends at once: the golden's boot fails in the build's child.
+            rc = run.run("none*1", frozen=0, live=0, vm="sh -c 'exit 3'")
+            (row,) = run.rows()
+            kept = e3.read_json(run.out / "trials" / row["trial_id"] / e3.BUILD_ERROR_FILE)
+            print(f"RESULT a failed build: exit {rc}, void {row['void_why']!r}, kept {kept}, driver's line "
+                  f"{[ln for ln in run.text.splitlines() if ln.startswith('[c01')]}", file=sys.stderr)
+            self.assertEqual(row["void_why"], "build_failed")
+            self.assertNotEqual(kept["rc"], 0)
+            self.assertTrue(kept["lines"] and "Error" in kept["lines"][-1], kept)
+            self.assertIn(f"VOID (build_failed: {kept['lines'][-1]})", run.text)
+            self.assertNotIn("build_error", row, "no row field is new")
+            self.out_passes_the_leak_rule(run)
 
     def test_a_boot_id_that_cannot_be_read_is_no_reboot(self) -> None:
         # The boot has three states: same, another, unknown.
