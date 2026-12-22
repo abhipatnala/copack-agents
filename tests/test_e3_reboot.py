@@ -1354,11 +1354,22 @@ class AfterBootTest(Case):
         self.host.set_now(flow.LATE_S + 60)
         res = self.host.boot()
         self.assertEqual(res.returncode, flow.EXIT_STOPPED, res.stderr)
-        self.assertIn("past 900 s", self.stopped())
+        self.assertIn(f"past {flow.LATE_S} s", self.stopped())
         self.assertEqual((self.host.resets()[-1]["late"], self.host.resets()[-1]["real"]), (True, True))
         self.assertEqual(len(self.check()["disk"]), 2)       # the drive was still read
         self.assertEqual(self.resumed(), [])
-        self.assertEqual(self.host.lines()[0], "shutdown -h +44")     # 3630 - 960 s
+        # The window's end, 3,630 s after the arm, less the boot at LATE_S + 60 s, in whole minutes.
+        self.assertEqual(self.host.lines()[0], f"shutdown -h +{(3630 - (flow.LATE_S + 60)) // 60}")
+
+    def test_a_host_back_as_late_as_in_the_first_smoke_goes_on(self) -> None:
+        # E3's first smoke: a clean reboot was back in 850.5 s and a reset in 845.7 s. The rule
+        # stops the plan only past LATE_S, 1,500 s: a host back in 851 s goes on.
+        self.assertEqual(flow.LATE_S, 1500)
+        self.arm_real()
+        self.host.set_now(851)
+        self.assertEqual(self.host.boot().returncode, 0)
+        self.assertFalse(self.host.resets()[-1]["late"])
+        self.assertEqual(len(self.resumed()), 1)
 
     def test_a_host_that_is_back_in_14_minutes_goes_on(self) -> None:
         self.arm_real()

@@ -177,7 +177,7 @@ trigger, a `still_up` line follows and the exit code is 5.
 The plan stops (a `STOPPED` file, which also holds for later boots; the timer stays) when
 a setting is at fault, the host setup or the mount fails, the state file and its `.prev`
 are both cut, the run's id is not the state's, any error ends the flow, or the host came
-back more than 15 minutes after the armed line of a real reset.
+back more than 25 minutes (`LATE_S`, 1,500 s) after the armed line of a real reset.
 
 ## Raw host logs: `findings/` and the setup logs
 
