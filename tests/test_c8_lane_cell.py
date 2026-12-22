@@ -214,7 +214,9 @@ threading.Timer(40, lambda: os._exit(9)).start()
 env = {k: v for k, v in os.environ.items() if k.startswith(("COPACK_", "COLOC_", "CUDA_"))}
 with open(td + "/server_" + port + ".json", "w") as f:
     json.dump({"pid": os.getpid(), "args": args, "env": env}, f)
-print("INFO Available KV cache memory: " + mine.get("kv_gib", "4.01") + " GiB", flush=True)
+# A server of test C runs with --kv-cache-memory: vLLM 0.35.0 then prints this line (gpu_worker.py:767-779).
+print("INFO Initial free memory 14.58 GiB, reserved " + mine.get("kv_gib", "4.01") + " GiB memory for KV Cache as "
+      "specified by kv_cache_memory_bytes config and skipped memory profiling.", flush=True)
 if mine.get("answers", True):
     class H(http.server.BaseHTTPRequestHandler):
         def do_GET(self):
@@ -444,7 +446,7 @@ class TestLiveCell(unittest.TestCase):
     def test_a_kv_line_that_is_off_in_one_server_s_own_log_ends_the_cell(self) -> None:
         fr = self.frame(kv_gib={2: "2.00"})
         self.assertEqual(fr.res.returncode, 1, fr.res.stdout)
-        self.assertIn("The log line of server s2 says 'Available KV cache memory: 2.00 GiB'", fr.res.stderr)
+        self.assertIn("The log line of server s2 gives 2.00 GiB of KV cache memory", fr.res.stderr)
         self.assertIn(f"{fr.td}/raw/vllm_fc_pathfinder_t_n4_s2.log", fr.res.stderr)
         self.assertEqual(fr.of("harness"), [])
         self.assertEqual(len(fr.of("guard server-check")), 2)  # servers s0 and s1 passed before s2 was read

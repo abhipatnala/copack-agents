@@ -386,8 +386,11 @@ def read_tier_size(access_log: str, server_started: float | None) -> dict[str, A
 
 
 GIB = 1024 ** 3
-# vLLM 0.35.0 prints the KV memory of the GPU that it really took, with two decimals.
-_KV_MEMORY_RE = re.compile(r"Available KV cache memory: ([0-9]+(?:\.[0-9]+)?) GiB")
+# vLLM 0.35.0 prints the KV memory of the GPU that it took, in GiB with two decimals, in one of two lines. With
+# --kv-cache-memory: "reserved <n> GiB memory for KV Cache as specified by kv_cache_memory_bytes"
+# (vllm/v1/worker/gpu_worker.py:767-779), and no other. Without it: "Available KV cache memory: <n> GiB" (:866-868).
+_KV_MEMORY_RE = re.compile(r"Available KV cache memory: ([0-9]+(?:\.[0-9]+)?) GiB"
+                           r"|reserved ([0-9]+(?:\.[0-9]+)?) GiB memory for KV Cache as specified by kv_cache_memory_bytes")
 KV_MEMORY_TOLERANCE = 0.01  # a printed size more than 1% from the asked size is not the asked server
 
 
@@ -410,8 +413,8 @@ def _server_log_text(server_log: str, server_started: float | None) -> str | Non
 def read_kv_memory(server_log: str, server_started: float | None, asked_bytes: int | None) -> dict[str, Any]:
     """The GPU KV memory that was asked for, and the one that the server printed.
 
-    `kv_memory_log_gib` is the last "Available KV cache memory" line of this
-    run's server log, "" when the log has none. `kv_memory_ok` is 1 when the
+    `kv_memory_log_gib` is the size of the last of the two lines of
+    _KV_MEMORY_RE in this run's server log, "" when the log has none. `kv_memory_ok` is 1 when the
     printed size is within 1% of the asked size and 0 when it is not; it is ""
     when no size was asked for or none was printed. A row with 0 is not a row
     of the asked server. Nothing stops here: the run's time is not lost, and
@@ -422,7 +425,7 @@ def read_kv_memory(server_log: str, server_started: float | None, asked_bytes: i
         "kv_memory_log_gib": "", "kv_memory_ok": "",
     }
     text = _server_log_text(server_log, server_started)
-    found = _KV_MEMORY_RE.findall(text) if text else []
+    found = [a or b for a, b in _KV_MEMORY_RE.findall(text)] if text else []
     if found:
         printed = float(found[-1])
         out["kv_memory_log_gib"] = printed
