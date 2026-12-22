@@ -1,6 +1,12 @@
 % Abstract: one paragraph. A value of a pilot run is a macro of the pilots'
 % numbers file (\pv). A number of a planned run is inside a \pending mark
 % that names its claim and its experiment.
+% Order: the question (where the plain way to pack idle sandboxes stops, and
+% why more swap stops helping), its answer with the check of the floor, then
+% the freeze with its counts and its window, then the server on the same host.
+% The check is the prediction that was written before the runs at 65,536
+% open files, from one setup check of 16 VMs (see sections/2-floor.tex). A
+% figure taken at a stop is never called a prediction of that stop.
 % Each term is said in plain words: no "golden snapshot", "phase table",
 % "reaper" or "gate" before Section III defines it.
 % The last sentences have two forms (\cond): the result of an experiment when
@@ -9,13 +15,16 @@
 % the form with every group on and in the form with every group off.
 % Count it without the bracketed ids and without the legend.
 \begin{abstract}
-When agent sandboxes and a local LLM server run on one Linux host, idle microVMs and the server's cache of attention state (its KV cache) share that host's RAM and one NVMe SSD, while the systems we surveyed manage either sandbox memory or KV state, not both.
-We measure that each idle Firecracker VM kept alive holds \kformneeds{Limit}{Floor}{KernelPerVm}{\pending{C-MEM-3; E-MEM-6; rows of the first kit}{about \kv{Floor}{KernelPerVm}\,MiB}}{\pv{KernelPerVm}\,MiB\kmixed{, in a pilot at a limit of 65,536 open files,}} of host kernel memory (mostly page tables, for a 512\,MiB guest on 4\,KiB pages\kformneeds{Limit}{Floor}{KernelPerVm}{}{\ifkmixed\else{} and a limit of 65,536 open files\fi}) that stayed in RAM under untuned swap, and that this floor stops the baseline first only once swap is large enough not to fill (\kformneeds{Swap}{SwapLargest}{Vms}{\pending{C-MEM-1; E-MEM-1; rows of the first kit}{\kv{SwapLargest}{Vms} VMs in a 5\,GiB limit with 128\,GiB of swap, of which \kv{SwapLargest}{SwapPeak}\,MiB were in use}}{\pv{FloorVmsMin} to \pv{FloorVmsMax} VMs in a 5\,GiB limit with 64\,GiB of swap or more\kmixed{, in a pilot at 65,536 open files}}).
-\sys{} coordinates the sandboxes of such a host. It \pending{M10; E-MEM-3}{saves only the pages that an idle VM wrote}, as prior reclaimers do, but it ends the VM process and keeps the pages as a delta over one memory image that all VMs start from; \kformneeds{Park}{Copack}{Vms}{\pending{C-MEM-3; E-MEM-4; rows of the first kit}{with \kv{Copack}{FrozenVms} sandboxes frozen, the kernel memory of all sandboxes was \kv{Copack}{Kernel}\,MiB}}{a frozen VM then held almost no kernel memory\kmixed{ in a pilot at 65,536 open files}}\condneeds{Exit}{Husk}{Kernel}{ \pending{C-MEM-3; E-MEM-8}{(with each process kept and its guest unmapped, \kq{Husk}{Kernel}\,MiB for \kq{Husk}{Vms})}}{}, and a \texttt{userfaultfd} pager copies pages back on demand.
-A phase table of the agents, written where tool calls start and end, informs the choice of the VM to freeze and the eviction order of vLLM's CPU tier, its KV tier in host memory, through its documented hook, and a gate delays the SSD writes of a freeze while a request waits for its first token, all without a change to vLLM.
-\condneeds{Onehost}{OnehostC,OnehostI,OnehostD}{\ksufMakespanS}{\pending{C-COLO-1, C-COLO-2; E-COLO-1}{On one AWS bare-metal GPU host with 48 agents, the SSD reads of KV were \kq{OnehostC}{\ksufKvReadGb}\,GiB with the phase table and \kq{OnehostI}{\ksufKvReadGb}\,GiB without it, and the p95 time to first token was \kq{OnehostC}{\ksufTtftPNineFive}\,ms with the gate and \kq{OnehostD}{\ksufTtftPNineFive}\,ms without it.}}{In a pilot on one AWS bare-metal GPU host, \sys{} created \pv{OneHostVms} microVMs, at most \pv{OneHostLiveMax} live at once, beside a stock vLLM server, with no error on either side.}
+The plain way to pack idle agent sandboxes on a Linux host is to keep every microVM alive and let Linux swap its memory out. We measure where that stops, and why more swap stops helping.
+Each live idle Firecracker VM held \kformneeds{Limit}{Floor}{KernelPerVm}{\pending{C-MEM-3; E-MEM-6; rows of the first kit}{about \kv{Floor}{KernelPerVm}\,MiB}}{\pv{KernelPerVm}\,MiB\kmixed{, in a pilot at a limit of 65,536 open files,}} of host kernel memory (mostly page tables, for a 512\,MiB guest on 4\,KiB pages\kformneeds{Limit}{Floor}{KernelPerVm}{}{\ifkmixed\else{} and a limit of 65,536 open files\fi}) that stayed in RAM under untuned swap.
+\kformneeds{Swap}{SwapLargest}{Vms}{\pending{C-MEM-1; E-MEM-1; rows of the first kit}{This floor stops the baseline first only once swap is large enough not to fill: \kv{SwapLargest}{Vms} VMs in a 5\,GiB limit with 128\,GiB of swap, of which \kv{SwapLargest}{SwapPeak}\,MiB were in use.}}{Before the runs at this setting, one check of \pv{PredInputCheckVms} VMs gave \pv{PredInputKernelPerVm}\,MiB, which put the stop in a 5\,GiB limit at \pv{PredFloorVms} live VMs. The \pvw{FloorRuns} runs with 64\,GiB of swap or more then stopped at \pv{FloorVmsMin} to \pv{FloorVmsMax}, with swap not full\kmixed{ (a pilot at 65,536 open files)}.}
+\sys{} \pending{M10; E-MEM-3}{saves only the pages that an idle VM wrote}, as prior reclaimers do, but it ends the VM process and keeps the pages as a delta over one memory image that all VMs start from; \kformneeds{Park}{Copack}{Vms}{\pending{C-MEM-3; E-MEM-4; rows of the first kit}{with \kv{Copack}{FrozenVms} sandboxes frozen, the kernel memory of all sandboxes was \kv{Copack}{Kernel}\,MiB}}{a frozen VM then held almost no kernel memory\kmixed{ in a pilot at 65,536 open files}}\condneeds{Exit}{Husk}{Kernel}{ \pending{C-MEM-3; E-MEM-8}{(with each process kept and its guest unmapped, \kq{Husk}{Kernel}\,MiB for \kq{Husk}{Vms})}}{}.
+\kformneeds{Park}{Copack}{Vms}{}{One run under the same limits created \pv{CopackCreated} sandboxes, its target and not a limit that it found: \pv{CopackRunTwoKSixtyFiveKLiveAtTarget} live and \pv{CopackRunTwoKSixtyFiveKFrozenAtTarget} frozen.}
+An agent's durable state is its last committed freeze, and the VM process ends before the new pages are committed: a merge that fails then loses the agent's last live period, and after a crash of the host the default start-up restarts every agent from the base image. Neither is passed on to the agent.
+Where a local vLLM server shares the host, a phase table of the agents informs the choice of the VM to freeze and the eviction order of the server's KV cache in host memory, and a gate delays the SSD writes of a freeze while a request waits for its first token, with no change to vLLM.
+\condneeds{Onehost}{OnehostC,OnehostI,OnehostD}{\ksufMakespanS}{\pending{C-COLO-1, C-COLO-2; E-COLO-1}{On one AWS bare-metal GPU host with 48 agents, the SSD reads of KV were \kq{OnehostC}{\ksufKvReadGb}\,GiB with the phase table and \kq{OnehostI}{\ksufKvReadGb}\,GiB without it, and the p95 time to first token was \kq{OnehostC}{\ksufTtftPNineFive}\,ms with the gate and \kq{OnehostD}{\ksufTtftPNineFive}\,ms without it.}}{In a pilot on one AWS GPU host, \sys{} created \pv{OneHostVms} microVMs, at most \pv{OneHostLiveMax} live at once, beside a stock vLLM server, with no error on either side.}
 \condneeds{Map}{MapCopackTightTwenty,MapAswapTightTwenty}{\ksufSlowdown}{\pending{C-COLO-4; E-MEM-9}{For 256 agents, the next tool command of an agent took \kq{MapCopackTightTwenty}{\ksufSlowdown}$\times$ its time with all VMs in DRAM under \sys{} and \kq{MapAswapTightTwenty}{\ksufSlowdown}$\times$ under swap that follows the agent's phase.}}{}
-As a managed reference, AWS Lambda MicroVMs resumed a suspended microVM in \pv{LambdaResumeSecShortGapMin} to \pv{LambdaResumeSecLongGapMax}\,s (medians of \pv{LambdaResumesPerCellMin} resumes).
+\knoaws{No wake time is measured.}{}
 \notran{Onehost}{The effect of the phase table and of the gate is not measured.}
 \notran{Exit}{No control keeps the VM process and only unmaps the guest.}
 \ifran{Tuned}{\notran{AgentSwap}{No swap baseline follows the agent's phase.}}{\ifran{AgentSwap}{No run of tuned swap reached a stop.}{No run of tuned swap reached a stop, and no swap baseline follows the agent's phase.}}
@@ -24,3 +33,7 @@ As a managed reference, AWS Lambda MicroVMs resumed a suspended microVM in \pv{L
 % src: code:benchmarks/density_stress.py :: 512; 5
 % src: pilot:kvm_cells.csv :: 64; 65536
 % src: code:csrc/uffd_daemon.c :: 4
+% at: the prediction and its setup check: see the comment under "The
+% prediction, and what was measured" in sections/2-floor.tex. The sentence on
+% the window repeats Section III-B ("The window before the commit").
+

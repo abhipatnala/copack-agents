@@ -60,7 +60,7 @@ CoPack
   & \raggedright Exits; memory kept as a delta
   & \raggedright Same host, in one pilot run
   & \raggedright None: policy hook and priority field
-  & \raggedright \kformneeds{Park}{Copack}{Vms}{\pending{RW4; E-MEM-4; rows of the first kit}{\kv{Copack}{Vms} microVMs under a 5\,GiB limit; the KV order in a simulator only}}{\pv{CopackCreated} microVMs created under a 5\,GiB limit\kmixed{ (pilot, 65,536 open files)}; the KV order in a simulator only} \tabularnewline
+  & \raggedright \kformneeds{Park}{Copack}{Vms}{\pending{RW4; E-MEM-4; rows of the first kit}{\kv{Copack}{Vms} microVMs under a 5\,GiB limit; the KV order in a simulator only}}{\pv{CopackCreated} microVMs created under a 5\,GiB limit, the target of one run: \pv{CopackRunTwoKSixtyFiveKLiveAtTarget} live and \pv{CopackRunTwoKSixtyFiveKFrozenAtTarget} frozen\kmixed{ (pilot, 65,536 open files)}; the KV order in a simulator only} \tabularnewline
 \bottomrule
 \end{tabular}
 \end{table*}
@@ -83,8 +83,8 @@ CoPack
 % Continuum: manages lit/c-kv-cache.md:32-33; sandbox lit/e-agent-serving.md:2273; engine lit/c-kv-cache.md:117; scale lit/c-kv-cache.md:34.
 % TripleKV: manages lit/c-kv-cache.md:22; sandbox lit/e-agent-serving.md:2266; engine lit/c-kv-cache.md:116; scale lit/c-kv-cache.md:24.
 % Agentix: manages and engine lit/e-agent-serving.md:823; sandbox lit/e-agent-serving.md:841; LLM and scale lit/e-agent-serving.md:826-828.
-% CoPack: lit/e-agent-serving.md:2318; lit/c-kv-cache.md:121, :127; audit/memory-side.md:13.
-% The gate sentence in the text follows audit/memory-side.md:49 (merge and prefetch yield while a request is in prefill).
+% CoPack: lit/e-agent-serving.md:2318; lit/c-kv-cache.md:121, :127; a working note on the memory side.
+% The gate sentence in the text follows that working note (merge and prefetch yield while a request is in prefill).
 % src: cited:can2026ambar :: 965; 2; 96; 8
 % src: cited:kim2026mooring :: 1540; 60
 % src: cited:zhang2026tenonagent :: 8.6; 8; 16; 10
