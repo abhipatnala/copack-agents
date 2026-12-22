@@ -816,6 +816,21 @@ class DriverOnTheStandInVm(unittest.TestCase):
                 self.assertEqual((run.resume(), run.rows()), (e3.EXIT_FINDINGS, rows))
                 self.out_passes_the_leak_rule(run)
 
+    def test_every_trial_loads_the_golden_at_the_vsock_path_it_pins(self) -> None:
+        # E3's first smoke on a real host: the golden snapshot pins the vsock path of the coordinator
+        # that built it, and the stand-in VM refuses a load whose pinned folder is not there, as
+        # Firecracker does. The smoke's first cells, one trial each, on one golden: every trial builds.
+        with SCRATCH.case("e3_golden_slot") as d, short_link(d) as short:
+            run = self.new_run(d, short)
+            rc = run.run("none*1,K1.P2*1,K3.P2.adopt*1,none*1", "--p2-steps", "fdatasync journal", frozen=1, live=0)
+            rows = run.rows()
+            print(f"RESULT golden slot, four trials on one golden: exit {rc}, rows "
+                  f"{[(r['cell'], r['void_why'], r['build_s']) for r in rows]}", file=sys.stderr)
+            self.assertEqual([(r["cell"], r["void_why"]) for r in rows],
+                             [("none", ""), ("K1.P2", ""), ("K3.P2.adopt", ""), ("none", "")], run.text)
+            self.assertEqual(rc, 0, run.text)
+            self.out_passes_the_leak_rule(run)
+
     def test_a_boot_id_that_cannot_be_read_is_no_reboot(self) -> None:
         # The boot has three states: same, another, unknown.
         reset = f"{sys.executable} {TESTS / 'e3_fake_reset.py'}"
