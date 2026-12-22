@@ -643,7 +643,8 @@ class MockBaselineRunner:
         wake_ms = (time.monotonic() - t0) * 1000.0
         self.times.add("fork", wake_ms)
         touch = self.shape.touch_word()
-        cmd = f"TOUCH 36.5 {touch} {10000 + idx} 0" if self.workload == "calib_c" else f"TURN1 {idx + 1}"
+        cmd = (f"TOUCH {self.shape.touch_mb} {touch} {10000 + idx} 0" if self.workload == "calib_c"
+               else f"TURN1 {idx + 1}")
         rep = self._rpc(idx, cmd)
         mh.ledger_record(self.ledger, idx, rep, lambda c: self._rpc(idx, c))
         self._hook("turn_ended", idx)

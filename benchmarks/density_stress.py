@@ -209,6 +209,7 @@ class UnscheduledBaselineRunner:
     hooks = mh.HookCalls()  # the mode's hooks; the harness sets them (none: every call returns)
     shape = mh.Shape()      # the shape of the cell's VMs; the harness sets it
     tap_prefix = "fctap"    # --net-device tap: VM i uses the tap <prefix><i>
+    first_pages: dict[int, int] | None = None  # VM -> pages its first turn wrote; made at the first count
 
     def __init__(
         self,
@@ -258,6 +259,8 @@ class UnscheduledBaselineRunner:
 
         t0 = time.monotonic()
         cmd = [
+            # --fc-fd-limit: the descriptor limit of this process alone (no word for 0).
+            *mh.fc_fd_limit_words(self.shape.fc_fd_limit),
             "unshare", "-m", "--propagation", "private", "--",
             "sh", "-c", 'mount --bind "$1" "$2" && exec "$3" --api-sock "$4"', "_",
             str(sock_dir), str(self.slot_dir), self.paths.firecracker_bin, str(api_sock),
@@ -269,16 +272,28 @@ class UnscheduledBaselineRunner:
         with self._lock:
             self._procs[aid] = (proc, vsock)
 
-        wait_file(api_sock, proc, timeout_s=60.0)
+        try:
+            wait_file(api_sock, proc, timeout_s=60.0)
+        except RuntimeError as exc:
+            note = self._wrapper_note(exc, proc)
+            if note is exc:
+                raise
+            raise note from exc
         # The socket file exists as soon as Firecracker binds it, and a connect is
         # refused until it listens. So the first request is retried until the launch
         # deadline; a refused connect never reached the VM, so a retry repeats nothing.
         deadline = t0 + 60.0
 
         def api_put(ep: str, payload: dict[str, Any]) -> tuple[int, str]:
-            return mh.retry_first_request(
-                lambda: fc_api_request(api_sock, "PUT", ep, payload, timeout=60.0), deadline, proc
-            )
+            try:
+                return mh.retry_first_request(
+                    lambda: fc_api_request(api_sock, "PUT", ep, payload, timeout=60.0), deadline, proc
+                )
+            except RuntimeError as exc:
+                note = self._wrapper_note(exc, proc)
+                if note is exc:
+                    raise
+                raise note from exc
 
         if self.use_golden:
             assert self.golden_vmstate and self.golden_mem
@@ -327,7 +342,8 @@ class UnscheduledBaselineRunner:
                 rep = vsock_rpc(vsock, 5252, f"SET_AGENT {idx + 1}", timeout_s=60.0)
                 if not rep.startswith("OK"):
                     raise RuntimeError(f"SET_AGENT failed: {rep}")
-            rep = vsock_rpc(vsock, 5252, f"TOUCH 36.5 {self.shape.touch_word()} {10000 + idx} 0", timeout_s=60.0)
+            rep = vsock_rpc(vsock, 5252, f"TOUCH {self.shape.touch_mb} {self.shape.touch_word()} {10000 + idx} 0",
+                            timeout_s=60.0)
             if not rep.startswith("OK"):
                 raise RuntimeError(f"TOUCH failed: {rep}")
         else:
@@ -335,8 +351,23 @@ class UnscheduledBaselineRunner:
             if not rep.startswith("OK"):
                 raise RuntimeError(f"TURN1 failed: {rep}")
         mh.ledger_record(self.ledger, idx, rep, lambda c: vsock_rpc(vsock, 5252, c, timeout_s=60.0))
+        pages = mh.touch_reply_pages(rep) if self.workload == "calib_c" else None
+        if pages is not None:
+            with self._lock:
+                if self.first_pages is None:
+                    self.first_pages = {}  # this runner's own, not the class's
+                self.first_pages[idx] = pages  # the pages that this VM's first turn wrote
         self._turn_over(aid, proc)
         return wake_ms
+
+    def _wrapper_note(self, exc: RuntimeError, proc: subprocess.Popen[bytes]) -> RuntimeError:
+        """With --fc-fd-limit the process of the spawn is the prlimit wrapper until it
+        runs Firecracker: a process that exited at once may be the wrapper. Without
+        the option, or with a live process, the error is the one that was raised."""
+        if not self.shape.fc_fd_limit or proc.poll() is None:
+            return exc
+        return RuntimeError(f"{exc}; with --fc-fd-limit {self.shape.fc_fd_limit} that process was the prlimit "
+                            f"wrapper, which may have failed before Firecracker started")
 
     def _hook(self, place: str, aid: str, proc: subprocess.Popen[bytes]) -> None:
         if self.hooks.hooks is not None:
@@ -740,6 +771,8 @@ def run_density_mode(
             # The cell's shape, and the huge pages taken since the first sample.
             **shape_cols,
             **mh.huge_page_use(samples[0]["host"]["meminfo"] if samples else host_mi, host_mi),
+            # --touch-mb and --fc-fd-limit: three columns in a run that sets one, else none.
+            **_late_columns(),
         }
         row.update(mh.memstat_csv_columns(sample))
         row.update(sweep_cols)
@@ -760,6 +793,20 @@ def run_density_mode(
     err_lock = threading.Lock()
     first_err: list[tuple[str, BaseException]] = []  # (text, the error) of the first failure
     rebuilds = [0]  # teardown mode: wakes that had to redo the first turn
+    first_pages: dict[int, int] = {}  # scheduled modes: VM -> the pages that its first turn wrote
+
+    def _late_columns() -> dict[str, Any]:
+        """The columns of --touch-mb and --fc-fd-limit (none in a run that sets neither):
+        the size that the TOUCH command asked for (None for a guest that is sent none),
+        the limit, and the mean size that the VMs wrote in their first turn so far."""
+        late = shape.late_columns()
+        if not late:
+            return {}
+        if workload != "calib_c":
+            late["touch_mb"] = None
+        written = first_pages if coord is not None else (getattr(base_runner, "first_pages", None) or {})
+        late[mh.TOUCH_WRITTEN_COLUMN] = mh.touch_written_mb(list(written.values()), mock)
+        return late
 
     def _turn1(aid: str, idx: int) -> None:
         """The first turn's unique work, then the ledger record."""
@@ -768,9 +815,12 @@ def run_density_mode(
             rep0 = coord.run_guest_cmd(aid, f"SET_AGENT {idx + 1}", timeout_s=60.0)
             if not rep0.startswith("OK"):
                 raise RuntimeError(f"SET_AGENT failed: {rep0}")
-            rep = coord.run_guest_cmd(aid, f"TOUCH 36.5 {touch} {10000 + idx} 0", timeout_s=60.0)
+            rep = coord.run_guest_cmd(aid, f"TOUCH {shape.touch_mb} {touch} {10000 + idx} 0", timeout_s=60.0)
             if not rep.startswith("OK"):
                 raise RuntimeError(f"TOUCH failed: {rep}")
+            pages = mh.touch_reply_pages(rep)
+            if pages is not None:
+                first_pages[idx] = pages  # a rebuild of teardown mode replaces its own count
         else:
             rep = coord.run_guest_cmd(aid, f"TURN1 {idx + 1}", timeout_s=60.0)
             if not rep.startswith("OK"):
@@ -787,7 +837,8 @@ def run_density_mode(
                 _turn1(aid, idx)
                 _hook("turn_ended", aid)  # before the release: a park comes only after it
             finally:
-                coord.release_after_turn(aid, AgentPhase.IDLE, expected_idle_s=60.0, dirty_mb_hint=36.5)
+                coord.release_after_turn(aid, AgentPhase.IDLE, expected_idle_s=60.0,
+                                         dirty_mb_hint=shape.touch_mb)
             return wms
         else:
             assert base_runner is not None
@@ -995,7 +1046,7 @@ def run_density_mode(
         # returns at once. (Imported here: that file imports this one for its main.)
         from benchmarks import freeze_cycles
         freeze_cycles.after_ramp(coord, workload, max_vms, ctx.runs, run_id, mode_label,
-                                 ok=not stop_flag.is_set(), stop=_STOP)
+                                 ok=not stop_flag.is_set(), stop=_STOP, touch_mb=shape.touch_mb)
       except KeyboardInterrupt:
         # Ctrl-C under a caller that left Python's own handler in place.
         _note_stop("SIGINT")
@@ -1226,6 +1277,14 @@ def build_arg_parser() -> argparse.ArgumentParser:
     ap.add_argument("--tap-prefix", default="fctap", help="name prefix of the tap devices")
     ap.add_argument("--touch", choices=tuple(mh.TOUCH_WORDS), default="scattered",
                     help="how a turn touches the heap (calib_c): scattered or dense")
+    ap.add_argument("--touch-mb", type=float, default=36.5,
+                    help="MiB that the first turn touches (calib_c), from one page to the guest's heap")
+    ap.add_argument(
+        "--fc-fd-limit", type=int, default=0,
+        help="RLIMIT_NOFILE (soft and hard) of each Firecracker process of a live baseline (S... modes), "
+             "set at its spawn with prlimit; the harness keeps its own limit. 0 => the process inherits "
+             "the limit of the harness (--fd-limit). 64 or more.",
+    )
     # --- end of the shape options
     ap.add_argument(
         "--check-only", action="store_true",
@@ -1352,7 +1411,8 @@ def _run(args: argparse.Namespace, console: mh.ConsoleTee) -> int:
         raise ValueError(f"--stall-s must be above 0 and at most 3600 seconds, got {args.stall_s}")
     # --- The shape: refused here when it cannot run with these modes or on this host.
     shape = mh.Shape(guest_mem_mb=args.guest_mem_mb, vcpus=args.vcpus, page_size=args.page_size,
-                     track_dirty=args.track_dirty, net_device=args.net_device, touch=args.touch)
+                     track_dirty=args.track_dirty, net_device=args.net_device, touch=args.touch,
+                     touch_mb=args.touch_mb, fc_fd_limit=args.fc_fd_limit)
     shape.check(args.workload, [mh.base_mode(m) for m in args.modes])
     if not mock:
         try:
@@ -1362,6 +1422,7 @@ def _run(args: argparse.Namespace, console: mh.ConsoleTee) -> int:
         mh.check_taps(shape, max_vms, args.tap_prefix)
     # --- end of the shape checks
     mh.check_fd_limit(args.fd_limit)
+    mh.check_fc_fd_limit(shape.fc_fd_limit, mock)
     mh.provenance_is_fake()  # the two on-off switches of the environment take 0 or 1 only
     mh.env_switch("COPACK_ENFORCE_EAGER", "1")
     experiment_id = os.environ.get("COPACK_EXPERIMENT_ID", "DRY")
@@ -1384,7 +1445,9 @@ def _run(args: argparse.Namespace, console: mh.ConsoleTee) -> int:
         state = mh.source_state(REPO_DIR)
         mh.leak_check_diff(state.diff)
     out_p = Path(args.out_csv)
-    fieldnames = FIELDNAMES + mh.DENSITY_NEW_COLUMNS
+    # A run that sets --touch-mb or --fc-fd-limit has their two columns after all the others.
+    late = list(shape.late_columns())
+    fieldnames = FIELDNAMES + mh.DENSITY_NEW_COLUMNS + late + ([mh.TOUCH_WRITTEN_COLUMN] if late else [])
     summary_json = out_p.with_suffix(".summary.json")
     prior_summary = mh.read_summary(summary_json)
     mh.check_csv_header(out_p, fieldnames)
