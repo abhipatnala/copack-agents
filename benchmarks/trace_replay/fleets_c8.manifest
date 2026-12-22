@@ -17,17 +17,17 @@
 # prompts are filler text. Group g of a file (g = 0 to 7) is sessions 48g
 # to 48g + 47 in the file's order, and runs on model server g.
 #
-# `apart=C`: the five files share no session. They draw in this order,
-# each from the pool without the sessions of the lines above it, so a new
-# line at the end changes no file above it. Seed s of an experiment runs
-# on the line with selection seed s.
+# `apart=C`: the files of the group share no session. They draw in this
+# order, each from the pool without the sessions of the lines above it, so
+# a new line at the end changes no file above it. Seed s of an experiment
+# runs on the line with selection seed s.
 #
 # `cpt=1.52`: the token unit, as on the lines of returning agents in
-# fleets.manifest. The replay sends 1.52
-# characters of filler text for one token of the file, so that the model
-# server counts no more tokens than the file does. Rebuild every file with
-# another value x by adding `--chars-per-token x` to the command above;
-# the ids and checksums then change, and nothing else of a file does.
+# fleets.manifest. The replay sends 1.52 characters of filler text for one
+# token of the file, so that the model server counts no more tokens than
+# the file does. Rebuild every file with another value x by adding
+# `--chars-per-token x` to the command above; the ids and checksums then
+# change, and nothing else of a file does.
 #
 # `short`: the long id of these files is above 48 characters. The id has
 # the window's start, the horizon and the token unit in clear, and a hash
@@ -44,3 +44,29 @@ C8 384 1 2026-06-02T14:00:00Z 10800 1200 28672 no 2003 mark sched least=1200 pac
 # servers and one free one, so 7 x 48 sessions.
 C8-smoke 384 1 2026-06-02T14:00:00Z 10800 1200 28672 no 2000 mark sched least=1200 pack=300 apart=C cpt=1.52 short
 C8-probe 336 1 2026-06-02T14:00:00Z 10800 1200 28672 no 2000 mark sched least=1200 pack=300 apart=C cpt=1.52 short
+
+# Files for 24 sessions a server
+#
+# A launch can run with 24 sessions on each model server in place of 48.
+# It then runs on the files of 192 sessions (168 for the busy probe), and
+# never on a file of 384 beside them. Group g of such a file is sessions
+# 24g to 24g + 23 in the file's order.
+#
+# The three C8 files of 192 are in the group `apart=C`, after the five
+# files above. So they share no session with any of those files or with
+# each other.
+#
+# The window's pool cannot hold all ten files. It has 2,574 sessions, the
+# ten files need 2,808, and after the eight files of the group 126 are
+# left. So the smoke's two files of this size draw from the next three
+# hours of the same day, 17:00 to 20:00 UTC (a pool of 1,758 sessions), in
+# a group of their own, `apart=C-smoke24`. Every other word of their lines
+# is that of the smoke's lines above. A session starts in one window only,
+# so these two files share no session with a file of the first window.
+# They serve the smoke's checks only: no launch of the experiment's two
+# seeds, and no replacement launch, runs on a session of the next window.
+C8 192 1 2026-06-02T14:00:00Z 10800 1200 28672 no 2001 mark sched least=1200 pack=300 apart=C cpt=1.52 short
+C8 192 1 2026-06-02T14:00:00Z 10800 1200 28672 no 2002 mark sched least=1200 pack=300 apart=C cpt=1.52 short
+C8 192 1 2026-06-02T14:00:00Z 10800 1200 28672 no 2003 mark sched least=1200 pack=300 apart=C cpt=1.52 short
+C8-smoke 192 1 2026-06-02T17:00:00Z 10800 1200 28672 no 2000 mark sched least=1200 pack=300 apart=C-smoke24 cpt=1.52 short
+C8-probe 168 1 2026-06-02T17:00:00Z 10800 1200 28672 no 2000 mark sched least=1200 pack=300 apart=C-smoke24 cpt=1.52 short

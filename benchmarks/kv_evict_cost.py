@@ -98,7 +98,7 @@ def make_plugin(mode: str, n_blocks: int, n_agents: int, seed: int = 0) -> tuple
         env = {"COPACK_POLICY_MODE": mode, "COPACK_PHASE_MAP_PATH": os.path.join(td, "no-phase-map.json")}
         with mock.patch.dict(os.environ, env):
             for name in ("COPACK_ACCESS_LOG", "COPACK_PHASE_SHM_PATH", "COLOC_PHASE_SHM_PATH",
-                         "COPACK_POLICY_STATS_OUT", "COLOC_POLICY_STATS_OUT"):
+                         "COPACK_POLICY_STATS_OUT", "COLOC_POLICY_STATS_OUT", "COPACK_HOLD_RELOAD_S_PER_BLOCK"):
                 os.environ.pop(name, None)
             pol = mod.VLLMPhaseAwareCachePolicy(cache_capacity=n_blocks)
     pol._core.set_phases_direct(table, queue_wait_ewma_s=1.0, tool_dur_ewma_s=3.0, priority_enabled=True)

@@ -1,0 +1,79 @@
+{"t": 0.0, "ev": "start", "after": 1, "schema": "copack-access-aux/1", "start_utc": "1970-01-01T00:00:00Z", "source": "kv_sim", "policy": "lru", "bytes": "fixed"}
+{"t": 0.18200000000001637, "ev": "phase", "after": 1, "agents": {"s3": {"phase": "THINKING", "ts": 0.18200000000001637, "expected_tool_s": 3.0, "est_prefill_toks": 2560, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 1.0, "tool_dur_ewma_s": 3.0, "priority_enabled": false}}
+{"t": 1.6929999999999836, "ev": "phase", "after": 11, "agents": {"s1": {"phase": "THINKING", "ts": 1.6929999999999836, "expected_tool_s": 3.0, "est_prefill_toks": 2560, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.7675839999999994}}
+{"t": 1.8920000000000528, "ev": "phase", "after": 19, "agents": {"s0": {"phase": "THINKING", "ts": 1.8920000000000528, "expected_tool_s": 3.0, "est_prefill_toks": 3072, "eta_is_deadline": false}}, "meta": {}}
+{"t": 2.941000000000031, "ev": "phase", "after": 49, "agents": {"s2": {"phase": "THINKING", "ts": 2.941000000000031, "expected_tool_s": 3.0, "est_prefill_toks": 2816, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.5177020987096846}}
+{"t": 4.500023693134835, "ev": "phase", "after": 71, "agents": {"s1": {"phase": "ACTING", "ts": 4.500023693134835, "expected_tool_s": 3.0, "est_prefill_toks": 2560, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.4367338690967683}}
+{"t": 4.534203076923063, "ev": "phase", "after": 71, "agents": {"s3": {"phase": "ACTING", "ts": 4.534203076923063, "expected_tool_s": 3.0, "est_prefill_toks": 2560, "eta_is_deadline": false}}, "meta": {}}
+{"t": 9.344103489660938, "ev": "phase", "after": 71, "agents": {"s0": {"phase": "ACTING", "ts": 9.344103489660938, "expected_tool_s": 3.0, "est_prefill_toks": 3072, "eta_is_deadline": false}}, "meta": {}}
+{"t": 13.668203076923078, "ev": "phase", "after": 71, "agents": {"s3": {"phase": "THINKING", "ts": 13.668203076923078, "expected_tool_s": 3.0, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 4.840199999999999}}
+{"t": 13.713259076923123, "ev": "store", "after": 86, "block": "s3:9"}
+{"t": 13.713259076923123, "ev": "store", "after": 88, "block": "s3:8"}
+{"t": 14.061423539702218, "ev": "phase", "after": 97, "agents": {"s2": {"phase": "ACTING", "ts": 14.061423539702218, "expected_tool_s": 3.0, "est_prefill_toks": 2816, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.31923050836775135}}
+{"t": 16.220023693134863, "ev": "phase", "after": 97, "agents": {"s1": {"phase": "THINKING", "ts": 16.220023693134863, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 6.90414}}
+{"t": 16.24876450563488, "ev": "store", "after": 111, "block": "s1:9"}
+{"t": 17.22510348966091, "ev": "phase", "after": 121, "agents": {"s0": {"phase": "THINKING", "ts": 17.22510348966091, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.23208359960743144, "tool_dur_ewma_s": 7.197197999999999}}
+{"t": 17.260057114660867, "ev": "store", "after": 138, "block": "s0:11"}
+{"t": 17.260057114660867, "ev": "store", "after": 140, "block": "s0:10"}
+{"t": 20.535423539702265, "ev": "phase", "after": 151, "agents": {"s2": {"phase": "IDLE", "ts": 20.535423539702265, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.1729446072251892, "tool_dur_ewma_s": 6.980238599999999}}
+{"t": 21.179618154673335, "ev": "phase", "after": 151, "agents": {"s3": {"phase": "ACTING", "ts": 21.179618154673335, "expected_tool_s": 4.84, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {}}
+{"t": 21.842618154673346, "ev": "phase", "after": 151, "agents": {"s3": {"phase": "THINKING", "ts": 21.842618154673346, "expected_tool_s": 3.0, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 5.085067019999999}}
+{"t": 21.97553378809971, "ev": "phase", "after": 151, "agents": {"s1": {"phase": "ACTING", "ts": 21.97553378809971, "expected_tool_s": 5.616, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {}}
+{"t": 22.037674154673255, "ev": "store", "after": 168, "block": "s3:11"}
+{"t": 22.037674154673255, "ev": "store", "after": 170, "block": "s3:10"}
+{"t": 22.037674154673255, "ev": "store", "after": 172, "block": "s3:9"}
+{"t": 22.037674154673255, "ev": "store", "after": 174, "block": "s3:8"}
+{"t": 23.986826397125697, "ev": "phase", "after": 183, "agents": {"s0": {"phase": "ACTING", "ts": 23.986826397125697, "expected_tool_s": 4.464, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.179578025057605}}
+{"t": 24.53542353970215, "ev": "phase", "after": 183, "agents": {"s2": {"phase": "THINKING", "ts": 24.53542353970215, "expected_tool_s": 3.0, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {}}
+{"t": 27.12153378809967, "ev": "phase", "after": 212, "agents": {"s1": {"phase": "IDLE", "ts": 27.12153378809967, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.1448129487903503, "tool_dur_ewma_s": 5.103346913999999}}
+{"t": 28.43993066832104, "ev": "phase", "after": 212, "agents": {"s3": {"phase": "ACTING", "ts": 28.43993066832104, "expected_tool_s": 3.587, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {}}
+{"t": 31.063826397125695, "ev": "phase", "after": 212, "agents": {"s0": {"phase": "IDLE", "ts": 31.063826397125695, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 5.695442839799999}}
+{"t": 34.21932320879864, "ev": "phase", "after": 212, "agents": {"s2": {"phase": "ACTING", "ts": 34.21932320879864, "expected_tool_s": 4.042, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {}}
+{"t": 36.843930668321036, "ev": "phase", "after": 212, "agents": {"s3": {"phase": "IDLE", "ts": 36.843930668321036, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 6.5080099878599995}}
+{"t": 45.31632320879862, "ev": "phase", "after": 212, "agents": {"s2": {"phase": "IDLE", "ts": 45.31632320879862, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 7.884706991502}}
+{"t": 49.31632320879862, "ev": "phase", "after": 212, "agents": {"s2": {"phase": "THINKING", "ts": 49.31632320879862, "expected_tool_s": 3.0, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {}}
+{"t": 54.55850751731782, "ev": "phase", "after": 242, "agents": {"s2": {"phase": "ACTING", "ts": 54.55850751731782, "expected_tool_s": 6.159, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.11488586415322463}}
+{"t": 64.13250751731789, "ev": "phase", "after": 242, "agents": {"s2": {"phase": "THINKING", "ts": 64.13250751731789, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 8.3914948940514}}
+{"t": 72.12153378809967, "ev": "phase", "after": 274, "agents": {"s1": {"phase": "THINKING", "ts": 72.12153378809967, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.08717850490724693}}
+{"t": 73.62539454337252, "ev": "phase", "after": 301, "agents": {"s2": {"phase": "ACTING", "ts": 73.62539454337252, "expected_tool_s": 7.183, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.07337488468504176}}
+{"t": 76.0638263971257, "ev": "phase", "after": 301, "agents": {"s0": {"phase": "THINKING", "ts": 76.0638263971257, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {}}
+{"t": 77.36839454337246, "ev": "phase", "after": 334, "agents": {"s2": {"phase": "IDLE", "ts": 77.36839454337246, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.06744003802952975, "tool_dur_ewma_s": 6.996946425835979}}
+{"t": 78.53649543439815, "ev": "phase", "after": 334, "agents": {"s0": {"phase": "ACTING", "ts": 78.53649543439815, "expected_tool_s": 5.248, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {}}
+{"t": 79.75049543439809, "ev": "phase", "after": 334, "agents": {"s0": {"phase": "IDLE", "ts": 79.75049543439809, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 5.262062498085186}}
+{"t": 81.58177720037202, "ev": "phase", "after": 334, "agents": {"s1": {"phase": "ACTING", "ts": 81.58177720037202, "expected_tool_s": 5.475, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {}}
+{"t": 81.84393066832104, "ev": "phase", "after": 334, "agents": {"s3": {"phase": "THINKING", "ts": 81.84393066832104, "expected_tool_s": 3.0, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {}}
+{"t": 85.42177720037193, "ev": "phase", "after": 372, "agents": {"s1": {"phase": "THINKING", "ts": 85.42177720037193, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 0.07190788912067683, "tool_dur_ewma_s": 4.83544374865963}}
+{"t": 91.46954569799436, "ev": "phase", "after": 372, "agents": {"s3": {"phase": "ACTING", "ts": 91.46954569799436, "expected_tool_s": 5.032, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {}}
+{"t": 97.36839454337246, "ev": "phase", "after": 402, "agents": {"s2": {"phase": "THINKING", "ts": 97.36839454337246, "expected_tool_s": 3.0, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 1.8795492973828076}}
+{"t": 99.75049543439809, "ev": "phase", "after": 402, "agents": {"s0": {"phase": "THINKING", "ts": 99.75049543439809, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {}}
+{"t": 101.07254569799443, "ev": "phase", "after": 402, "agents": {"s3": {"phase": "THINKING", "ts": 101.07254569799443, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 6.265710624061741}}
+{"t": 101.07925906616447, "ev": "phase", "after": 402, "agents": {"s1": {"phase": "ACTING", "ts": 101.07925906616447, "expected_tool_s": 4.984, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {}}
+{"t": 101.21315304336895, "ev": "store", "after": 439, "block": "shared:7"}
+{"t": 101.21315304336895, "ev": "store", "after": 441, "block": "shared:6"}
+{"t": 101.21315304336895, "ev": "store", "after": 443, "block": "shared:5"}
+{"t": 101.21315304336895, "ev": "store", "after": 445, "block": "shared:4"}
+{"t": 101.21315304336895, "ev": "store", "after": 447, "block": "shared:3"}
+{"t": 101.21315304336895, "ev": "store", "after": 449, "block": "shared:2"}
+{"t": 101.21315304336895, "ev": "store", "after": 451, "block": "shared:1"}
+{"t": 101.21315304336895, "ev": "store", "after": 453, "block": "shared:0"}
+{"t": 108.01925906616452, "ev": "phase", "after": 454, "agents": {"s1": {"phase": "THINKING", "ts": 108.01925906616452, "expected_tool_s": 3.0, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 2.4691120581669113, "tool_dur_ewma_s": 6.467997436843218}}
+{"t": 112.7179736595806, "ev": "phase", "after": 454, "agents": {"s2": {"phase": "ACTING", "ts": 112.7179736595806, "expected_tool_s": 6.151, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {}}
+{"t": 117.87634268882994, "ev": "phase", "after": 490, "agents": {"s0": {"phase": "ACTING", "ts": 117.87634268882994, "expected_tool_s": 4.038, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 5.6404095246146335}}
+{"t": 117.97165011190214, "ev": "store", "after": 525, "block": "shared:7"}
+{"t": 117.97165011190214, "ev": "store", "after": 527, "block": "shared:6"}
+{"t": 117.97165011190214, "ev": "store", "after": 529, "block": "shared:5"}
+{"t": 117.97165011190214, "ev": "store", "after": 531, "block": "shared:4"}
+{"t": 117.97165011190214, "ev": "store", "after": 533, "block": "shared:3"}
+{"t": 117.97165011190214, "ev": "store", "after": 535, "block": "shared:2"}
+{"t": 117.97165011190214, "ev": "store", "after": 537, "block": "shared:1"}
+{"t": 117.97165011190214, "ev": "store", "after": 539, "block": "shared:0"}
+{"t": 118.21397365958069, "ev": "phase", "after": 540, "agents": {"s2": {"phase": "IDLE", "ts": 118.21397365958069, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 9.018017991402555, "tool_dur_ewma_s": 6.176398205790253}}
+{"t": 119.14634268882992, "ev": "phase", "after": 540, "agents": {"s0": {"phase": "IDLE", "ts": 119.14634268882992, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 4.704478744053177}}
+{"t": 123.4420091379568, "ev": "phase", "after": 540, "agents": {"s3": {"phase": "ACTING", "ts": 123.4420091379568, "expected_tool_s": 6.403, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {}}
+{"t": 126.76653956025302, "ev": "phase", "after": 575, "agents": {"s1": {"phase": "ACTING", "ts": 126.76653956025302, "expected_tool_s": 5.571, "est_prefill_toks": 512, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 10.973812095806391}}
+{"t": 129.2360091379569, "ev": "phase", "after": 575, "agents": {"s3": {"phase": "CLOSED", "ts": 129.2360091379569, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 5.031335120837223}}
+{"t": 133.42953956025303, "ev": "phase", "after": 575, "agents": {"s1": {"phase": "CLOSED", "ts": 133.42953956025303, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 5.520834584586056}}
+{"t": 139.14634268882992, "ev": "phase", "after": 575, "agents": {"s0": {"phase": "THINKING", "ts": 139.14634268882992, "expected_tool_s": 3.0, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {}}
+{"t": 148.56733478699994, "ev": "phase", "after": 614, "agents": {"s0": {"phase": "ACTING", "ts": 148.56733478699994, "expected_tool_s": 3.208, "est_prefill_toks": 256, "eta_is_deadline": false}}, "meta": {"queue_wait_ewma_s": 7.701473773314506}}
+{"t": 150.228334787, "ev": "phase", "after": 614, "agents": {"s0": {"phase": "CLOSED", "ts": 150.228334787, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {"tool_dur_ewma_s": 4.362884209210239}}
+{"t": 163.2139736595807, "ev": "phase", "after": 614, "agents": {"s2": {"phase": "CLOSED", "ts": 163.2139736595807, "expected_tool_s": 3.0, "est_prefill_toks": 1024, "eta_is_deadline": false}}, "meta": {}}

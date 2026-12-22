@@ -439,11 +439,11 @@ def load_new(results_dir: Path | str, *, strict_columns: bool = False,
     if not runs_dir.is_dir():
         return out
     files = sorted(p for p in runs_dir.rglob("*")
-                   if p.suffix in (".csv", ".jsonl") and not is_side_file(p.name))
+                   if p.suffix in (".csv", ".jsonl") and not holds_no_results_row(p))
     # A file that is neither read nor a side file may hold a run (a results file with another
     # suffix, for example), so the report names it.
     for path in sorted(p for p in runs_dir.rglob("*") if p.is_file() and p not in files
-                       and not is_side_file(p.name) and not p.name.endswith(DENSITY_OWN_SUMMARY_SUFFIX)):
+                       and not holds_no_results_row(p) and not p.name.endswith(DENSITY_OWN_SUMMARY_SUFFIX)):
         out.notes.append(f"results/{path.relative_to(Path(results_dir)).as_posix()}: the file is not read: it is "
                          "not a .csv or .jsonl results file and not a known side file")
     own_csv: dict[str, list[str]] = {}  # the density harness's own CSV files -> their run ids
@@ -539,18 +539,38 @@ def load_new(results_dir: Path | str, *, strict_columns: bool = False,
 # Files that sit beside a results file and hold no results row. density-ledger.jsonl is the
 # memory harness's ledger of the final sweep, one line per VM, keyed by run_id.
 SIDE_FILE_NAMES = {"commands.csv", "density-samples.jsonl", "density-ledger.jsonl", "density-cycles.jsonl"}
+# Test C's harness writes three more beside commands.csv (calls, server rows and metric samples); analysis/c8_order.py
+# reads them from the cell's folder.
+SIDE_FILE_NAMES |= {"calls.csv", "servers.csv", "metrics.csv"}
 # The one-host script writes a rows file of its own for each run (one_host_rows_<stamp>.csv:
 # one row for each call of the harness, with the cell's name, the script's verdict and the
 # gate's numbers) and one for its ladder. They are not contract files. The harness's own
 # file of each call is, and the rows file names it in the column harness_rows.
 ONE_HOST_ROWS_PREFIX, ONE_HOST_LADDER_PREFIX = "one_host_rows_", "one_host_ladder_"
 ONE_HOST_FILE_COLUMN = "harness_rows"
+# The same script's rows files of test C and of its smoke: no contract files either.
+C8_ROWS_PREFIXES = ("one_host_c8_rows_", "one_host_c8_smoke_rows_")
 
 
 def is_side_file(name: str) -> bool:
     """A file under results/runs that holds no results row of its own."""
-    return name in SIDE_FILE_NAMES or (name.endswith(".csv")
-                                       and name.startswith((ONE_HOST_ROWS_PREFIX, ONE_HOST_LADDER_PREFIX)))
+    return name in SIDE_FILE_NAMES or (name.endswith(".csv") and name.startswith(
+        (ONE_HOST_ROWS_PREFIX, ONE_HOST_LADDER_PREFIX) + C8_ROWS_PREFIXES))
+
+
+# A cell's folder of test C holds one of these two files. Its .csv and .jsonl files are copies for analysis/c8_order.py
+# (the harness's row among them, whose run is read from the experiment's folder) and samples of the host and the probe.
+C8_CELL_FOLDER_FILES = ("c8_cell.json", "c8_cell_void.json")
+
+
+def in_c8_cell_folder(path: Path) -> bool:
+    """The file's own folder is a cell's folder of test C: no file of it is read as a results file."""
+    return any((path.parent / name).is_file() for name in C8_CELL_FOLDER_FILES)
+
+
+def holds_no_results_row(path: Path) -> bool:
+    """A file under results/runs that the build does not read for rows, and that it knows."""
+    return is_side_file(path.name) or (path.suffix in (".csv", ".jsonl") and in_c8_cell_folder(path))
 
 
 def read_fleet_demand(path: Path | str) -> dict[tuple[str, str], dict[str, float | None]]:

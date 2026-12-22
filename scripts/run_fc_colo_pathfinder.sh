@@ -246,6 +246,191 @@ if [[ "$E1" == "1" ]]; then
     exit 2
   fi
 fi
+# The switches of a cell of test C (scripts/run_one_host.py --plan c8). Each needs COPACK_C=1, and
+# COPACK_C=1 needs COPACK_E1=1. Without COPACK_C (or with 0) the lane reads none of them, and every
+# command and every printed line is that of a lane with no C cell.
+#   COPACK_C               1: one server for each entry of the lists below, in one cell, in place of the
+#                          one server. Server i (from 0) runs in the group server/s<i>
+#   COPACK_C_GPUS          the GPU of each server (CUDA_VISIBLE_DEVICES), as 0,1,2,3,4,5,6,7
+#   COPACK_C_PORTS         the port of each server, as 8000,8001,...,8007
+#   COPACK_C_RULES         the level of the policy plugin of each server (COPACK_POLICY_MODE). Every
+#                          server loads the plugin, so the stock lru is refused: its level is lru_logged
+#   COPACK_C_TIER_BYTES    the CPU KV tier of each server in bytes (cpu_bytes_to_use)
+#   COPACK_C_FILE_TIER     1: the server's KV folder is its file tier. 0: the server has no file tier
+#   COPACK_C_KV_DIRS       the KV folder of each server: <the KV folder>/s<i>
+#   COPACK_C_PHASE_SHMS    the phase table of each server: /dev/shm/coloc_phase_table_s<i>.shm
+#   COPACK_HOLD_RELOAD_S_PER_BLOCK  the constant of ttl_hold, given to every server
+#   COPACK_C_OOM_SCORE_ADJ the oom_score_adj of every server, written before the server starts
+#   COPACK_C_SERVERS_FILE  the run script's servers file. The harness gets it (--c8-servers), and the
+#                          probe too. The lane does not read it
+#   COPACK_C_PROBE         the probe's prompts file: the probe (benchmarks.c8_probe) runs after every
+#                          server is ready. Unset: no probe
+#   COPACK_C_PROBE_ONLY    1: the probe runs and the harness does not. 0 (default): both run
+# A C cell also has exactly these values of other switches: COPACK_HARNESS=replay, COPACK_SCHED=fcfs,
+# COPACK_MODE=delta, COPACK_IO_GATE=0, COPACK_KV_GC=off, COPACK_EVICT=per_server, COPACK_VERDICT=0, a
+# COPACK_KV_CACHE_MEMORY, one fleet size, no COPACK_ACCESS_LOG, and no stand-in. COPACK_CPU_KV_BYTES is
+# not read. The sandboxes' group has no memory limit. The host must have no swap (SwapTotal 0).
+C8="${COPACK_C:-0}"
+if [[ "$C8" != "0" && "$C8" != "1" ]]; then
+  echo "COPACK_C must be 0 or 1, got '$C8'" >&2
+  exit 2
+fi
+C8_GPUS=()
+C8_PORTS=()
+C8_RULES=()
+C8_TIERS=()
+C8_FILE_TIERS=()
+C8_KV_DIRS=()
+C8_SHMS=()
+C8_PROBE=""
+C8_PROBE_ONLY=0
+C8_MEMINFO=/proc/meminfo  # read in part 1: a C cell runs with no swap
+if [[ "$C8" == "1" ]]; then
+  if [[ "$E1" != "1" ]]; then
+    echo "COPACK_C=1 needs COPACK_E1=1: a cell of test C is an E1 cell too" >&2
+    exit 2
+  fi
+  # The switches that exist, with the one value that a C cell has.
+  for pair in "COPACK_MODE $MODE delta" "COPACK_IO_GATE $GATE_ON 0" "COPACK_KV_GC ${KV_GC:-unset} off" \
+              "COPACK_EVICT $EVICT per_server" "COPACK_VERDICT $VERDICT 0"; do
+    read -r name got want <<< "$pair"
+    if [[ "$got" != "$want" ]]; then
+      echo "COPACK_C=1 needs $name=$want, got '$got'" >&2
+      exit 2
+    fi
+  done
+  if [[ -z "$KV_MEM" ]]; then
+    echo "COPACK_C=1 needs COPACK_KV_CACHE_MEMORY: every server of a C cell has the same GPU KV memory" >&2
+    exit 2
+  fi
+  if [[ -n "${COPACK_ACCESS_LOG:-}" ]]; then
+    echo "COPACK_C=1 runs with the access log off: COPACK_ACCESS_LOG must be unset" >&2
+    exit 2
+  fi
+  if [[ ! "$N_LIST" =~ ^[1-9][0-9]*$ ]]; then
+    echo "COPACK_C=1 runs one fleet size, got '$N_LIST'" >&2
+    exit 2
+  fi
+  C8_PROBE="${COPACK_C_PROBE:-}"
+  C8_PROBE_ONLY="${COPACK_C_PROBE_ONLY:-0}"
+  if [[ "$C8_PROBE_ONLY" != "0" && "$C8_PROBE_ONLY" != "1" ]]; then
+    echo "COPACK_C_PROBE_ONLY must be 0 or 1, got '$C8_PROBE_ONLY'" >&2
+    exit 2
+  fi
+  if [[ "$C8_PROBE_ONLY" == "1" && -z "$C8_PROBE" ]]; then
+    echo "COPACK_C_PROBE_ONLY=1 needs COPACK_C_PROBE, the probe's prompts file" >&2
+    exit 2
+  fi
+  if [[ "$C8_PROBE_ONLY" == "0" && -z "$FLEET_FILE" ]]; then
+    echo "COPACK_C=1 with the harness needs COPACK_FLEET_FILE" >&2
+    exit 2
+  fi
+  # The rule of the stand-in below (USE_STANDIN), here before any step.
+  if [[ -n "$FLEET_FILE" ]] && (( N_LIST > REAL_AGENTS )); then
+    echo "A C cell starts no stand-in: COPACK_REAL_AGENTS ($REAL_AGENTS) must be at least the fleet size ($N_LIST)" >&2
+    exit 2
+  fi
+  # The lists: one entry for each server, with ',' between entries and no space.
+  C8_NUM='^(0|[1-9][0-9]*)(,(0|[1-9][0-9]*))*$'
+  C8_POS='^[1-9][0-9]*(,[1-9][0-9]*)*$'
+  C8_PATHS='^[A-Za-z0-9_./-]+(,[A-Za-z0-9_./-]+)*$'
+  for pair in "COPACK_C_GPUS $C8_NUM" "COPACK_C_PORTS $C8_POS" "COPACK_C_RULES ^[a-z0-9_]+(,[a-z0-9_]+)*$" \
+              "COPACK_C_TIER_BYTES $C8_POS" "COPACK_C_FILE_TIER ^[01](,[01])*$" "COPACK_C_KV_DIRS $C8_PATHS" \
+              "COPACK_C_PHASE_SHMS $C8_PATHS"; do
+    name="${pair%% *}"
+    form="${pair#* }"
+    got="${!name:-}"
+    if [[ -z "$got" ]]; then
+      echo "COPACK_C=1 needs $name, a list with one entry for each server" >&2
+      exit 2
+    fi
+    if [[ ! "$got" =~ $form ]]; then
+      echo "$name must be a list with ',' between entries ($form), got '$got'" >&2
+      exit 2
+    fi
+  done
+  IFS=',' read -r -a C8_GPUS <<< "$COPACK_C_GPUS"
+  IFS=',' read -r -a C8_PORTS <<< "$COPACK_C_PORTS"
+  IFS=',' read -r -a C8_RULES <<< "$COPACK_C_RULES"
+  IFS=',' read -r -a C8_TIERS <<< "$COPACK_C_TIER_BYTES"
+  IFS=',' read -r -a C8_FILE_TIERS <<< "$COPACK_C_FILE_TIER"
+  IFS=',' read -r -a C8_KV_DIRS <<< "$COPACK_C_KV_DIRS"
+  IFS=',' read -r -a C8_SHMS <<< "$COPACK_C_PHASE_SHMS"
+  C8_K=${#C8_GPUS[@]}
+  for pair in "COPACK_C_PORTS ${#C8_PORTS[@]}" "COPACK_C_RULES ${#C8_RULES[@]}" "COPACK_C_TIER_BYTES ${#C8_TIERS[@]}" \
+              "COPACK_C_FILE_TIER ${#C8_FILE_TIERS[@]}" "COPACK_C_KV_DIRS ${#C8_KV_DIRS[@]}" \
+              "COPACK_C_PHASE_SHMS ${#C8_SHMS[@]}"; do
+    if [[ "${pair#* }" != "$C8_K" ]]; then
+      echo "${pair%% *} has ${pair#* } entries and COPACK_C_GPUS has $C8_K: each list has one entry for each server" >&2
+      exit 2
+    fi
+  done
+  if (( C8_K > 8 )); then
+    echo "A C cell has 1 to 8 servers, got $C8_K" >&2
+    exit 2
+  fi
+  for ((i = 0; i < C8_K; i++)); do
+    for ((j = 0; j < i; j++)); do
+      if [[ "${C8_GPUS[$i]}" == "${C8_GPUS[$j]}" || "${C8_PORTS[$i]}" == "${C8_PORTS[$j]}" ]]; then
+        echo "Servers s$j and s$i have the same GPU or the same port: each server has its own" >&2
+        exit 2
+      fi
+    done
+    # A value that cannot run would end the cell only after every server's start: the host has the
+    # GPUs 0 to 7, a port below 1024 needs root, and the plugin stops a server at a level it does not have.
+    if (( ${#C8_GPUS[$i]} > 1 || C8_GPUS[$i] > 7 )); then
+      echo "The GPU ${C8_GPUS[$i]} of server s$i is above 7: the host of a C cell has the GPUs 0 to 7" >&2
+      exit 2
+    fi
+    if (( ${#C8_PORTS[$i]} > 5 || C8_PORTS[$i] > 65535 )); then
+      echo "The port ${C8_PORTS[$i]} of server s$i is above 65535" >&2
+      exit 2
+    fi
+    if (( C8_PORTS[$i] < 1024 )); then
+      echo "The port ${C8_PORTS[$i]} of server s$i is below 1024" >&2
+      exit 2
+    fi
+    if [[ "${C8_RULES[$i]}" == "lru" ]]; then
+      echo "Server s$i has the rule lru: every server of a C cell loads the plugin, and its LRU level is lru_logged" >&2
+      exit 2
+    fi
+    case "${C8_RULES[$i]}" in
+      phase_eta_v1|lru_logged|ttl_hold|think_as_acting) ;;
+      *)
+        echo "Server s$i has the rule ${C8_RULES[$i]}: a C cell runs phase_eta_v1, lru_logged, ttl_hold or think_as_acting" >&2
+        exit 2
+        ;;
+    esac
+    # The folder of server i is emptied before and after the cell, so it has the one name that the lane allows.
+    if [[ "${C8_KV_DIRS[$i]}" != "/mnt/nvme/coloc/kvcache/s$i" ]]; then
+      echo "The KV folder of server s$i must be /mnt/nvme/coloc/kvcache/s$i, got '${C8_KV_DIRS[$i]}'" >&2
+      exit 2
+    fi
+    if [[ "${C8_SHMS[$i]}" != "/dev/shm/coloc_phase_table_s$i.shm" ]]; then
+      echo "The phase table of server s$i must be /dev/shm/coloc_phase_table_s$i.shm, got '${C8_SHMS[$i]}'" >&2
+      exit 2
+    fi
+  done
+  C8_HOLD="${COPACK_HOLD_RELOAD_S_PER_BLOCK:-}"
+  form='^(0|[1-9][0-9]*)([.][0-9]+)?$'
+  if [[ ! "$C8_HOLD" =~ $form ]]; then
+    echo "COPACK_C=1 needs COPACK_HOLD_RELOAD_S_PER_BLOCK, seconds as 0.0225, got '$C8_HOLD'" >&2
+    exit 2
+  fi
+  C8_OOM="${COPACK_C_OOM_SCORE_ADJ:-}"
+  form='^-?(0|[1-9][0-9]?[0-9]?[0-9]?)$'
+  if [[ ! "$C8_OOM" =~ $form ]] || (( C8_OOM < -1000 || C8_OOM > 1000 )); then
+    echo "COPACK_C=1 needs COPACK_C_OOM_SCORE_ADJ, a whole number from -1000 to 1000, got '$C8_OOM'" >&2
+    exit 2
+  fi
+  C8_SERVERS_FILE="${COPACK_C_SERVERS_FILE:-}"
+  for pair in "COPACK_C_SERVERS_FILE $C8_SERVERS_FILE" "COPACK_C_PROBE ${C8_PROBE:-none}"; do
+    if [[ ! "${pair#* }" =~ ^[A-Za-z0-9_./][A-Za-z0-9_./-]*$ ]]; then
+      echo "${pair%% *} must be a path of letters, digits, '_', '.', '/' and '-', got '${pair#* }'" >&2
+      exit 2
+    fi
+  done
+fi
 # The GPU KV memory: the server's flag in place of the memory share.
 GPU_MEM_ARGS="--gpu-memory-utilization 0.86"
 if [[ -n "$KV_MEM" ]]; then
@@ -390,6 +575,10 @@ if [[ "$HARNESS_KIND" == "replay" ]]; then
     HARNESS+=(--kv-gc "$KV_GC")
   fi
 fi
+# A cell of test C: the run script's servers file makes the harness's run a C run. The lane does not read it.
+if [[ "$C8" == "1" ]]; then
+  HARNESS+=(--c8-servers "$C8_SERVERS_FILE")
+fi
 # An E1 cell: the stand-in answers every session after the first REAL_AGENTS of the fleet file
 # (the harness's options --standin-url and --real-agents). With no more sessions than that, every one is real.
 # With REAL_AGENTS 0 the stand-in answers every session; the real server still starts, and takes no request.
@@ -430,6 +619,24 @@ show() {
 # --- 1. Every check that can stop a cell. No server runs yet, so a refusal costs no run. ---
 # The lines of part 1 are not indented, although they are inside this test of COPACK_PRINT_ONLY.
 if [[ "$PRINT" != "1" ]]; then
+# A C cell: first the swap, a refusal with exit 2. Then no server answers at a port of the cell.
+if [[ "$C8" == "1" ]]; then
+  C8_SWAP="$(awk '$1 == "SwapTotal:" {print $2}' "$C8_MEMINFO" 2>/dev/null || true)"
+  if [[ ! "$C8_SWAP" =~ ^[0-9]+$ ]]; then
+    echo "The line SwapTotal of $C8_MEMINFO cannot be read, and a C cell runs only with no swap. Stopping." >&2
+    exit 2
+  fi
+  if (( C8_SWAP > 0 )); then
+    echo "SwapTotal is $C8_SWAP kB in $C8_MEMINFO: a C cell runs with no swap. Turn the swap off. Stopping." >&2
+    exit 2
+  fi
+  for port in "${C8_PORTS[@]}"; do
+    if curl -sf --max-time 5 "http://127.0.0.1:$port/health" >/dev/null 2>&1; then
+      echo "A server already answers at http://127.0.0.1:$port/health, a port of this C cell. It is not this run's server. Stopping." >&2
+      exit 1
+    fi
+  done
+fi
 if [[ "$RUNTIME" == "firecracker" ]]; then
   [[ -e /dev/kvm ]] || { echo "No /dev/kvm on this host: the firecracker runtime cannot run here." >&2; exit 1; }
   for f in /usr/local/bin/firecracker /mnt/nvme/coloc/assets/vmlinux /mnt/nvme/coloc/assets/rootfs_agent.ext4 bin/uffd_daemon bin/merge_diff; do
@@ -501,13 +708,22 @@ if [[ "$E1" == "1" ]]; then
 fi
 # The fleet harness of the replay has the same option: its labels, its results file, its
 # fleet file, the VM runtime, the overlay and its sandbox mode. It makes nothing.
+# A probe step of a C cell runs no harness, so it has no check of the harness.
+if [[ "$C8_PROBE_ONLY" != "1" ]]; then
 "${HARNESS[@]}" --n-list "$N_LIST" --preflight
+fi
 else
   echo "DRY RUN of the pathfinder: no check runs, and nothing is made, started or stopped."
+  if [[ "$C8" == "1" ]]; then
+    echo "DRY checks of a C cell, first: SwapTotal of $C8_MEMINFO is 0 (else exit 2); no server at the health URL of"
+    echo "DRY   the ports ${C8_PORTS[*]}"
+  fi
   echo "DRY checks of part 1, in order: /dev/kvm and the files of the firecracker runtime; the GPU; the vLLM"
   echo "DRY   version; the host check (cgroup v2, no firecracker process, no diff slot); no offload file; no"
   echo "DRY   file in the KV folder; no server at the health URL; no parent cgroup $COPACK_PARENT_CGROUP; then:"
+  if [[ "$C8_PROBE_ONLY" != "1" ]]; then
   show "${HARNESS[@]}" --n-list "$N_LIST" --preflight
+  fi
 fi
 if [[ "$CHECKS_ONLY" == "1" ]]; then
   [[ "$PRINT" == "1" ]] || echo "CHECKS OK: every check of part 1 has passed, and nothing was made, started or stopped."
@@ -596,17 +812,20 @@ sys.exit(1 if problems else 0)'
 GUARD_E1=(sudo env "${COPACK_ENV[@]}" "$PY" -c "$E1_REMOVE_PY")
 e1_groups() {
   # The two children beside the server's: the sandboxes with the cell's limit, and the driver.
+  # A C cell's sandboxes have no limit: max. The harness still gets the budget as --sandbox-ram-mb.
+  local sb_max=$((SB_CAP_MB * 1048576))
+  [[ "${C8:-0}" != "1" ]] || sb_max=max
   if [[ "$PRINT" == "1" ]]; then
     echo "DRY cgroup write: $SERVER_MAX_BYTES > $CG/$SERVER_CHILD/memory.max"
     show sudo mkdir "$CG/sandboxes"
-    echo "DRY cgroup write: $((SB_CAP_MB * 1048576)) > $CG/sandboxes/memory.max"
+    echo "DRY cgroup write: $sb_max > $CG/sandboxes/memory.max"
     echo "DRY cgroup write: +memory > $CG/sandboxes/cgroup.subtree_control"
     show sudo mkdir "$CG/driver"
     return 0
   fi
   echo "$SERVER_MAX_BYTES" | sudo tee "$CG/$SERVER_CHILD/memory.max" >/dev/null
   sudo mkdir "$CG/sandboxes"
-  echo "$((SB_CAP_MB * 1048576))" | sudo tee "$CG/sandboxes/memory.max" >/dev/null
+  echo "$sb_max" | sudo tee "$CG/sandboxes/memory.max" >/dev/null
   echo "+memory" | sudo tee "$CG/sandboxes/cgroup.subtree_control" >/dev/null
   sudo mkdir "$CG/driver"
 }
@@ -805,6 +1024,13 @@ remove_this_size() {
   # The server's own files of this lane.
   sudo rm -f /dev/shm/vllm_offload_*.mmap* 2>/dev/null || true
   rm -rf "${KV_DIR:?}"/* 2>/dev/null || true
+  # A C cell: the phase table and the phase map of each server. Its KV folders are inside KV_DIR.
+  if [[ "${C8:-0}" == "1" ]]; then
+    local i
+    for ((i = 0; i < C8_K; i++)); do
+      sudo rm -f "${C8_SHMS[$i]}" "/dev/shm/coloc_agent_phases_s$i.json" 2>/dev/null || true
+    done
+  fi
   return "$rc"
 }
 cleanup() {
@@ -875,6 +1101,311 @@ server_facts() {
 # The first call of an E1 run builds the guest image, before any server and any VM.
 if [[ "$E1" == "1" && "$BUILD_GUEST" == "1" ]]; then
   e1_build_guest
+fi
+
+# --- 2c. A cell of test C (COPACK_C=1): one server for each list entry, all in one cell. ---
+# This part takes the place of parts 2 and 3 and ends the lane. Its file names are those of an E1 cell
+# with _s<i> for server i. Server i runs in the group server/s<i>; the group server holds no process.
+# The clean start: part 1 has shown that no server answers at a port of the cell, that no offload file
+# and no file in the KV folders exists, and that no firecracker process and no parent group is left.
+# Before the servers the lane removes each server's phase table and makes its KV folder; after the
+# fleet it stops every server, empties every KV folder, removes the groups, the offload files and the
+# phase tables, and discards the drive. The times of the start and of the stop go to c8_times_<tag>_n<N>.json.
+c8_secs() {
+  # The seconds from $1 to $2 (two `date +%s.%N` readings), with 1 decimal place.
+  awk -v a="$1" -v b="$2" 'BEGIN { printf "%.1f", b - a }'
+}
+c8_server_cmd() {
+  # The whole command of server $1, with its environment: C8_CMD. The dry print shows this same list.
+  local i="$1" tiers="[]" cfg
+  if [[ "${C8_FILE_TIERS[$i]}" == "1" ]]; then
+    tiers="[{\"type\":\"fs\",\"root_dir\":\"${C8_KV_DIRS[$i]}\",\"n_read_threads\":16,\"n_write_threads\":16}]"
+  fi
+  cfg="{\"kv_connector\":\"OffloadingConnector\",\"kv_role\":\"kv_both\",\"kv_connector_extra_config\":{\"spec_name\":\"TieringOffloadingSpec\",\"cpu_bytes_to_use\":${C8_TIERS[$i]},\"block_size\":256,\"eviction_policy\":\"VLLMPhaseAwareCachePolicy\",\"cache_policy_module_path\":\"copack_agents.vllm_phase_policy\",\"secondary_tiers\":${tiers}}}"
+  C8_CMD=(env -u COPACK_ACCESS_LOG -u COLOC_PHASE_MAP_PATH -u COLOC_PHASE_SHM_PATH -u COLOC_POLICY_MODE -u COLOC_POLICY_STATS_OUT
+    "CUDA_VISIBLE_DEVICES=${C8_GPUS[$i]}" "COPACK_POLICY_MODE=${C8_RULES[$i]}" "COPACK_PHASE_SHM_PATH=${C8_SHMS[$i]}"
+    "COPACK_PHASE_MAP_PATH=/dev/shm/coloc_agent_phases_s$i.json" "COPACK_POLICY_STATS_OUT=${C8_STATS[$i]}"
+    "COPACK_KV_CHUNK_BYTES=$KV_CHUNK" "COPACK_HOLD_RELOAD_S_PER_BLOCK=$C8_HOLD"
+    vllm serve "$MODEL" --host 127.0.0.1 --port "${C8_PORTS[$i]}" --max-model-len 28672 "--kv-cache-memory=$KV_MEM"
+    --scheduling-policy fcfs --enable-prefix-caching --enable-prompt-tokens-details --kv-transfer-config "$cfg")
+  if [[ -n "$EAGER_FLAG" ]]; then
+    C8_CMD+=("$EAGER_FLAG")
+  fi
+}
+c8_alive() {
+  # Each server of this cell lives, by its own process id: another server can answer a health URL.
+  local i
+  for ((i = 0; i < C8_K; i++)); do
+    if ! kill -0 "${C8_PIDS[$i]}" 2>/dev/null; then
+      echo "This run's own server s$i (pid ${C8_PIDS[$i]}) is not alive $1. Stopping. Its log: ${C8_LOGS[$i]}" >&2
+      exit 1
+    fi
+  done
+}
+c8_server_memory() {
+  # The process id of server $1, for the run script's samplers, and the memory of its group at its
+  # start, in KiB: one file each, as an E1 cell's two files with _s<i>.
+  local i="$1" out="$RAW_DIR/server_memory_${STAMP}_n${N}_s$1.txt" cur shm
+  if [[ "$PRINT" == "1" ]]; then
+    echo "DRY read: memory.current and the line shmem of memory.stat of $CG/server/s$i go to $out, in KiB"
+    echo "DRY the process id of server s$i goes to $RAW_DIR/server_pid_${STAMP}_n${N}_s$i.txt"
+    return 0
+  fi
+  echo "${C8_PIDS[$i]}" > "$RAW_DIR/server_pid_${STAMP}_n${N}_s$i.txt"
+  cur="$(cat "$CG/server/s$i/memory.current")"
+  shm="$(awk '$1 == "shmem" {print $2}' "$CG/server/s$i/memory.stat")"
+  echo "$((cur / 1024)) $((${shm:-0} / 1024))" > "$out"
+  echo "The group of server s$i at its start: memory.current $((cur / 1024)) KiB, shmem $((${shm:-0} / 1024)) KiB."
+}
+c8_write_times() {
+  # The times file of the cell, one JSON object, in seconds with 1 decimal place. start_s: from the
+  # first server's launch to the last ready line. ready_s: each server's time from its launch to its
+  # ready line. stop_s: from the stop signal to the end of the last server. empty_s: the time to empty
+  # every KV folder and to discard. A value that is not measured yet is null.
+  local i ready="" last="${C8_READY[0]}"
+  for ((i = 0; i < C8_K; i++)); do
+    ready+="${ready:+, }$(c8_secs "${C8_LAUNCH[$i]}" "${C8_READY[$i]}")"
+    if awk -v a="${C8_READY[$i]}" -v b="$last" 'BEGIN { exit !(a > b) }'; then
+      last="${C8_READY[$i]}"
+    fi
+  done
+  printf '{"start_s": %s, "ready_s": [%s], "stop_s": %s, "empty_s": %s}\n' "$(c8_secs "${C8_LAUNCH[0]}" "$last")" \
+    "$ready" "${C8_STOP_S:-null}" "${C8_EMPTY_S:-null}" > "$C8_TIMES"
+}
+c8_groups_empty() {
+  local i
+  for ((i = 0; i < C8_K; i++)); do
+    [[ -z "$(cat "$CG/server/s$i/cgroup.procs" 2>/dev/null)" ]] || return 1
+  done
+}
+c8_stop_servers() {
+  # TERM to each server, by its process id. stop_s is the time until no process is left in any
+  # group server/s<i>. After 120 s the group server ends by cgroup.kill, and after 30 s more the lane stops.
+  local i t0 until
+  t0="$(date +%s.%N)"
+  for ((i = 0; i < C8_K; i++)); do
+    kill -TERM "${C8_PIDS[$i]}" 2>/dev/null || true
+  done
+  until=$((SECONDS + 120))
+  while ! c8_groups_empty; do
+    if (( SECONDS >= until + 30 )); then
+      echo "A server is still running 30 s after the cgroup.kill of $CG/server. Stopping." >&2
+      exit 1
+    fi
+    if (( SECONDS >= until )) && [[ "${C8_KILLED:-0}" == "0" ]]; then
+      echo "A server did not end within 120 s of its TERM: the group $CG/server ends by cgroup.kill." >&2
+      echo 1 | sudo tee "$CG/server/cgroup.kill" >/dev/null || true
+      C8_KILLED=1
+    fi
+    sleep 0.5
+  done
+  C8_STOP_S="$(c8_secs "$t0" "$(date +%s.%N)")"
+}
+if [[ "$C8" == "1" ]]; then
+  N="$N_LIST"
+  C8_TIMES="$RAW_DIR/c8_times_${STAMP}_n${N}.json"
+  C8_PROBE_OUT="$RAW_DIR/c8_probe_${STAMP}_n${N}.csv"
+  C8_LOGS=()
+  C8_STATS=()
+  for ((i = 0; i < C8_K; i++)); do
+    C8_LOGS[$i]="$RAW_DIR/vllm_fc_pathfinder_${STAMP}_n${N}_s$i.log"
+    C8_STATS[$i]="$RAW_DIR/stats_fc_pathfinder_${RUNTIME}_${STAMP}_s$i.json"
+  done
+  FLEET_START="$RAW_DIR/fleet_${STAMP}_n${N}.start"
+  FLEET_STOP="$RAW_DIR/fleet_${STAMP}_n${N}.stop"
+  GATE_OUT="$RAW_DIR/gate_${STAMP}_n${N}.json"
+  C8_PHASE_FILES=()
+  for ((i = 0; i < C8_K; i++)); do
+    C8_PHASE_FILES+=("${C8_SHMS[$i]}" "/dev/shm/coloc_agent_phases_s$i.json")
+  done
+  C8_PROBE_CMD=("${NOFILE_WRAP[@]}" "$PY" -m benchmarks.c8_probe --servers "$C8_SERVERS_FILE" --prompts "$C8_PROBE"
+    --out "$C8_PROBE_OUT")
+  if [[ "$PRINT" == "1" ]]; then
+    echo "DRY === C cell: $C8_K server(s), N=$N (runtime=$RUNTIME, seed=$SEED, mode=$MODE, evict=$EVICT, sched=$SCHED, sandbox budget $SB_CAP_MB MiB to the harness, no limit on the sandboxes' group) ==="
+    show sudo rm -f "${C8_PHASE_FILES[@]}"
+    show mkdir -p "${C8_KV_DIRS[@]}"
+    echo "DRY cgroup write: +memory > /sys/fs/cgroup/cgroup.subtree_control"
+    show sudo mkdir "${CG}"
+    echo "DRY cgroup write: +memory > $CG/cgroup.subtree_control"
+    show sudo mkdir "$CG/server"
+    e1_groups
+    echo "DRY cgroup write: +memory > $CG/server/cgroup.subtree_control"
+    for ((i = 0; i < C8_K; i++)); do
+      show sudo mkdir "$CG/server/s$i"
+    done
+    for ((i = 0; i < C8_K; i++)); do
+      c8_server_cmd "$i"
+      echo "DRY --- server s$i: GPU ${C8_GPUS[$i]}, port ${C8_PORTS[$i]}, rule ${C8_RULES[$i]}, CPU tier ${C8_TIERS[$i]} bytes, file tier ${C8_FILE_TIERS[$i]}, KV folder ${C8_KV_DIRS[$i]}, phase table ${C8_SHMS[$i]} ---"
+      echo "DRY cgroup write: <pid of the shell of server s$i> > $CG/server/s$i/cgroup.procs"
+      echo "DRY write: $C8_OOM > /proc/<pid of the shell of server s$i>/oom_score_adj"
+      show "${C8_CMD[@]}"
+      echo "DRY   the server's output goes to ${C8_LOGS[$i]}"
+    done
+    echo "DRY wait: up to 900 s for the last health URL (http://127.0.0.1:<port>/health), then each server of the cell must be alive"
+    for ((i = 0; i < C8_K; i++)); do
+      echo "DRY check: the log line 'Available KV cache memory' of server s$i must be $KV_MEM bytes within 1%; its GiB go to $RAW_DIR/kv_memory_${STAMP}_n${N}_s$i.txt"
+      show "${GUARD[@]}" server-check --pid "<pid of server s$i>" --cgroup "$COPACK_PARENT_CGROUP/server/s$i"
+      c8_server_memory "$i"
+    done
+    e1_drop_cache
+    echo "DRY write: start_s and ready_s go to $C8_TIMES, with stop_s and empty_s null"
+    show touch "$FLEET_START"
+    show "${GATE_SAMPLER[@]}" --out "$GATE_OUT" --stop-file "$FLEET_STOP"
+    echo "DRY command: one count of firecracker processes each second, to $VM_PROCS"
+    SERVER_STARTED_UTC="<UTC time of the first server's start>"
+    HARNESS=("${HARNESS_BASE[@]}" --server-started-utc "$SERVER_STARTED_UTC" --kv-cache-memory "$KV_MEM")
+    if [[ "$C8_PROBE_ONLY" != "1" ]]; then
+      echo "DRY the harness runs in the group $CG/driver:"
+      show "${HARNESS[@]}" --n-list "$N_LIST"
+      e1_record_open_files
+    fi
+    if [[ -n "$C8_PROBE" ]]; then
+      echo "DRY the probe runs in the group $CG/driver, and its output goes to $RAW_DIR/c8_probe_${STAMP}_n${N}.out:"
+      show "${C8_PROBE_CMD[@]}"
+    fi
+    show touch "$FLEET_STOP"
+    echo "DRY check: each server of the cell must be alive after the fleet"
+    echo "DRY stop: kill -TERM <pid of server s<i>> for each server; up to 120 s until no process is left in any group $CG/server/s<i>, then 1 > $CG/server/cgroup.kill and up to 30 s more"
+    for ((i = 0; i < C8_K; i++)); do
+      echo "DRY command: rm -rf ${C8_KV_DIRS[$i]}/*   (the KV files of server s$i)"
+    done
+    show "${GUARD[@]}" cleanup --record "$RUN_RECORD" --parent "$SB_PARENT" --work-root "$WORK_DIR"
+    show "${GUARD_E1[@]}" "$COPACK_PARENT_CGROUP"
+    echo "DRY command: sudo rm -f /dev/shm/vllm_offload_*.mmap*   (this run's own offload files)"
+    echo "DRY command: rm -rf $KV_DIR/*   (this run's own KV folders)"
+    show sudo rm -f "${C8_PHASE_FILES[@]}"
+    e1_discard
+    echo "DRY write: start_s, ready_s, stop_s and empty_s go to $C8_TIMES"
+    echo "DRY RUN END of the pathfinder: nothing was made, started or stopped."
+    exit 0
+  fi
+  # The clean start: no phase table of an earlier cell, and an empty KV folder for each server.
+  # The KV folder itself was emptied above, with the phase files of the one-server cell.
+  sudo rm -f "${C8_PHASE_FILES[@]}"
+  mkdir -p "${C8_KV_DIRS[@]}"
+  : > "$VM_PROCS"
+  echo "+memory" | sudo tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null || true
+  sudo mkdir "${CG}"
+  PARENT_MADE=1
+  DISCARD_DUE=1
+  echo "+memory" | sudo tee "$CG/cgroup.subtree_control" >/dev/null
+  sudo mkdir "$CG/server"
+  e1_groups
+  echo "+memory" | sudo tee "$CG/server/cgroup.subtree_control" >/dev/null
+  for ((i = 0; i < C8_K; i++)); do
+    sudo mkdir "$CG/server/s$i"
+  done
+  echo "=== C cell: starting $C8_K LIVE vLLM servers inside $COPACK_PARENT_CGROUP/server/s<i> (runtime=$RUNTIME, seed=$SEED, N=$N) ==="
+  SERVER_STARTED_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  C8_PIDS=()
+  C8_LAUNCH=()
+  C8_READY=()
+  for ((i = 0; i < C8_K; i++)); do
+    c8_server_cmd "$i"
+    C8_LAUNCH[$i]="$(date +%s.%N)"
+    # The shell moves itself into the group of server i, sets its oom_score_adj, and then becomes the
+    # server, so that every process of the server is in the group and has the value.
+    (
+      self="$BASHPID"
+      join_group "server/s$i"
+      echo "$C8_OOM" | sudo tee "/proc/$self/oom_score_adj" >/dev/null
+      exec "${C8_CMD[@]}" > "${C8_LOGS[$i]}" 2>&1
+    ) &
+    C8_PIDS[$i]=$!
+  done
+  left="$C8_K"
+  deadline=$((SECONDS + 900))
+  while (( left > 0 )); do
+    for ((i = 0; i < C8_K; i++)); do
+      [[ -z "${C8_READY[$i]:-}" ]] || continue
+      # At most 5 s for one answer: a port that takes the connection and does not answer must not
+      # hold the loop past the 900 s.
+      if curl -sf --max-time 5 "http://127.0.0.1:${C8_PORTS[$i]}/health" >/dev/null 2>&1; then
+        C8_READY[$i]="$(date +%s.%N)"
+        left=$((left - 1))
+        echo "Server s$i is ready ($(c8_secs "${C8_LAUNCH[$i]}" "${C8_READY[$i]}") s)."
+        continue
+      fi
+      if ! kill -0 "${C8_PIDS[$i]}" 2>/dev/null; then
+        echo "Server s$i ended. Last lines of its log:" >&2
+        tail -n 30 "${C8_LOGS[$i]}" >&2
+        exit 1
+      fi
+    done
+    (( left > 0 )) || break
+    if (( SECONDS >= deadline )); then
+      echo "$left of the $C8_K servers did not get ready within 900 s. Stopping. Their logs: $RAW_DIR/vllm_fc_pathfinder_${STAMP}_n${N}_s<i>.log" >&2
+      exit 1
+    fi
+    sleep 1
+  done
+  c8_alive "after the ready lines"
+  for ((i = 0; i < C8_K; i++)); do
+    # The GPU KV memory of server i: its own log line against the flag.
+    gib="$(grep -o 'Available KV cache memory: [0-9.]* GiB' "${C8_LOGS[$i]}" | tail -n 1 | awk '{print $5}')" || true
+    if ! awk -v got="$gib" -v want="$KV_MEM" 'BEGIN { if (got == "") exit 1; d = got * 1073741824 - want; if (d < 0) d = -d; exit !(d <= want * 0.01) }'; then
+      echo "The log line of server s$i says 'Available KV cache memory: ${gib:-<no such line>} GiB', and the flag asked for $KV_MEM bytes. That is not within 1%. Stopping. The log: ${C8_LOGS[$i]}" >&2
+      exit 1
+    fi
+    echo "$gib" > "$RAW_DIR/kv_memory_${STAMP}_n${N}_s$i.txt"
+    "${GUARD[@]}" server-check --pid "${C8_PIDS[$i]}" --cgroup "$COPACK_PARENT_CGROUP/server/s$i"
+    c8_server_memory "$i"
+  done
+  e1_drop_cache
+  c8_write_times
+  touch "$FLEET_START"
+  "${GATE_SAMPLER[@]}" --out "$GATE_OUT" --stop-file "$FLEET_STOP" &
+  GATE_PID=$!
+  ( while true; do pgrep -c -x firecracker || true; sleep 1; done ) >> "$VM_PROCS" &
+  SAMPLER_PID=$!
+  HARNESS=("${HARNESS_BASE[@]}" --server-started-utc "$SERVER_STARTED_UTC" --kv-cache-memory "$KV_MEM")
+  if [[ "$C8_PROBE_ONLY" != "1" ]]; then
+    run_in_driver "${HARNESS[@]}" --n-list "$N_LIST" &
+    HARNESS_PID=$!
+    e1_record_open_files
+  fi
+  C8_PROBE_PID=""
+  C8_PROBE_RC=0
+  if [[ -n "$C8_PROBE" ]]; then
+    run_in_driver "${C8_PROBE_CMD[@]}" > "$RAW_DIR/c8_probe_${STAMP}_n${N}.out" 2>&1 &
+    C8_PROBE_PID=$!
+  fi
+  if [[ -n "$HARNESS_PID" ]]; then
+    wait "$HARNESS_PID" || HARNESS_RC=$?
+    HARNESS_PID=""
+  fi
+  if [[ -n "$C8_PROBE_PID" ]]; then
+    wait "$C8_PROBE_PID" || C8_PROBE_RC=$?
+  fi
+  kill "$SAMPLER_PID" 2>/dev/null || true
+  SAMPLER_PID=""
+  touch "$FLEET_STOP"
+  wait "$GATE_PID" 2>/dev/null || echo "The gate's sampler ended with an error: the row has no gate numbers." >&2
+  GATE_PID=""
+  # A server that ended during the fleet means that the rows are not this run's proof.
+  c8_alive "after the fleet"
+  c8_stop_servers
+  t0="$(date +%s.%N)"
+  for ((i = 0; i < C8_K; i++)); do
+    rm -rf "${C8_KV_DIRS[$i]:?}"/* 2>/dev/null || true
+  done
+  t1="$(date +%s.%N)"
+  remove_this_size || { echo "The groups of the C cell cannot be removed, so the next cell would meet them. Stopping." >&2; exit 1; }
+  t2="$(date +%s.%N)"
+  if ! e1_discard; then
+    echo "The discard of the drive's free space failed (see $RAW_DIR/discard_${STAMP}_n${N}.txt). The next cell would meet another drive. Stopping." >&2
+    exit 1
+  fi
+  t3="$(date +%s.%N)"
+  C8_EMPTY_S="$(awk -v a="$t0" -v b="$t1" -v c="$t2" -v d="$t3" 'BEGIN { printf "%.1f", (b - a) + (d - c) }')"
+  c8_write_times
+  echo "=== Rows: $OUT_CSV ==="
+  if [[ "$C8_PROBE_RC" != "0" ]]; then
+    echo "The probe ended with exit code $C8_PROBE_RC. Its output: $RAW_DIR/c8_probe_${STAMP}_n${N}.out" >&2
+    exit 1
+  fi
+  echo "No verdict in a C cell. Exit code of the harness: $HARNESS_RC"
+  exit "$HARNESS_RC"
 fi
 
 # --- 2. One fleet size at a time, each in a new parent cgroup. ---

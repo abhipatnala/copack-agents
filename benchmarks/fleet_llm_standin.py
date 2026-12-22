@@ -15,6 +15,7 @@ does not make except the stand-in's own counters):
     GET  /version          {"version": "llm-standin-1", "server": "llm_standin"}
     GET  /health           200, empty
     GET  /metrics          the vLLM counter names the harness reads, all 0
+                           (with --metrics-counters: test C's lines, with made-up counts)
     GET  /v1/models        the model name
     GET  /standin/stats    the stand-in's own counters (JSON); not a vLLM path
 
@@ -161,6 +162,14 @@ _VLLM_ZERO_METRICS = (
     ("vllm:kv_cache_usage_perc", "gauge"),
     ("vllm:num_requests_waiting", "gauge"),
 )
+# --metrics-counters (test C): the counters that /metrics prints in place of the zeros above.
+_COUNTER_NAMES = (
+    "vllm:prefix_cache_queries_total", "vllm:prefix_cache_hits_total",
+    "vllm:external_prefix_cache_queries_total", "vllm:external_prefix_cache_hits_total",
+    "vllm:num_preemptions_total", "vllm:request_queue_time_seconds_sum", "vllm:request_queue_time_seconds_count",
+    "fs_chunk_hits", "primary_chunk_hits", "fs_read_bytes",
+)
+STANDIN_CHUNK_BYTES = 2 * 1024 * 1024  # a made-up chunk size for the tier's read bytes
 # The two that the readers match by a label as well.
 _VLLM_ZERO_LABELLED = (
     ("vllm:num_requests_waiting_by_reason", 'reason="capacity"'),
@@ -175,13 +184,16 @@ class FleetError(ValueError):
 class Call:
     """One LLM call of the fleet file: what the answer holds and when it comes."""
 
-    __slots__ = ("prompt_tokens", "output_tokens", "llm_ms", "ttft_ms")
+    __slots__ = ("prompt_tokens", "output_tokens", "llm_ms", "ttft_ms", "cached_tokens")
 
-    def __init__(self, prompt_tokens: int, output_tokens: int, llm_ms: float, ttft_ms: float) -> None:
+    def __init__(self, prompt_tokens: int, output_tokens: int, llm_ms: float, ttft_ms: float,
+                 cached_tokens: int = 0) -> None:
         self.prompt_tokens = prompt_tokens
         self.output_tokens = output_tokens
         self.llm_ms = llm_ms
         self.ttft_ms = ttft_ms
+        # The file's cached_tokens. Only --cached-tokens and --metrics-counters (test C) use it.
+        self.cached_tokens = cached_tokens
 
 
 def _refuse_constant(name: str) -> Any:
@@ -244,7 +256,10 @@ def parse_fleet(raw: bytes) -> tuple[dict[str, list[Call]], dict[str, Any]]:
             for name, value in (("llm_ms", call["llm_ms"]), ("llm_ttft_ms", ttft)):
                 if round(value, 6) != value:
                     raise FleetError(f"fleet file: {where} {name} has more than 6 decimal places")
-            out.append(Call(call["prompt_tokens"], call["output_tokens"], float(call["llm_ms"]), float(ttft)))
+            cached = call.get("cached_tokens")
+            # Not checked here: the harness checks it, and an E1 run reads no such count.
+            cached = cached if isinstance(cached, int) and not isinstance(cached, bool) and cached >= 0 else 0
+            out.append(Call(call["prompt_tokens"], call["output_tokens"], float(call["llm_ms"]), float(ttft), cached))
         calls_of[aid] = out
     info = {
         "workload_id": data.get("workload_id") if isinstance(data.get("workload_id"), str) else "",
@@ -327,11 +342,16 @@ class StandIn:
     """The server's state. One instance serves one run of one fleet file."""
 
     def __init__(self, calls_of: dict[str, list[Call]], info: dict[str, Any], model: str | None = None,
-                 log_path: Path | None = None, late_limit_ms: float = LATE_LIMIT_MS) -> None:
+                 log_path: Path | None = None, late_limit_ms: float = LATE_LIMIT_MS,
+                 cached_tokens: bool = False, metrics_counters: bool = False) -> None:
         self.calls_of = calls_of
         self.info = info
         self.model = model
         self.late_limit_ms = late_limit_ms
+        # Test C's two options (off in an E1 cell): the usage chunk's cached_tokens, and counters on /metrics.
+        self.cached_tokens = cached_tokens
+        self.metrics_counters = metrics_counters
+        self.counters: dict[str, float] = dict.fromkeys(_COUNTER_NAMES, 0.0)
         self.next_call: dict[str, int] = dict.fromkeys(calls_of, 0)
         self.in_flight: set[str] = set()
         self.errors: dict[str, int] = {}
@@ -438,7 +458,51 @@ class StandIn:
             "uptime_s": round(self.loop.time() - self.t_start, 3) if self.loop is not None else 0.0,
         }
 
+    def count_call(self, call: Call) -> None:
+        """--metrics-counters: one served call into the counters of /metrics (made-up, from the file)."""
+        if not self.metrics_counters:
+            return
+        c = self.counters
+        new = call.prompt_tokens - min(call.cached_tokens, call.prompt_tokens)
+        c["vllm:prefix_cache_queries_total"] += call.prompt_tokens
+        c["vllm:prefix_cache_hits_total"] += call.prompt_tokens - new
+        c["vllm:external_prefix_cache_queries_total"] += new
+        c["vllm:request_queue_time_seconds_sum"] += call.ttft_ms / 1000.0
+        c["vllm:request_queue_time_seconds_count"] += 1
+        # One chunk of 16 tokens for each 16 cached tokens: the file tier and the CPU tier each get a share.
+        c["fs_chunk_hits"] += (call.prompt_tokens - new) // 32
+        c["primary_chunk_hits"] += (call.prompt_tokens - new) // 16
+        c["fs_read_bytes"] += ((call.prompt_tokens - new) // 32) * STANDIN_CHUNK_BYTES
+
+    def _counter_lines(self) -> list[str]:
+        """The lines that a run of test C reads, as vLLM 0.35.0 prints their names, with the counters."""
+        m = f'model_name="{self.model or "standin"}",engine="0"'
+        c = self.counters
+        lines: list[str] = []
+        for name in ("vllm:prefix_cache_queries_total", "vllm:prefix_cache_hits_total",
+                     "vllm:external_prefix_cache_queries_total", "vllm:external_prefix_cache_hits_total",
+                     "vllm:num_preemptions_total"):
+            lines += [f"# TYPE {name} counter", f"{name}{{{m}}} {float(c[name])}"]
+        lines.append("# TYPE vllm:request_queue_time_seconds histogram")
+        lines.append(f"vllm:request_queue_time_seconds_sum{{{m}}} {round(c['vllm:request_queue_time_seconds_sum'], 6)}")
+        lines.append(f"vllm:request_queue_time_seconds_count{{{m}}} {float(c['vllm:request_queue_time_seconds_count'])}")
+        lines.append("# TYPE vllm:kv_offload_tiering_chunk_hits_total counter")
+        lines.append(f'vllm:kv_offload_tiering_chunk_hits_total{{{m},tier="0:primary"}} {float(c["primary_chunk_hits"])}')
+        lines.append(f'vllm:kv_offload_tiering_chunk_hits_total{{{m},tier="1:fs"}} {float(c["fs_chunk_hits"])}')
+        lines.append("# TYPE vllm:kv_offload_tiering_read_bytes_total counter")
+        lines.append(f'vllm:kv_offload_tiering_read_bytes_total{{{m},tier="1:fs"}} {float(c["fs_read_bytes"])}')
+        lines.append("# TYPE vllm:num_requests_waiting gauge")
+        lines.append(f"vllm:num_requests_waiting{{{m}}} 0.0")
+        lines.append("# TYPE vllm:num_requests_running gauge")
+        lines.append(f"vllm:num_requests_running{{{m}}} {float(len(self.in_flight))}")
+        lines.append("# TYPE vllm:kv_cache_usage_perc gauge")
+        share = len(self.in_flight) / max(1, self.info["agents"])
+        lines.append(f"vllm:kv_cache_usage_perc{{{m}}} {round(share, 6)}")
+        return lines
+
     def metrics_text(self) -> str:
+        if self.metrics_counters:
+            return "\n".join(self._counter_lines()) + "\n"
         lines: list[str] = []
         for name, kind in _VLLM_ZERO_METRICS:
             lines.append(f"# TYPE {name} {kind}")
@@ -658,6 +722,9 @@ class StandIn:
         ident = f'"id":"{cid}","object":"text_completion","created":0,"model":{json.dumps(model)}'
         usage = (f'{{"prompt_tokens":{call.prompt_tokens},"total_tokens":{call.prompt_tokens + n},'
                  f'"completion_tokens":{n}}}')
+        if self.cached_tokens:
+            # As vLLM 0.35.0 with --enable-prompt-tokens-details: the file's count stands for the server's.
+            usage = usage[:-1] + f',"prompt_tokens_details":{{"cached_tokens":{call.cached_tokens}}}}}'
         deadline = t0 + call.llm_ms / 1000.0
         first_at = t0 + call.ttft_ms / 1000.0
         try:
@@ -694,6 +761,7 @@ class StandIn:
                           f'"finish_reason":"length","stop_reason":null}}],"usage":{usage}}}').encode()
                 writer.write(self._plain(200, "OK", answer, "application/json", keep))
             late = round((sent - deadline) * 1000.0, 3)  # the log's number decides, so that a reader gets the same count
+            self.count_call(call)
             self.calls_served += 1
             self.late_ms.append(late)
             self.late_calls += late > self.late_limit_ms
@@ -768,6 +836,15 @@ def build_parser() -> argparse.ArgumentParser:
                     help="An answer that left later than this after the file's time makes the run not clean "
                          f"(default {LATE_LIMIT_MS:g})")
     ap.add_argument("--check", action="store_true", help="Check the fleet file, print its counts and stop")
+    # For the tests of test C, which need a server that prints /metrics counts and cached_tokens with
+    # no GPU. Both are off by default, so the stand-in of an E1 cell answers without them.
+    ap.add_argument("--cached-tokens", action="store_true",
+                    help="Test C: the usage chunk also has prompt_tokens_details.cached_tokens, the call's "
+                         "cached_tokens of the fleet file")
+    ap.add_argument("--metrics-counters", action="store_true",
+                    help="Test C: /metrics prints the lines that a C run reads (prefix and external counters, "
+                         "queue time, preemptions, the tier lines with tier=\"1:fs\" and \"0:primary\", the "
+                         "gauges), with made-up counts that grow with each served call")
     return ap
 
 
@@ -788,7 +865,8 @@ def main(argv: list[str] | None = None) -> int:
         log_path = check_log_path(Path(args.log_file) if args.log_file else default_log_path())
     except ValueError as exc:
         ap.error(str(exc))
-    server = StandIn(calls_of, info, model=args.model, log_path=log_path, late_limit_ms=args.late_limit_ms)
+    server = StandIn(calls_of, info, model=args.model, log_path=log_path, late_limit_ms=args.late_limit_ms,
+                     cached_tokens=args.cached_tokens, metrics_counters=args.metrics_counters)
     # The fleet's objects live as long as the server. Keep them out of the
     # collector's scans, so that a collection cannot delay an answer.
     gc.collect()
