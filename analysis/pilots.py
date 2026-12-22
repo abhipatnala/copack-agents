@@ -33,6 +33,7 @@ import argparse
 import ast
 import csv
 import math
+import re
 import sys
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -201,9 +202,88 @@ def term_value(tables: dict[str, list[dict[str, str]]], t: Term, name: str) -> t
     return value, len(rows)
 
 
+def _row_at(rows: list[dict[str, str]], cell: str, count: int) -> float:
+    """The group's kernel memory in the one harness row of a run with ``count`` started VMs and the status ok, MiB."""
+    picked = [r for r in rows if r["cell"] == cell and r["status"] == "ok" and number(r["n_ok"]) == count]
+    if len(picked) != 1 or number(picked[0]["kernel_mb"]) is None:
+        raise PilotError(f"{ROWS}: the run {cell} has {len(picked)} rows with {count} started VMs, the status ok and a kernel_mb, "
+                         "and a slope reads one")
+    return number(picked[0]["kernel_mb"])  # type: ignore[return-value]
+
+
+def with_derived(tables: dict[str, list[dict[str, str]]]) -> dict[str, list[dict[str, str]]]:
+    """The tables, and two more that the build works out from the harness's rows. Neither is a file.
+
+    ``EARLY``: one row for each baseline run that an OOM kill stopped with
+    swap that was not full, so at the kernel-memory floor. ``kernel_per_vm_mb``
+    is the slope of the group's kernel memory between the harness's rows of
+    ``EARLY_ROWS[0]`` and ``EARLY_ROWS[1]`` started VMs, ``floor_vms`` is the
+    memory limit over it, and ``stop_over_floor`` is the run's live VMs at
+    its stop over that floor. Each of these values is computed after the
+    run, from the run's own rows.
+
+    ``CHECKS``: one row for each setup check of 16 VMs. ``slope_mb`` is the
+    slope between its rows of 8 and 16 started VMs, ``ratio_mb`` is the
+    kernel memory at 16 VMs over 16, and ``fixed_mb`` is the kernel memory
+    at 16 VMs less 16 times the slope: the part that does not grow with
+    the count.
+
+    The harness writes ``kernel_mb`` to 0.1 MiB, so a slope over 48 VMs is
+    good to about 0.004 MiB, and one over 8 VMs to about 0.025 MiB.
+    """
+    if CELLS not in tables or ROWS not in tables:
+        return tables
+    out = dict(tables)
+    lo, hi = EARLY_ROWS
+    early = []
+    for c in tables[CELLS]:
+        if not (c["mode"] in BASELINE_MODES and c["status"].startswith("DONE:OOM") and c["swap_full_at_stop"] == "0"
+                and (number(c["swap_gib"]) or 0) > 0 and c["batch"] in EARLY_BATCHES):
+            continue
+        stop = number(c["live_vms_at_stop"])
+        if stop is None:
+            raise PilotError(f"{CELLS}: the run {c['cell']} stopped at the floor and has no live_vms_at_stop")
+        slope = (_row_at(tables[ROWS], c["cell"], hi) - _row_at(tables[ROWS], c["cell"], lo)) / (hi - lo)
+        if slope <= 0:
+            raise PilotError(f"{ROWS}: the kernel memory of the run {c['cell']} does not grow from {lo} to {hi} VMs")
+        floor = LIMIT_MB / slope
+        row = {"cell": c["cell"], "fd_limit": c["fd_limit"], "kernel_per_vm_mb": format(slope, ".10g"),
+               "floor_vms": format(floor, ".10g"), "stop_vms": format(stop, ".10g"),
+               "stop_over_floor": format(stop / floor, ".10g"), "stop_below_floor": str(int(stop < floor))}
+        later = EARLY_LATER.get(int(number(c["fd_limit"]) or 0))
+        if later is None:
+            raise PilotError(f"{CELLS}: the run {c['cell']} stopped at the floor at a limit on open files that EARLY_LATER does not name")
+        for name, (a, b) in zip(("mid", "late"), later):
+            row[f"{name}_from"], row[f"{name}_to"] = str(a), str(b)
+            row[f"{name}_kernel_per_vm_mb"] = format((_row_at(tables[ROWS], c["cell"], b) - _row_at(tables[ROWS], c["cell"], a)) / (b - a),
+                                                     ".10g")
+        early.append(row)
+    out[EARLY] = early
+    checks = []
+    for cell in CHECK_CELLS:
+        at8, at16 = _row_at(tables[ROWS], cell, 8), _row_at(tables[ROWS], cell, 16)
+        slope = (at16 - at8) / 8
+        checks.append({"cell": cell, "slope_mb": format(slope, ".10g"), "ratio_mb": format(at16 / 16, ".10g"),
+                       "fixed_mb": format(at16 - 16 * slope, ".10g")})
+    out[CHECKS] = checks
+    # The end check of a freeze run that reached its target: the harness writes "CAP_OK:<passed>/<sample>" as the status
+    # of the run's last row. It woke a sample of the sandboxes, and a sandbox that failed would have ended the run with
+    # another status.
+    ends = []
+    for cell, _, _ in COPACK_RUNS:
+        status = [c["status"] for c in tables[CELLS] if c["cell"] == cell]
+        found = END_STATUS.fullmatch(status[0]) if len(status) == 1 else None
+        if found is None:
+            raise PilotError(f"{CELLS}: the freeze run {cell} has no status of the form CAP_OK:<passed>/<sample>")
+        ends.append({"cell": cell, "passed": found.group(1), "sample": found.group(2)})
+    out[END_CHECKS] = ends
+    return out
+
+
 def build_pilots(tables: dict[str, list[dict[str, str]]], macros: list[PilotMacro] | None = None) -> PilotResult:
     out = PilotResult()
     seen: set[str] = set()
+    tables = with_derived(tables)
     for m in pilot_macros() if macros is None else macros:
         if m.name in seen or not m.name.isalpha():
             raise PilotError(f"{m.name}: a macro name has letters only and is used once")
@@ -234,7 +314,8 @@ def build_pilots(tables: dict[str, list[dict[str, str]]], macros: list[PilotMacr
         out.numbers.append({
             # Ten significant digits: more than any pilot value has, and no long run of digits in the file.
             "macro": m.name, "printed": naming.fmt_value(x, m.decimals), "value": format(x, ".10g"),
-            "file": " + ".join(sorted({t.file for t in m.terms.values()})), "rows": first.rows_text(),
+            "file": " + ".join(sorted({f for t in m.terms.values() for f in DERIVED.get(t.file, (t.file,))})),
+            "rows": first.rows_text(),
             "row_count": str(counts["x"]), "column": first.column if isinstance(first.column, str) else " + ".join(first.column),
             "formula": formula, "what": m.what})
     return out
@@ -294,6 +375,25 @@ TUNED_ENDS = (("timed out", "a call of the harness timed out"), ("Connection ref
 # CoPack's four freeze runs: the cell, its name token, its target.
 COPACK_RUNS = (("copack1024_a", "OneKSixtyFiveK", 1024), ("copack2048_a", "TwoKSixtyFiveK", 2048),
                ("copack1024_r1", "OneKOneM", 1024), ("copack2048_r1", "TwoKOneM", 2048))
+# Two tables that the build works out from the harness's rows (with_derived): their names, and the files that they read.
+EARLY, CHECKS = "the early rows of the runs at the floor", "the rows of the setup checks"
+END_CHECKS = "the end checks of the freeze runs"
+END_STATUS = re.compile(r"CAP_OK:(\d+)/(\d+)")
+DERIVED = {EARLY: ("kvm_cells.csv", "kvm_rows.csv"), CHECKS: ("kvm_rows.csv",), END_CHECKS: ("kvm_cells.csv",)}
+EARLY_ROWS = (16, 64)  # the two counts of started VMs between which a run's early slope is taken
+EARLY_BATCHES = ("batch 1 (fd limit 1,048,576)", "batch 2 (paper setting)")  # the untuned baseline runs
+EARLY_LIMITS = ((65536, "SixtyFiveK"), (1048576, "OneM"))
+# Two later stretches of each run's ramp, (from, to) in started VMs, for the slope further on: every run at the
+# limit has a harness row at each count (the runs at 1,048,576 stop near 456, so their last stretch ends at 384).
+EARLY_LATER = {65536: ((64, 512), (512, 1536)), 1048576: ((64, 256), (256, 384))}
+KERNEL_STEP_MB = 0.1  # the harness writes kernel_mb to 0.1 MiB, so each value is known to half of that
+# The record of the prediction that was written before the runs at 65,536 open files (kvm_prediction.csv).
+# No command makes this file: it is the record itself, and its values do not change.
+PRED = "kvm_prediction.csv"
+PRED_CHECK = "smoke"  # the setup check that gave the prediction its kernel memory for each VM: the record's key runs_before
+LATER_CHECKS = ("smoke (m2)", "smoke (m3)")  # the setup checks of the two machines that started after the prediction
+# The stops that the prediction puts where the swap is full: the swap size, its name token, the record's key.
+PRED_SWAP_FULL = ((8, "Eight", "live_vms_swap_8"), (32, "ThreeTwo", "live_vms_swap_32"), (48, "FourEight", "live_vms_swap_48"))
 
 
 def pilot_macros() -> list[PilotMacro]:
@@ -684,6 +784,228 @@ def pilot_macros() -> list[PilotMacro]:
         out.append(macro(f"Reload{t}{c}ReadMib", term(RELOAD, "nvme_read_mb", tier_gib=tier, ctx_tokens=ctx), 0,
                          f"tier {tier} GiB, {ctx} tokens: MiB that the reload read from the drive"))
     out.append(text_macro("ReloadModel", RELOAD, "model", "the reload sweep: the model's name, the same in every row"))
+    out += prediction_macros(floor)
+    return out
+
+
+def prediction_macros(floor: dict[str, object]) -> list[PilotMacro]:
+    """The prediction that was written before the runs, beside what the runs measured (the macros NumPilotPred...).
+
+    A difference is the measured value less the predicted value, in the
+    value's own unit. Its percent is 100 times that difference over the
+    measured value. Where several runs measured the value, Min and Max are
+    the smallest and the largest difference over those runs. The floor at
+    1,048,576 open files is in the sample: its input is a slope of the same
+    five runs that it is compared with.
+    """
+    def pred(key: str) -> Term:
+        return term(PRED, "value", key=key)
+
+    def against(name: str, measured: tuple[Term, Term], predicted: Term, decimals: int, what: str) -> list[PilotMacro]:
+        """The difference and its percent, for the smallest and the largest measured value."""
+        out = []
+        for suffix, x, which in (("Min", measured[0], "the smallest measured value"), ("Max", measured[1], "the largest measured value")):
+            out += [macro(f"{name}Diff{suffix}", x, decimals, f"{what}: {which} less the predicted value", expr="x - y", y=predicted),
+                    macro(f"{name}DiffPct{suffix}", x, 1, f"{what}: that difference as a percent of the measured value",
+                          expr="100 * (x - y) / x", y=predicted)]
+        return out
+
+    def both(file: str, column: str, **where: object) -> tuple[Term, Term]:
+        return term(file, column, "min", **where), term(file, column, "max", **where)
+
+    check_row = {"n_ok": 16, "status": "ok"}
+    out = [
+        # --- when it was written, and what it was fed with
+        text_macro("PredWritten", PRED, "value", "the prediction: when it was written", key="written"),
+        text_macro("PredCorrected", PRED, "value", "the prediction: when its correction note was added", key="corrected"),
+        macro("PredInputChecks", term(CELLS, "cell", "count", cell=PRED_CHECK), 0,
+              "setup checks of 16 VMs that had run when the prediction was written, and that gave its kernel memory for each VM"),
+        macro("PredLaterChecks", term(CELLS, "cell", "count", cell=("in", LATER_CHECKS)), 0,
+              "setup checks of 16 VMs that ran after the prediction was written, on the two other machines"),
+        macro("PredInputCheckVms", pred("check_vms"), 0, "the prediction's input: started VMs of the setup check"),
+        macro("PredInputCheckKernelMib", pred("check_kernel_mib"), 1,
+              "the prediction's input: the group's kernel memory in that check, MiB"),
+        macro("PredInputCheckKernelMibFromRow", term(ROWS, "kernel_mb", cell=PRED_CHECK, **check_row), 1,
+              "the same from the harness's row of that check"),
+        macro("PredInputKernelPerVm", pred("kernel_mib_per_vm"), 3, "the prediction's input: kernel memory for each live VM, MiB"),
+        macro("PredLaterCheckKernelPerVmMin", term(ROWS, "kernel_mb", "min", per="n_ok", cell=("in", LATER_CHECKS), **check_row), 3,
+              "the same value from the two later setup checks, MiB, the smaller"),
+        macro("PredLaterCheckKernelPerVmMax", term(ROWS, "kernel_mb", "max", per="n_ok", cell=("in", LATER_CHECKS), **check_row), 3,
+              "the same, the larger"),
+        macro("PredInputSwappablePerVm", pred("swappable_mib_per_vm"), 2,
+              "the prediction's input: memory for each VM that can go to swap, MiB"),
+        macro("PredInputLimitMib", pred("memory_limit_mib"), 0, "the prediction's input: the memory limit of the group, MiB"),
+        # --- the floor at 65,536 open files, and the swap in use there
+        macro("PredFloorVms", pred("live_vms_floor"), 0, "predicted: live VMs at the kernel-memory floor, 65,536 open files"),
+        *against("PredFloorVms", both(CELLS, "live_vms_at_stop", **floor), pred("live_vms_floor"), 0,
+                 "the floor in live VMs, over the runs with 64 GiB of swap or more"),
+        macro("PredFloorSwapGib", pred("swap_gib_at_floor"), 1, "predicted: swap in use at the floor, GiB"),
+    ]
+    floor_swap = (term(CELLS, "swap_used_mb", "min", **floor), term(CELLS, "swap_used_mb", "max", **floor))
+    for suffix, x in (("Min", floor_swap[0]), ("Max", floor_swap[1])):
+        out += [macro(f"PredFloorSwapGibDiff{suffix}", x, 1,
+                      f"the swap in use at the floor, GiB: the {'smallest' if suffix == 'Min' else 'largest'} measured value "
+                      "less the predicted value", expr="x / 1024 - y", y=pred("swap_gib_at_floor")),
+                macro(f"PredFloorSwapGibDiffPct{suffix}", x, 1, "that difference as a percent of the measured value",
+                      expr="100 * (x / 1024 - y) / (x / 1024)", y=pred("swap_gib_at_floor"))]
+    # --- the stops with the swap full
+    for size, token, key in PRED_SWAP_FULL:
+        cell = {**PAPER, "swap_gib": size}
+        what = f"{size} GiB of swap"
+        out += [
+            macro(f"PredSwap{token}Vms", pred(key), 0, f"predicted: live VMs at the stop with {what}, the swap full"),
+            *against(f"PredSwap{token}Vms", both(CELLS, "live_vms_at_stop", **cell), pred(key), 0,
+                     f"live VMs in the last sample before the first OOM kill, {what}"),
+            macro(f"Swap{token}LiveAfterKillsMin", term(CELLS, "live_after_run", "min", **cell), 0,
+                  f"{what}: live VMs in the harness's last row, after the kills, min over the runs"),
+            macro(f"Swap{token}LiveAfterKillsMax", term(CELLS, "live_after_run", "max", **cell), 0, "the same, max"),
+        ]
+    out += [
+        # No swap: the run is too short for the sampler, so the measured stop is the bracket of the NoSwapSixtyFiveK macros.
+        macro("PredSwapZeroVms", pred("live_vms_swap_0"), 0, "predicted: live VMs at the stop with no swap"),
+        # --- what was known when the prediction was written, and the kind of each row of the table
+        macro("PredSwapEightKnownVms", pred("known_live_vms_swap_8"), 0,
+              "known before the prediction: the earlier paper's live VMs at its stop with 8 GiB of swap"),
+        macro("PredSwapThreeTwoKnownVms", pred("known_live_vms_swap_32"), 0, "the same with 32 GiB of swap"),
+        *[text_macro(f"Pred{token}Kind", PRED, "value",
+                     f"the kind of the prediction's row {key}: blind, outcome known before, or in the sample", key=key)
+          for token, key in (("FloorVms", "kind_floor"), ("FloorSwapGib", "kind_swap_at_floor"), ("SwapFourEightVms", "kind_swap_48"),
+                             ("SwapEightVms", "kind_swap_8"), ("SwapThreeTwoVms", "kind_swap_32"),
+                             ("KernelPerVmFourK", "kind_kernel_at_4096"), ("InSampleFloorVms", "kind_floor_at_1048576"))],
+        # --- the kernel memory for each VM at 4,096 open files
+        macro("PredKernelPerVmFourK", pred("kernel_mib_per_vm_at_4096"), 2,
+              "predicted: kernel memory for each live VM at 4,096 open files, MiB"),
+        macro("PredKernelPerVmFourKMeasured", term(CELLS, "kernel_per_vm_mb", cell="noswap_nofile4k"), 2,
+              "measured: the same in the run at 4,096 open files, MiB, to the prediction's two decimals"),
+        macro("PredKernelPerVmFourKDiff", term(CELLS, "kernel_per_vm_mb", cell="noswap_nofile4k"), 2,
+              "kernel memory for each live VM at 4,096 open files, MiB: the measured value less the predicted value",
+              expr="x - y", y=pred("kernel_mib_per_vm_at_4096")),
+        macro("PredKernelPerVmFourKDiffPct", term(CELLS, "kernel_per_vm_mb", cell="noswap_nofile4k"), 1,
+              "that difference as a percent of the measured value", expr="100 * (x - y) / x", y=pred("kernel_mib_per_vm_at_4096")),
+        # --- in the sample: the floor at 1,048,576 open files, from the slope of the five runs that it is compared with
+        macro("PredInSampleKernelPerVm", term(MODEL, "value", key="kernel_mb_per_vm_at_limit_1048576"), 3,
+              "in the sample: kernel memory for each live VM at 1,048,576 open files, MiB, from the five runs that it is compared with"),
+        macro("PredInSampleFloorVms", term(MODEL, "value", key="floor_live_vms_predicted_at_1048576"), 0,
+              "in the sample: the floor in live VMs at 1,048,576 open files, the limit over that value"),
+        *against("PredInSampleFloorVms", both(CELLS, "live_vms_at_stop", cell=("in", MODEL_CELLS)),
+                 term(MODEL, "value", key="floor_live_vms_predicted_at_1048576"), 0,
+                 "in the sample: the floor in live VMs at 1,048,576 open files, over the five runs"),
+        macro("PredInSampleRuns", term(CELLS, "cell", "count", cell=("in", MODEL_CELLS)), 0, "those five runs"),
+        # --- what the model leaves out at the floor: it lets kernel memory alone fill the limit
+        macro("FloorRestMibMin", term(CELLS, "kernel_mb", "max", **floor), 1,
+              "the limit less the kernel memory of the live VMs at the stop, MiB: the smallest over the runs at the floor",
+              expr=f"{LIMIT_MB} - x"),
+        macro("FloorRestMibMax", term(CELLS, "kernel_mb", "min", **floor), 1, "the same, the largest", expr=f"{LIMIT_MB} - x"),
+        macro("FloorRestPctMin", term(CELLS, "kernel_mb", "max", **floor), 1, "the same as a share of the limit, %, the smallest",
+              expr=f"100 * ({LIMIT_MB} - x) / {LIMIT_MB}"),
+        macro("FloorRestPctMax", term(CELLS, "kernel_mb", "min", **floor), 1, "the same, the largest",
+              expr=f"100 * ({LIMIT_MB} - x) / {LIMIT_MB}"),
+    ]
+    # --- computed after the runs: what the early rows of each run at the floor give for that run's own stop
+    lo, hi = EARLY_ROWS
+    for limit, token in EARLY_LIMITS:
+        runs = {"fd_limit": limit}
+        what = f"runs at the floor with {limit:,} open files, computed after the runs"
+        out += [
+            macro(f"Early{token}Runs", term(EARLY, "cell", "count", **runs), 0, f"{what}: the runs"),
+            macro(f"Early{token}KernelPerVmMin", term(EARLY, "kernel_per_vm_mb", "min", **runs), 3,
+                  f"{what}: kernel memory for each VM as the slope between the harness's rows of {lo} and {hi} started VMs, MiB, min"),
+            macro(f"Early{token}KernelPerVmMax", term(EARLY, "kernel_per_vm_mb", "max", **runs), 3, "the same, max"),
+            macro(f"Early{token}FloorVmsMin", term(EARLY, "floor_vms", "min", **runs), 0,
+                  f"{what}: the floor that this slope gives, the limit of {LIMIT_MB} MiB over it, in VMs, min"),
+            macro(f"Early{token}FloorVmsMax", term(EARLY, "floor_vms", "max", **runs), 0, "the same, max"),
+            macro(f"Early{token}StopShareMin", term(EARLY, "stop_over_floor", "min", **runs), 3,
+                  f"{what}: the live VMs at a run's stop over the floor from its own early rows, min"),
+            macro(f"Early{token}StopShareMax", term(EARLY, "stop_over_floor", "max", **runs), 3, "the same, max"),
+        ]
+        # Further on in the same ramps the slope is a little lower: part of why each stop is below the floor of the early slope.
+        for name, token2 in (("mid", "Mid"), ("late", "Late")):
+            out += [
+                macro(f"Early{token}{token2}FromVms", term(EARLY, f"{name}_from", "max", **runs), 0,
+                      f"{what}: the {name} stretch of the ramp starts at this count of started VMs"),
+                macro(f"Early{token}{token2}ToVms", term(EARLY, f"{name}_to", "max", **runs), 0, "and ends at this count"),
+                macro(f"Early{token}{token2}KernelPerVmMin", term(EARLY, f"{name}_kernel_per_vm_mb", "min", **runs), 3,
+                      f"{what}: the slope of kernel memory over that stretch, MiB for each VM, min"),
+                macro(f"Early{token}{token2}KernelPerVmMax", term(EARLY, f"{name}_kernel_per_vm_mb", "max", **runs), 3, "the same, max"),
+            ]
+        out.append(macro(f"Early{token}KernelStepMib", term(EARLY, "cell", "count", **runs), 4,
+                         f"the step of a slope from {lo} to {hi} VMs: the harness's step of {KERNEL_STEP_MB} MiB over {hi - lo} VMs",
+                         expr=f"{KERNEL_STEP_MB} / {hi - lo}"))
+    out += [
+        macro("EarlyRuns", term(EARLY, "cell", "count"), 0, "runs at the floor at both limits on open files"),
+        macro("EarlyStopBelowFloorRuns", term(EARLY, "stop_below_floor", "sum"), 0,
+              "of those, runs whose stop is below the floor from their own early rows"),
+        macro("EarlyStopBelowFloorPctMin", term(EARLY, "stop_over_floor", "max"), 1,
+              "by how much a run's stop is below the floor from its early rows, %, the smallest of those runs", expr="100 * (1 - x)"),
+        macro("EarlyStopBelowFloorPctMax", term(EARLY, "stop_over_floor", "min"), 1, "the same, the largest", expr="100 * (1 - x)"),
+        # --- why the prediction's input was high: a setup check holds a part that does not grow with the VM count
+        macro("CheckRuns", term(CHECKS, "cell", "count"), 0, "setup checks of 16 VMs"),
+        # The slope over 8 VMs moves in steps of 0.1 / 8 MiB, so the three checks give one value to that step and no spread.
+        macro("CheckSlopeStepMib", term(CHECKS, "cell", "count"), 4,
+              f"the step of a slope from 8 to 16 VMs: the harness's step of {KERNEL_STEP_MB} MiB over 8 VMs",
+              expr=f"{KERNEL_STEP_MB} / 8"),
+        macro("CheckSlopeStepsApart", term(CHECKS, "slope_mb", "max"), 0,
+              "the largest slope of the three checks less the smallest, in those steps", expr=f"(x - y) / ({KERNEL_STEP_MB} / 8)",
+              y=term(CHECKS, "slope_mb", "min")),
+        macro("CheckFixedKernelStepMib", term(CHECKS, "cell", "count"), 2,
+              "how far the rounding of the three rows can move the fixed part (2 x the row of 8 less the row of 16): "
+              f"three halves of {KERNEL_STEP_MB} MiB, MiB", expr=f"3 * {KERNEL_STEP_MB} / 2"),
+        macro("CheckRatioKernelPerVmMin", term(CHECKS, "ratio_mb", "min"), 3,
+              "setup checks: the kernel memory at 16 VMs over 16, MiB, min (the prediction's input is this ratio of the first check)"),
+        macro("CheckRatioKernelPerVmMax", term(CHECKS, "ratio_mb", "max"), 3, "the same, max"),
+        macro("CheckFixedKernelMibMin", term(CHECKS, "fixed_mb", "min"), 2,
+              "setup checks: the kernel memory at 16 VMs less 16 times the slope, MiB, min: the part that does not grow with the count"),
+        macro("CheckFixedKernelMibMax", term(CHECKS, "fixed_mb", "max"), 2, "the same, max"),
+        macro("CheckFixedKernelMibPredInput", term(CHECKS, "fixed_mb", cell=PRED_CHECK), 2,
+              "the same in the setup check that gave the prediction its input, MiB"),
+        macro("CheckSlopeKernelPerVmPredInput", term(CHECKS, "slope_mb", cell=PRED_CHECK), 3,
+              "the slope from 8 to 16 VMs in that setup check, MiB"),
+        macro("CheckSlopeFloorVmsPredInput", term(CHECKS, "slope_mb", cell=PRED_CHECK), 0,
+              "the floor that the slope of that setup check gives: the limit over it, in VMs", expr=f"{LIMIT_MB} / x"),
+    ]
+    # --- the row with no swap: what was known before, and its kind. The run has NoSwapSixtyFiveKSamples samples of the
+    # one-second sampler, so its measured stop is the harness's bracket (NoSwapSixtyFiveKStartedNoKill and ...StartedAtKill).
+    out += [
+        text_macro("PredSwapZeroVmsKind", PRED, "value",
+                   "the kind of the prediction's row kind_swap_0: blind, outcome known before, or in the sample", key="kind_swap_0"),
+        macro("PredSwapZeroKnownStartedVms", pred("known_started_vms_swap_0"), 0,
+              "known before the prediction: started VMs at the earlier runs' stop with no swap"),
+        macro("PredSwapZeroKnownLiveVms", pred("known_live_vms_swap_0"), 0, "the same stop: live VMs after the kills"),
+    ]
+    # --- an earlier estimate of the floor, from the earlier runs on another host type, that the record names
+    earlier_vms, earlier_swap = pred("earlier_live_vms_floor"), pred("earlier_swap_gib_at_floor")
+    out += [
+        text_macro("PredEarlierWritten", PRED, "value",
+                   "the earlier estimate of the floor: when it was written, by the time of our own working file", key="earlier_written"),
+        text_macro("PredEarlierFloorVmsKind", PRED, "value",
+                   "the kind of the earlier estimate of the floor: blind, outcome known before, or in the sample",
+                   key="kind_earlier_floor"),
+        macro("PredEarlierKernelPerVm", pred("earlier_kernel_mib_per_vm"), 2,
+              "the earlier estimate's input: kernel memory for each live VM in the earlier runs, MiB"),
+        macro("PredEarlierSwappablePerVm", pred("earlier_swappable_mib_per_vm"), 1,
+              "the earlier estimate's input: memory for each VM that can go to swap, in the earlier runs, MiB"),
+        macro("PredEarlierFloorVms", earlier_vms, 0, "the earlier estimate: live VMs at the kernel-memory floor"),
+        *against("PredEarlierFloorVms", both(CELLS, "live_vms_at_stop", **floor), earlier_vms, 0,
+                 "the earlier estimate of the floor in live VMs, over the runs with 64 GiB of swap or more"),
+        macro("PredEarlierFloorSwapGib", earlier_swap, 1, "the earlier estimate: swap in use at the floor, GiB"),
+    ]
+    for suffix, x in (("Min", floor_swap[0]), ("Max", floor_swap[1])):
+        out += [macro(f"PredEarlierFloorSwapGibDiff{suffix}", x, 1,
+                      f"the earlier estimate of the swap in use at the floor, GiB: the {'smallest' if suffix == 'Min' else 'largest'} "
+                      "measured value less the estimate", expr="x / 1024 - y", y=earlier_swap),
+                macro(f"PredEarlierFloorSwapGibDiffPct{suffix}", x, 1, "that difference as a percent of the measured value",
+                      expr="100 * (x / 1024 - y) / (x / 1024)", y=earlier_swap)]
+    # --- the end check of each freeze run: a sample of the sandboxes, not every one (the status of the run's last row)
+    for cell, token, target in COPACK_RUNS:
+        run, what = {"cell": cell}, f"CoPack, {cell}, the end check"
+        out += [
+            macro(f"CopackRun{token}EndCheckSandboxes", term(END_CHECKS, "sample", **run), 0,
+                  f"{what}: the sandboxes of its sample, each woken and asked for the guest's own check of its written pages"),
+            macro(f"CopackRun{token}EndCheckPassed", term(END_CHECKS, "passed", **run), 0, f"{what}: sandboxes of the sample that passed"),
+            macro(f"CopackRun{token}EndCheckSharePct", term(END_CHECKS, "sample", **run), 1,
+                  f"{what}: its sample as a share of the {target:,} created sandboxes, %", expr="100 * x / y",
+                  y=term(CELLS, "n_ok", **run)),
+        ]
     return out
 
 
