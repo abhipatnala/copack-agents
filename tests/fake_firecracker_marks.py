@@ -59,6 +59,7 @@ def heap_page(tag: int, idx: int) -> bytes:
 class MarksVm:
     def __init__(self, vsock_uds: str, n_pages: int) -> None:
         self.vsock_uds, self.n_pages = vsock_uds, n_pages
+        self.pinned = ""   # the vsock path of PUT /vsock, or of the loaded snapshot: every snapshot pins it
         self.addr = 0
         self.state = "Not started"
         self.written: set[int] = set()   # the dirty log of this process
@@ -93,6 +94,7 @@ class MarksVm:
         backend = body.get("mem_backend", {})
         if backend.get("backend_type") != "Uffd":
             raise ValueError("this stand-in loads with the Uffd backend only")
+        self.restore_vsock(Path(body["snapshot_path"]))
         size = self.n_pages * PAGE
         flags = os.O_CLOEXEC | os.O_NONBLOCK
         uffd = libc.syscall(NR_USERFAULTFD, flags | UFFD_USER_MODE_ONLY)
@@ -126,8 +128,26 @@ class MarksVm:
         full = body.get("snapshot_type") == "Full"
         pages = range(self.n_pages) if full else sorted(self.written)
         write_sparse(Path(body["mem_file_path"]), self.n_pages, {i: self.read(i) for i in pages})
-        Path(body["snapshot_path"]).write_bytes(b"stand-in vmstate, %d page(s) written\n" % len(pages))
+        Path(body["snapshot_path"]).write_bytes(b"stand-in vmstate, %d page(s) written\n" % len(pages)
+                                                + (f"vsock {self.pinned}\n".encode() if self.pinned else b""))
         self.written = set()
+
+    def restore_vsock(self, vmstate: Path) -> None:
+        """As Firecracker does at a load: the vsock device binds its socket at the path that the
+        snapshot pins (the uds_path of the golden VM's PUT /vsock). A folder that is not there
+        fails the load. The coordinator starts each VM with its slot folder bound onto the VM's
+        own socket folder (E3_STANDIN_SLOT names the slot folder): a socket pinned in that
+        folder lands in the VM's socket folder, one pinned in another folder lands there."""
+        pinned = next((ln[6:] for ln in vmstate.read_text(errors="replace").splitlines() if ln.startswith("vsock ")), "")
+        if not pinned:
+            return   # a snapshot of a VM that set no vsock path
+        if not Path(pinned).parent.is_dir():
+            raise OSError(2, f"Failed to restore devices: VsockUnixBackend(UnixBind(No such file or directory)): "
+                             f"{pinned}")
+        slot = os.environ.get("E3_STANDIN_SLOT", "")
+        if slot and Path(pinned).parent != Path(slot):
+            self.vsock_uds = pinned   # not the folder that the slot binds: the guest is not where the host looks
+        self.pinned = pinned
 
     # --- the guest ---
 
@@ -275,6 +295,8 @@ def main() -> int:
             method, path = line.split()[0], line.split()[1]
             if (method, path) == ("PUT", "/actions") and body.get("action_type") == "InstanceStart":
                 vm.boot()
+            elif (method, path) == ("PUT", "/vsock"):
+                vm.pinned = str(body.get("uds_path", ""))
             elif (method, path) == ("PUT", "/snapshot/load"):
                 vm.load(body)
             elif (method, path) == ("PATCH", "/vm") and body.get("state") == "Resumed":
