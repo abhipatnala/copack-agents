@@ -431,6 +431,29 @@ def read_kv_memory(server_log: str, server_started: float | None, asked_bytes: i
     return out
 
 
+def c8_kv_memory(servers: list[dict[str, Any]], server_started: float | None, asked_bytes: int | None) -> dict[str, Any]:
+    """Test C: read_kv_memory over each server's own log, as the row's three values.
+
+    `kv_memory_log_gib` is the smallest size that a server printed, "" when one printed none.
+    `kv_memory_ok` is 1 only when every server is within 1% of the asked size, 0 when one is not.
+    """
+    each = [read_kv_memory(s["server_log"], server_started, asked_bytes) for s in servers]
+    out = dict(each[0])
+    printed = [e["kv_memory_log_gib"] for e in each]
+    out["kv_memory_log_gib"] = "" if "" in printed else min(printed)
+    oks = [e["kv_memory_ok"] for e in each]
+    out["kv_memory_ok"] = 0 if 0 in oks else ("" if "" in oks else 1)
+    return out
+
+
+def c8_tables_published(servers: list[dict[str, Any]]) -> Any:
+    """Test C: phase_table_published over the servers' tables. 1: each holds an agent; 0: one holds none; "": unread."""
+    values = [read_run_facts("", None, "", s["phase_shm"], True)["phase_table_published"] for s in servers]
+    if "" in values:
+        return ""
+    return int(all(values))
+
+
 # What vLLM prints of its CUDA graphs. 0.35.0 gives the graphs' memory in its
 # start line ("... and 0.0 GiB for CUDAGraph memory" with eager mode on).
 _GRAPH_MEMORY_RE = re.compile(r"([0-9]+(?:\.[0-9]+)?) GiB for CUDAGraph memory")
@@ -537,6 +560,8 @@ LEGACY_MODES = ("unscheduled", "delta_lru_fcfs", "coloc_v22", "coloc_v23", "colo
 MODES = LEGACY_MODES + ("delta",)  # "delta": the delta runtime with no bundle; needs all four switches
 EVICT_STOCK = ("lru", "arc")  # vLLM's own classes; they read no phase table
 EVICT_CHOICES = EVICT_STOCK + tuple(PLUGIN_EVICT_MODES) + ("none",)  # "none": no KV connector
+# Test C: each server of --c8-servers runs its own rule; one phase table for each server.
+EVICT_CHOICES += ("per_server",)
 # The `sched` token of a cell -> the key of the priority helper that stamps its
 # requests. `vft` is the helper's default key, `deadline`. `fcfs` has no key:
 # the server runs arrival order and nothing is stamped.
@@ -621,7 +646,8 @@ def resolve_cell(
         use_kv_gc = is_v23_plus
     else:
         evict_label = evict
-        use_phase_shm = evict in PLUGIN_EVICT_MODES
+        # per_server (test C): the run writes one table for each server, at the servers file's paths.
+        use_phase_shm = evict in PLUGIN_EVICT_MODES or evict == "per_server"
         use_kv_gc = evict != "none"
     if kv_gc is not None:
         use_kv_gc = kv_gc == "on"
@@ -1348,6 +1374,23 @@ def _filler_text(seed: int, agent_id: str, call_idx: int, n: int) -> str:
     return "".join(words)[:n]
 
 
+def _int_field(value: Any) -> int | None:
+    """An integer of a usage chunk, or None. A JSON true is not a count."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _report_usage(report: dict[str, Any], u: dict[str, Any]) -> None:
+    """Note one usage chunk in a call's report. An absent field stays absent, never 0."""
+    report["usage_t"] = time.monotonic()
+    prompt_tokens = _int_field(u.get("prompt_tokens"))
+    if prompt_tokens is not None:
+        report["usage_prompt_tokens"] = prompt_tokens
+    details = u.get("prompt_tokens_details")
+    cached = _int_field(details.get("cached_tokens")) if isinstance(details, dict) else None
+    if cached is not None:
+        report["cached_tokens"] = cached
+
+
 def stream_completion_with_usage(
     base_url: str,
     model: str,
@@ -1359,6 +1402,7 @@ def stream_completion_with_usage(
     io_gate: Any | None = None,
     timeout_s: float = float(CLIENT_TIMEOUT_S),
     deadline: float | None = None,
+    report: dict[str, Any] | None = None,
 ) -> tuple[float, float, int, dict[str, int]]:
     """As stream_vllm_completion, and also return the server's `usage` field.
 
@@ -1368,6 +1412,13 @@ def stream_completion_with_usage(
     `deadline` is the run's horizon on time.monotonic(). With it, the limit on
     silence is the time left to the horizon and not `timeout_s`, and a stream
     that is still open at the horizon ends with TimeoutError.
+
+    `report` (test C only): a dict that the call fills while it runs, so
+    that a call that ends with an exception still says what it got. Keys:
+    `first_token_t` (time.monotonic() of the first token), `tokens` (tokens so
+    far), `usage_t` (when a usage chunk arrived), `usage_prompt_tokens` and
+    `cached_tokens` (as that chunk gave them; a key is absent when the chunk
+    has no such integer). The returned `usage` is the same with or without it.
     """
     if deadline is not None:
         timeout_s = max(0.001, deadline - time.monotonic())
@@ -1417,14 +1468,20 @@ def stream_completion_with_usage(
                 if isinstance(chunk.get("usage"), dict):
                     u = chunk["usage"]
                     usage = {k: int(u[k]) for k in ("prompt_tokens", "completion_tokens") if isinstance(u.get(k), int)}
+                    if report is not None:
+                        _report_usage(report, u)
                 if not chunk.get("choices") and "usage" in chunk:
                     continue
                 if ttft_ms == 0.0:
                     ttft_ms = (time.monotonic() - t0) * 1000.0
+                    if report is not None:
+                        report["first_token_t"] = t0 + ttft_ms / 1000.0
                     if gate_entered:
                         io_gate.exit_kv_read()
                         gate_entered = False
                 toks += 1
+                if report is not None:
+                    report["tokens"] = toks
     finally:
         if gate_entered:
             io_gate.exit_kv_read()
@@ -1517,6 +1574,298 @@ def append_json_lines(path: Path, lines: list[dict[str, Any]]) -> None:
     text = json_lines(lines)
     with path.open("a", encoding="utf-8") as f:
         f.write(text)
+
+
+# --- test C: eight servers on one host, each with its own eviction rule ---------
+# The run script writes the servers file; --c8-servers makes the run a C run.
+C8_SERVERS_SCHEMA = "copack-c8-servers/1"
+C8_SERVER_KEYS = (
+    "server", "gpu", "port", "base_url", "condition", "rule", "tier_bytes", "file_tier", "sessions",
+    "kv_dir", "phase_shm", "server_log", "stats_file",
+)
+C8_MAX_SERVERS = 8
+C8_EVICT = "per_server"  # --evict of a C run: each server runs its own rule from the servers file
+C8_SAMPLE_S = 5.0        # the period of the samples of metrics.csv
+C8_METRICS_TIMEOUT_S = 5.0
+# calls.csv: one row for each LLM call that was sent.
+C8_CALLS_SCHEMA = "copack-c8-calls/1"
+C8_CALLS_FILE = "calls.csv"
+C8_CALL_COLUMNS = (
+    "schema", "run_id", "agent_id", "call", "server", "condition", "submit_s", "end_s", "ttft_ms", "state",
+    "prefix_chars", "prompt_chars", "usage_prompt_tokens", "cached_tokens", "gen_tokens", "error",
+)
+C8_STATES = ("answered", "open_token", "open_no_token", "failed")
+# servers.csv: the lines of /metrics that are read at the run's start and end, by the name of their
+# two columns (m_<name>_start, m_<name>_end). Each is a line as vLLM 0.35.0 prints it
+# (prometheus_client adds _total to a counter), and the label that a line must hold, or None.
+# The names are those of vLLM 0.35.0's source; they were not read from a running server.
+C8_TIER_LABEL = 'tier="1:fs"'  # the file tier: the one secondary tier, of type fs
+C8_METRIC_LINES = (
+    ("prefix_queries", "vllm:prefix_cache_queries_total", None),
+    ("prefix_hits", "vllm:prefix_cache_hits_total", None),
+    ("ext_queries", "vllm:external_prefix_cache_queries_total", None),
+    ("ext_hits", "vllm:external_prefix_cache_hits_total", None),
+    ("queue_time_sum", "vllm:request_queue_time_seconds_sum", None),
+    ("queue_time_count", "vllm:request_queue_time_seconds_count", None),
+    ("preemptions", "vllm:num_preemptions_total", None),
+    ("tier_chunk_hits", "vllm:kv_offload_tiering_chunk_hits_total", C8_TIER_LABEL),
+    ("tier_read_mb", "vllm:kv_offload_tiering_read_bytes_total", C8_TIER_LABEL),
+)
+# metrics.csv: the gauges of the samples, by their column.
+C8_SAMPLE_LINES = (
+    ("requests_waiting", "vllm:num_requests_waiting", None),
+    ("requests_running", "vllm:num_requests_running", None),
+    ("kv_usage", "vllm:kv_cache_usage_perc", None),
+)
+C8_SERVER_ROWS_SCHEMA = "copack-c8-server-rows/1"
+C8_SERVERS_FILE = "servers.csv"
+C8_SERVER_COLUMNS = (
+    "schema", "run_id", "server", "condition", "rule", "tier_bytes", "file_tier", "sessions",
+    "lost_sessions", "sent_calls", "unstarted_calls",
+    "answered_calls", "answered_prefix_chars", "answered_prompt_chars",
+    "usage_calls", "usage_prompt_tokens", "cached_calls", "cached_tokens",
+    "open_token_calls", "open_token_prefix_chars", "open_token_prompt_chars",
+    "open_no_token_calls", "open_no_token_prefix_chars", "open_no_token_prompt_chars",
+    "failed_calls", "metrics_start_s", "metrics_end_s",
+) + tuple(f"m_{name}_{end}" for name, _line, _label in C8_METRIC_LINES for end in ("start", "end"))
+C8_METRICS_SCHEMA = "copack-c8-metrics/1"
+C8_METRICS_FILE = "metrics.csv"
+C8_METRICS_COLUMNS = ("schema", "run_id", "server", "sample_s") + tuple(n for n, _l, _b in C8_SAMPLE_LINES)
+
+
+def _is_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def check_c8_servers(data: Any, fleet_agents: int | None = None) -> list[dict[str, Any]]:
+    """The rules of a servers file. Returns its servers. Raises ValueError on the first broken rule.
+
+    `fleet_agents`: the count of sessions of the fleet file; the servers' `sessions` must add up to it.
+    """
+    where = "the servers file (--c8-servers)"
+    if not isinstance(data, dict) or set(data) != {"schema", "servers"} or data["schema"] != C8_SERVERS_SCHEMA:
+        raise ValueError(f"{where} must be {{\"schema\": \"{C8_SERVERS_SCHEMA}\", \"servers\": [...]}}")
+    servers = data["servers"]
+    if not isinstance(servers, list) or not 1 <= len(servers) <= C8_MAX_SERVERS:
+        raise ValueError(f"{where}: servers must hold 1 to {C8_MAX_SERVERS} entries")
+    # What each server has for itself: no two servers may name one of these.
+    seen: dict[str, set[Any]] = {
+        "port": set(), "kv_dir": set(), "phase_shm": set(), "server_log": set(), "stats_file": set(),
+    }
+    for i, s in enumerate(servers):
+        if not isinstance(s, dict) or set(s) != set(C8_SERVER_KEYS):
+            raise ValueError(f"{where}: server {i} must have exactly the keys {', '.join(C8_SERVER_KEYS)}")
+        # One index for a server, its GPU and its group of sessions: the place in the list.
+        if not (_is_int(s["server"]) and s["server"] == i and _is_int(s["gpu"]) and s["gpu"] == i):
+            raise ValueError(f"{where}: entry {i} must have server {i} and gpu {i}")
+        if not (_is_int(s["port"]) and 1 <= s["port"] <= 65535) or s["base_url"] != f"http://127.0.0.1:{s['port']}":
+            raise ValueError(f"{where}: server {i} needs a port of 1 to 65535 and base_url http://127.0.0.1:<port>")
+        if s["condition"] is not None and not (_is_int(s["condition"]) and 0 <= s["condition"] <= 7):
+            raise ValueError(f"{where}: server {i} condition must be 0 to 7, or null")
+        if s["rule"] not in PLUGIN_EVICT_MODES:
+            raise ValueError(f"{where}: server {i} rule must be one of the plugin's levels {tuple(PLUGIN_EVICT_MODES)}")
+        if not (_is_int(s["tier_bytes"]) and s["tier_bytes"] > 0) or s["file_tier"] not in (0, 1) \
+                or isinstance(s["file_tier"], bool):
+            raise ValueError(f"{where}: server {i} needs tier_bytes above 0 and file_tier 0 or 1")
+        if not (_is_int(s["sessions"]) and s["sessions"] >= 0):
+            raise ValueError(f"{where}: server {i} sessions must be a whole number of 0 or more")
+        for key in ("kv_dir", "phase_shm", "server_log", "stats_file"):
+            if not isinstance(s[key], str) or not s[key]:
+                raise ValueError(f"{where}: server {i} {key} must be a path")
+        for key in seen:
+            if s[key] in seen[key]:
+                raise ValueError(f"{where}: two servers have the {key} {s[key]}")
+            seen[key].add(s[key])
+    if fleet_agents is not None and sum(s["sessions"] for s in servers) != fleet_agents:
+        raise ValueError(
+            f"{where}: the servers' sessions add up to {sum(s['sessions'] for s in servers)}, "
+            f"but the fleet file has {fleet_agents} sessions"
+        )
+    return servers
+
+
+def load_c8_servers(path: str | Path, fleet_agents: int | None = None) -> list[dict[str, Any]]:
+    """Read and check one servers file."""
+    try:
+        data = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
+        raise ValueError(f"the servers file (--c8-servers) cannot be read as JSON: {type(exc).__name__}") from exc
+    return check_c8_servers(data, fleet_agents)
+
+
+def c8_server_of(servers: list[dict[str, Any]], agent_ids: list[str]) -> dict[str, int]:
+    """Session -> server: in the fleet file's order, the first `sessions` to server 0, then server 1, and so on."""
+    out: dict[str, int] = {}
+    pos = 0
+    for s in servers:
+        for aid in agent_ids[pos: pos + s["sessions"]]:
+            out[aid] = s["server"]
+        pos += s["sessions"]
+    return out
+
+
+def _metric_number(value: float, ndigits: int) -> float | int:
+    """A value of /metrics as a file holds it: a whole number as an int, else at most `ndigits` places."""
+    if math.isfinite(value) and value == int(value) and abs(value) < 1e15:
+        return int(value)
+    return round(value, ndigits)
+
+
+def parse_metrics_lines(text: str, wanted: tuple[tuple[str, str, str | None], ...]) -> dict[str, Any]:
+    """The value of each wanted line of a /metrics text, by its name; "" when the text has no such line.
+
+    A line is `name{labels} value` or `name value`. The name must be equal, and the labels must
+    hold the wanted label. Two series of one name (two engines) are added. Nothing becomes 0.
+    """
+    sums: dict[str, float] = {}
+    for line in text.splitlines():
+        if not line or line.startswith("#"):
+            continue
+        head, sep, val_s = line.rpartition(" ")
+        if not sep:
+            continue
+        name, _brace, labels = head.partition("{")
+        try:
+            val = float(val_s)
+        except ValueError:
+            continue
+        for key, metric, label in wanted:
+            if name.strip() == metric and (label is None or label in labels):
+                sums[key] = sums.get(key, 0.0) + val
+    out: dict[str, Any] = {}
+    for key, _metric, _label in wanted:
+        if key not in sums or not math.isfinite(sums[key]):
+            out[key] = ""  # no such line, or a line that prints NaN or an infinity: not a number, so not written
+        elif key == "tier_read_mb":
+            out[key] = round(sums[key] / (1024 * 1024), 1)  # bytes -> MiB: no value reaches 12 digits
+        else:
+            out[key] = _metric_number(sums[key], 6)
+    return out
+
+
+def c8_next_pass(now_s: float, period_s: float) -> float:
+    """When the next pass of samples starts, in seconds since the run's zero: the first whole period after `now_s`.
+
+    The passes are on a fixed grid (0, period, 2 x period, ...). A pass that took longer than one
+    period leaves out the grid times that it ran over; it never moves the grid.
+    """
+    return (math.floor(now_s / period_s) + 1) * period_s
+
+
+def scrape_c8_metrics(base_url: str, wanted: tuple[tuple[str, str, str | None], ...]) -> dict[str, Any]:
+    """Read the wanted lines of one server's /metrics. A read that fails gives "" for each line, never 0."""
+    try:
+        with urllib.request.urlopen(f"{base_url.rstrip('/')}/metrics", timeout=C8_METRICS_TIMEOUT_S) as resp:
+            text = resp.read().decode("utf-8", errors="ignore")
+    except Exception:
+        return {key: "" for key, _m, _l in wanted}
+    return parse_metrics_lines(text, wanted)
+
+
+def c8_call_state(report: dict[str, Any], error: BaseException | None, now: float, horizon_t: float | None) -> str:
+    """The state of one call, for its row of calls.csv.
+
+    answered: its last chunk with usage arrived before the horizon, and the call did not end with an
+    error; a whole answer is not enough. A call that the horizon cut is
+    not an error. open_token and open_no_token: cut at the horizon, after a first token or with none.
+    failed: every other end; a whole answer with no usage chunk is failed with the error no_usage.
+    """
+    cut = horizon_t is not None and now >= horizon_t
+    if error is not None and not cut:
+        return "failed"
+    if "usage_t" in report and (horizon_t is None or report["usage_t"] < horizon_t):
+        return "answered"
+    if cut:
+        return "open_token" if "first_token_t" in report else "open_no_token"
+    return "failed"
+
+
+def c8_server_rows(
+    servers: list[dict[str, Any]], calls: list[dict[str, Any]], planned: dict[int, int], lost: dict[int, int],
+    reads: dict[int, dict[str, Any]], run_id: str,
+) -> list[dict[str, Any]]:
+    """servers.csv: one row for each server, its sums over its rows of calls.csv and its two reads of /metrics."""
+    rows: list[dict[str, Any]] = []
+    for s in servers:
+        i = s["server"]
+        mine = [c for c in calls if c["server"] == i]
+
+        def of(state: str) -> list[dict[str, Any]]:
+            return [c for c in mine if c["state"] == state]
+
+        answered, opened, unopened = of("answered"), of("open_token"), of("open_no_token")
+        with_usage = [c for c in answered if c["usage_prompt_tokens"] != ""]
+        with_cached = [c for c in answered if c["cached_tokens"] != ""]
+        row: dict[str, Any] = {
+            "schema": C8_SERVER_ROWS_SCHEMA, "run_id": run_id,
+            **{k: s[k] for k in ("server", "condition", "rule", "tier_bytes", "file_tier", "sessions")},
+            "lost_sessions": lost.get(i, 0),
+            "sent_calls": len(mine),
+            "unstarted_calls": planned.get(i, 0) - len(mine),
+            "answered_calls": len(answered),
+            "answered_prefix_chars": sum(c["prefix_chars"] for c in answered),
+            "answered_prompt_chars": sum(c["prompt_chars"] for c in answered),
+            "usage_calls": len(with_usage),
+            "usage_prompt_tokens": sum(c["usage_prompt_tokens"] for c in with_usage),
+            "cached_calls": len(with_cached),
+            "cached_tokens": sum(c["cached_tokens"] for c in with_cached),
+            "open_token_calls": len(opened),
+            "open_token_prefix_chars": sum(c["prefix_chars"] for c in opened),
+            "open_token_prompt_chars": sum(c["prompt_chars"] for c in opened),
+            "open_no_token_calls": len(unopened),
+            "open_no_token_prefix_chars": sum(c["prefix_chars"] for c in unopened),
+            "open_no_token_prompt_chars": sum(c["prompt_chars"] for c in unopened),
+            "failed_calls": len(of("failed")),
+        }
+        read = reads.get(i, {})
+        row["metrics_start_s"] = read.get("start_s", "")
+        row["metrics_end_s"] = read.get("end_s", "")
+        for name, _line, _label in C8_METRIC_LINES:
+            for end in ("start", "end"):
+                row[f"m_{name}_{end}"] = read.get(end, {}).get(name, "")
+        rows.append({k: row[k] for k in C8_SERVER_COLUMNS})
+    return rows
+
+
+class C8Helpers:
+    """Test C: one PrioritySchedulerHelper for each server, behind the calls that the run makes on one.
+
+    Each call about a session goes to the helper of the session's server, so each server's phase
+    table holds its own sessions only, and its queue-wait average is its own server's.
+    """
+
+    def __init__(self, helpers: list[Any], server_of: dict[str, int]) -> None:
+        self.helpers = helpers
+        self.server_of = server_of
+
+    def of(self, agent_id: str) -> Any:
+        return self.helpers[self.server_of[agent_id]]
+
+    def set_agent_phase(self, agent_id: str, *args: Any, **kwargs: Any) -> None:
+        self.of(agent_id).set_agent_phase(agent_id, *args, **kwargs)
+
+    def observe_tool_duration(self, agent_id: str, dur_s: float) -> None:
+        self.of(agent_id).observe_tool_duration(agent_id, dur_s)
+
+    def observe_service(self, agent_id: str, service_s: float, output_tokens: int = 0) -> None:
+        self.of(agent_id).observe_service(agent_id, service_s, output_tokens=output_tokens)
+
+    def observe_ttft(self, agent_id: str, ttft_s: float) -> None:
+        self.of(agent_id).observe_ttft(agent_id, ttft_s)
+
+    def compute_priority(self, agent_id: str, *args: Any, **kwargs: Any) -> int:
+        return self.of(agent_id).compute_priority(agent_id, *args, **kwargs)
+
+    def sched_row(self) -> dict[str, Any]:
+        """The row's three sched columns: the one token, and the counts added over the servers."""
+        rows = [h.sched_row() for h in self.helpers]
+        return {
+            "sched": rows[0]["sched"],
+            "sched_stamps": sum(r["sched_stamps"] for r in rows),
+            "sched_service_reports": sum(r["sched_service_reports"] for r in rows),
+        }
+
+
 SETTLE_POLL_S = 0.5    # how often the settle step asks the runtime for its parks in flight
 SETTLE_QUIET_POLLS = 4  # t0 is the first moment after this many answers of 0 in a row
 WARMUP_WORKERS = 16     # wakes of the warm-up at one time, as the registration of the sandboxes
@@ -1533,13 +1882,16 @@ class E1Options:
     request_log: bool = False
     settle_cap_s: float | None = None
     fleet_keys: bool = False  # the fleet file gives sched_ms or idle_before_ms
+    # Test C (--c8-servers): the checked servers, in index order. Empty: no C run.
+    # A C run is an E1 replay too: its row has E1's header, with no column of its own.
+    c8_servers: tuple[dict[str, Any], ...] = ()
 
     @property
     def active(self) -> bool:
         return bool(
             self.standin_url or self.real_agents is not None or self.wake_limit_s is not None
             or self.command_limit_s is not None or self.request_log or self.settle_cap_s is not None
-            or self.fleet_keys
+            or self.fleet_keys or self.c8_servers
         )
 
 
@@ -1553,6 +1905,12 @@ def check_e1_options(e1: E1Options, fleet: dict[str, Any] | None, sandbox_runtim
         return
     if fleet is None:
         raise ValueError("the E1 inputs (stand-in, limits, request log, settle) need --fleet-file")
+    if e1.c8_servers:
+        # Test C: every session goes to its own real server; requests.csv is not written.
+        if e1.standin_url or e1.real_agents is not None or e1.request_log:
+            raise ValueError("--c8-servers takes no --standin-url, --real-agents or --request-log: "
+                             "every session sends its calls to its server of the servers file")
+        check_c8_servers({"schema": C8_SERVERS_SCHEMA, "servers": list(e1.c8_servers)}, len(fleet["agents"]))
     if bool(e1.standin_url) != (e1.real_agents is not None):
         raise ValueError("--standin-url and --real-agents go together: one names the server, the other its agents")
     if e1.real_agents is not None and e1.real_agents < 0:
@@ -1624,6 +1982,7 @@ def run_messy_batch(
     e1: E1Options | None = None,
     request_log: list[dict[str, Any]] | None = None,
     park_log: list[dict[str, Any]] | None = None,
+    c8_out: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     # Without `cell` the call means what it meant at df43d56: the mode's bundle.
     if cell is None:
@@ -1634,6 +1993,12 @@ def run_messy_batch(
         e1 = E1Options(fleet_keys=fleet_has_e1_keys(fleet))
     check_e1_options(e1, fleet, cell.sandbox_runtime)
     e1_on = e1.active
+    # Test C: the servers of the servers file, in index order. Empty in every other run.
+    c8 = list(e1.c8_servers)
+    if c8 and (cell.evict != C8_EVICT or cell.sched != "fcfs"):
+        raise ValueError(f"--c8-servers needs --evict {C8_EVICT} and --sched fcfs")
+    if cell.evict == C8_EVICT and not c8:
+        raise ValueError(f"--evict {C8_EVICT} needs --c8-servers: the servers file names each server's rule")
     if salt_scope not in SALT_SCOPES:
         raise ValueError(f"unknown salt scope {salt_scope!r}; expected one of {SALT_SCOPES}")
     use_priority = cell.sched != "fcfs"
@@ -1696,6 +2061,8 @@ def run_messy_batch(
         real_ids = {a["agent_id"] for a in fleet["agents"][: e1.real_agents]}
     else:
         real_ids = {p.agent_id for p in profiles}
+    # Test C: every session is real, and goes to its own server (the fleet file's order).
+    c8_server = c8_server_of(c8, [p.agent_id for p in profiles]) if c8 else {}
     # The wake limit of every tool step: E1's one limit, or what each runtime had.
     wake_limit_s: float | None = (
         e1.wake_limit_s if e1.wake_limit_s is not None else (None if uses_delta_runtime else 240.0)
@@ -1706,7 +2073,13 @@ def run_messy_batch(
     if cell.io_gate:
         io_gate = NVMeIOGate(io_gate_path, create=True, mode=0o660)
         io_gate.reset()
-    if cell.use_phase_shm:
+    c8_tables: list[Any] = []  # test C: one phase table for each server, at its phase_shm
+    if cell.use_phase_shm and c8:
+        for s in c8:
+            table = PhaseMapSHM(s["phase_shm"], create=True, mode=0o644)
+            c8_tables.append(table)
+            table.reset()
+    elif cell.use_phase_shm:
         phase_shm = PhaseMapSHM(phase_shm_path, create=True, mode=0o644)
         phase_shm.reset()
     if cell.use_kv_gc:
@@ -1751,13 +2124,30 @@ def run_messy_batch(
     # Only write JSON phase map on modes that actually consume it (coloc_v22);
     # coloc_v23/v24 use PhaseMapSHM, and LRU controls must not pay unused JSON fsyncs!
     write_json_phase_map = mode == "coloc_v22"
-    pri_helper = PrioritySchedulerHelper(
-        phase_map_path=Path(phase_map_path) if write_json_phase_map else None,
-        phase_map_mode=0o644,
-        phase_shm=phase_shm,
-        priority_enabled=use_priority,
-        sched_key=SCHED_KEY_OF.get(cell.sched, "deadline"),
-    )
+    c8_helpers: list[Any] = []
+    pri_helper: Any
+    if c8:
+        # Test C: one helper for each server, so that each table holds its own sessions and
+        # its own server's queue-wait average. No JSON phase map: fcfs, and no coloc_v22.
+        c8_helpers = [
+            PrioritySchedulerHelper(
+                phase_map_path=None,
+                phase_map_mode=0o644,
+                phase_shm=c8_tables[i] if c8_tables else None,
+                priority_enabled=use_priority,
+                sched_key=SCHED_KEY_OF.get(cell.sched, "deadline"),
+            )
+            for i in range(len(c8))
+        ]
+        pri_helper = C8Helpers(c8_helpers, c8_server)
+    else:
+        pri_helper = PrioritySchedulerHelper(
+            phase_map_path=Path(phase_map_path) if write_json_phase_map else None,
+            phase_map_mode=0o644,
+            phase_shm=phase_shm,
+            priority_enabled=use_priority,
+            sched_key=SCHED_KEY_OF.get(cell.sched, "deadline"),
+        )
     salt_reg = CacheSaltRegistry()
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as reg_pool:
@@ -1791,7 +2181,19 @@ def run_messy_batch(
         raise
     block_dev = detect_block_device(nvme_mount)
     r0, w0 = get_block_rw_bytes(block_dev)
-    kv0 = scrape_vllm_kv_metrics(base_url)
+    c8_urls = [s["base_url"] for s in c8]
+
+    def _kv_read() -> dict[str, float]:
+        """The row's KV counters: the one server's, or (test C) the sum over the servers."""
+        if not c8:
+            return scrape_vllm_kv_metrics(base_url)
+        total: dict[str, float] = {}
+        for url in c8_urls:
+            for key, value in scrape_vllm_kv_metrics(url).items():
+                total[key] = total.get(key, 0.0) + value
+        return total
+
+    kv0 = _kv_read()
     gpu_sampler = GpuTelemetrySampler(interval_s=0.5)
     gpu_sampler.start()
     t_run0 = time.monotonic()
@@ -1800,6 +2202,14 @@ def run_messy_batch(
     t_run0_ns = time.monotonic_ns() if e1_on else 0
     t_fleet0_ns = 0  # set with t_fleet0, when the agents' threads start
     nofile_soft, nofile_hard = nofile_limits() if e1_on else (0, 0)
+    # Test C: each server's first read of /metrics for servers.csv, before the first session's thread.
+    # The reads come after the two stamps above, so that the row's run_start_mono_ms is the zero of
+    # every time of calls.csv, servers.csv and metrics.csv.
+    c8_reads: dict[int, dict[str, Any]] = {}
+    for s in c8:
+        t_read = time.monotonic()
+        c8_reads[s["server"]] = {"start": scrape_c8_metrics(s["base_url"], C8_METRIC_LINES),
+                                 "start_s": round(t_read - t_run0, 2)}
 
     # Per-tier metrics + KV expansion verification
     lock = threading.Lock()
@@ -1829,10 +2239,11 @@ def run_messy_batch(
             snap_cg = coord.cgroup.snapshot()
             if snap_cg.kernel_mb > peak_kernel_mb:
                 peak_kernel_mb = snap_cg.kernel_mb
-            m = scrape_vllm_metrics(base_url)
-            if m.kv_usage_perc > 0:
-                with lock:
-                    kv_usage_samples.append(m.kv_usage_perc * 100.0)
+            for url in c8_urls or [base_url]:
+                m = scrape_vllm_metrics(url)
+                if m.kv_usage_perc > 0:
+                    with lock:
+                        kv_usage_samples.append(m.kv_usage_perc * 100.0)
             if phase_shm is not None:
                 gu = gpu_sampler.recent_gpu_util_avg(window=6)
                 phase_shm.update_meta(
@@ -1842,9 +2253,42 @@ def run_messy_batch(
                     active_set_cap=total_n,
                     gpu_util_pct=gu,
                 )
+            if c8_tables:
+                # Test C: each table gets its own server's averages and its own count of sessions.
+                gu = gpu_sampler.recent_gpu_util_avg(window=6)
+                for table, helper, s in zip(c8_tables, c8_helpers, c8):
+                    table.update_meta(
+                        queue_wait_ewma_s=helper._queue_wait_ewma_s,
+                        tool_dur_ewma_s=helper._tool_dur_ewma_s,
+                        priority_enabled=use_priority,
+                        active_set_cap=s["sessions"],
+                        gpu_util_pct=gu,
+                    )
 
     tuner_thread = threading.Thread(target=_tuner_loop, daemon=True)
     tuner_thread.start()
+
+    # Test C: the samples of metrics.csv, one row for each server every C8_SAMPLE_S.
+    c8_samples: list[dict[str, Any]] = []
+    c8_stop = threading.Event()
+
+    def _c8_sampler() -> None:
+        while True:
+            for s in c8:
+                # Each read has its own time: a slow server moves its own sample, not the others'.
+                t_sample = time.monotonic()
+                values = scrape_c8_metrics(s["base_url"], C8_SAMPLE_LINES)
+                with lock:
+                    c8_samples.append({"server": s["server"], "sample_s": round(t_sample - t_run0, 2), **values})
+            # The next pass starts at the next whole period after the run's zero, however long this one took.
+            now_s = time.monotonic() - t_run0
+            if c8_stop.wait(c8_next_pass(now_s, C8_SAMPLE_S) - now_s):
+                return
+
+    c8_thread: threading.Thread | None = None
+    if c8:
+        c8_thread = threading.Thread(target=_c8_sampler, daemon=True)
+        c8_thread.start()
 
     # One timing row per sandbox command, keyed by agent, turn and step.
     # Times are seconds since the run started; nothing here names the host.
@@ -1980,6 +2424,8 @@ def run_messy_batch(
                 if row is not None:
                     row["error"] = sanitize_error(f"{row['error']}; teardown: {type(exc).__name__}: {exc}")
             with lock:
+                if c8:
+                    c8_lost[c8_server[prof.agent_id]] = c8_lost.get(c8_server[prof.agent_id], 0) + 1
                 # The calls that the session got no answer for: the row's turn sum adds up with them.
                 lost_turns += prof.turns - progress["answered"]
                 if progress["state"] is not None:
@@ -2027,6 +2473,33 @@ def run_messy_batch(
         if fn is not None:
             fn(aid, *detail)
 
+    def _c8_call_row(aid: str, k: int, t_submit: float, rep: dict[str, Any], exc: BaseException | None,
+                     prefix_chars: int, prompt_chars: int) -> None:
+        """Test C: the row of calls.csv of one call that was sent, as the call ended."""
+        now = time.monotonic()
+        state = c8_call_state(rep, exc, now, _horizon_t())
+        answered = state == "answered"
+        if state != "failed":
+            error = ""  # a cut at the horizon is no error
+        elif exc is not None:
+            error = sanitize_error(f"{type(exc).__name__}: {exc}")
+        else:
+            error = "no_usage"  # a whole answer with no usage chunk
+        server = c8_server[aid]
+        condition = c8[server]["condition"]
+        row = {
+            "agent_id": aid, "call": k, "server": server, "condition": "" if condition is None else condition,
+            "submit_s": round(t_submit - t_run0, 4), "end_s": round(now - t_run0, 4),
+            "ttft_ms": round((rep["first_token_t"] - t_submit) * 1000.0, 1) if "first_token_t" in rep else "",
+            "state": state, "prefix_chars": prefix_chars, "prompt_chars": prompt_chars,
+            # As the server gave them, for an answered call only. An absent field is "", never 0.
+            "usage_prompt_tokens": rep.get("usage_prompt_tokens", "") if answered else "",
+            "cached_tokens": rep.get("cached_tokens", "") if answered else "",
+            "gen_tokens": int(rep.get("tokens", 0)), "error": error,
+        }
+        with lock:
+            c8_calls.append(row)
+
     def _publish_idle(aid: str) -> None:
         pri_helper.set_agent_phase(aid, PHASE_IDLE)
         with coord._lock:
@@ -2034,6 +2507,8 @@ def run_messy_batch(
 
     lost_counts: dict[str, int] = dict.fromkeys(LOST_CAUSES, 0)
     lost_before: dict[str, str] = {}  # agents whose warm-up wake failed: their cause
+    c8_lost: dict[int, int] = {}       # test C: the lost sessions of each server
+    c8_calls: list[dict[str, Any]] = []  # test C: the rows of calls.csv, without schema and run_id
 
     def _lose(prof: ReplayAgent, state: dict[str, Any], ctx: dict[str, Any], cause: str,
               steps_after: list[tuple[int, dict[str, Any]]]) -> None:
@@ -2368,8 +2843,11 @@ def run_messy_batch(
             # (a read-back that is still in flight) sends the call late.
             _tell_coord("llm_submitted", aid)
             late_ms = (time.monotonic() - anchor - owed_s) * 1000.0
+            # Test C: no answer is due by the file's llm_ms. The trace's time is not the time of
+            # this host's server, so a call open at the horizon is open, never failed.
             progress["due_t"] = (
-                time.monotonic() + float(c["llm_ms"]) / 1000.0 if isinstance(c.get("llm_ms"), (int, float)) else None
+                time.monotonic() + float(c["llm_ms"]) / 1000.0
+                if isinstance(c.get("llm_ms"), (int, float)) and not c8 else None
             )
             service_s, served_toks = 0.0, 0
             # E1: the agent's server, and the gate only for a request to the real one.
@@ -2385,10 +2863,14 @@ def run_messy_batch(
                 }
                 with lock:
                     request_log.append(req_row)
+            # Test C: the call goes to the session's server, and reports what it got as it runs.
+            call_url = c8[c8_server[aid]]["base_url"] if c8 else (base_url if real else e1.standin_url)
+            c8_report: dict[str, Any] | None = {} if c8 else None
+            c8_error: BaseException | None = None
             try:
                 ttft_ms, total_ms, gen_toks, usage = stream_completion_with_usage(
                     deadline=_horizon_t(),
-                    base_url=base_url if real else e1.standin_url,
+                    base_url=call_url,
                     model=model,
                     prompt=prompt,
                     max_tokens=int(c["output_tokens"]),
@@ -2396,6 +2878,7 @@ def run_messy_batch(
                     cache_salt=salt,
                     agent_id=aid,
                     io_gate=io_gate if real else None,
+                    **({} if c8_report is None else {"report": c8_report}),
                 )
                 if req_row is not None:
                     # The client returns its total time in place of a first token
@@ -2423,12 +2906,15 @@ def run_messy_batch(
                 require_answer(aid, k, gen_toks)
                 progress["answered"] += 1
             except BaseException as exc:
+                c8_error = exc
                 if req_row is not None:
                     req_row["error"] = sanitize_error(f"{type(exc).__name__}: {exc}")
                 raise
             finally:
                 if req_row is not None:
                     req_row["end_s"] = round(time.monotonic() - t_run0, 4)
+                if c8_report is not None:
+                    _c8_call_row(aid, k, t_submit, c8_report, c8_error, len(prefix), len(prompt))
                 # The attained and vtc keys count each request that ended: the time from
                 # its first token to its last, and its tokens. A request that ended in a
                 # time limit or an error is reported too, with what it got: without the
@@ -2708,12 +3194,31 @@ def run_messy_batch(
             raise unavailable
 
         elapsed_s = time.monotonic() - t_run0
+        if c8:
+            # Test C: the last samples, then each server's second read of /metrics, after the last call was closed.
+            c8_stop.set()
+            if c8_thread is not None:
+                c8_thread.join(timeout=2.0 * C8_METRICS_TIMEOUT_S * len(c8))
+            for s in c8:
+                t_read = time.monotonic()
+                c8_reads[s["server"]].update(end=scrape_c8_metrics(s["base_url"], C8_METRIC_LINES),
+                                             end_s=round(t_read - t_run0, 2))
+            if c8_out is not None:
+                planned: dict[int, int] = {}
+                for p in profiles:
+                    planned[c8_server[p.agent_id]] = planned.get(c8_server[p.agent_id], 0) + p.turns
+                with lock:
+                    c8_out.update(
+                        calls=sorted(c8_calls, key=lambda r: (r["submit_s"], r["agent_id"], r["call"])),
+                        samples=sorted(c8_samples, key=lambda r: (r["sample_s"], r["server"])),
+                        reads=c8_reads, lost=dict(c8_lost), planned=planned, servers=c8,
+                    )
         tuner_stop.set()
         tuner_thread.join(timeout=2.0)
         gpu_stats = gpu_sampler.stop_and_summarize()
         cg = coord.cgroup.snapshot()
         r1, w1 = get_block_rw_bytes(block_dev)
-        kv1 = scrape_vllm_kv_metrics(base_url)
+        kv1 = _kv_read()
         gate_stats = io_gate.stats() if io_gate is not None else {"total_yields": 0}
 
         dq = max(1.0, kv1["prefix_queries"] - kv0["prefix_queries"])
@@ -2884,6 +3389,7 @@ def run_messy_batch(
         }
     finally:
         tuner_stop.set()
+        c8_stop.set()
         if kv_gc is not None:
             kv_gc.stop()
         gpu_sampler.stop_and_summarize()
@@ -2892,6 +3398,11 @@ def run_messy_batch(
             io_gate.close()
         if phase_shm is not None:
             phase_shm.close()
+        if c8_tables:
+            # The tuner may still write a table's averages; it has stopped within its one second.
+            tuner_thread.join(timeout=2.0)
+            for table in c8_tables:
+                table.close()
         shutil.rmtree(work_dir / f"messy_{mode}_n{total_n}", ignore_errors=True)
 
 
@@ -3046,6 +3557,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--settle-cap-s", type=float, default=None, metavar="S",
                     help="E1: start the fleet clock when every agent was woken once and no park is in "
                          "flight, after at most S seconds")
+    ap.add_argument("--c8-servers", default="", metavar="FILE",
+                    help=f"Test C: the servers file ({C8_SERVERS_SCHEMA}). Each session goes to its server, "
+                         f"each server gets its own phase table, and the run writes {C8_CALLS_FILE}, "
+                         f"{C8_SERVERS_FILE} and {C8_METRICS_FILE} beside {COMMANDS_FILE}. Needs --fleet-file, "
+                         f"--sched fcfs and --evict {C8_EVICT}")
     ap.add_argument("--preflight", action="store_true",
                     help="Run every check that can stop a cell, also those of the VM runtime and of its "
                          "sandbox mode, then exit: code 0, or 2 with one line. Needs no LLM server")
@@ -3118,6 +3634,19 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("the seed makes a workload_id of more than 48 characters")
             if args.workload_sha is not None:
                 raise ValueError("--workload-sha needs --fleet-file: it is the hash that the file must have")
+        # Test C: the servers file makes the run a C run, and --evict per_server needs it.
+        c8_servers: list[dict[str, Any]] = []
+        if args.c8_servers:
+            if fleet is None:
+                raise ValueError("--c8-servers needs --fleet-file: the servers share the file's sessions")
+            if cell.evict != C8_EVICT or cell.sched != "fcfs":
+                raise ValueError(f"--c8-servers needs --evict {C8_EVICT} and --sched fcfs")
+            c8_servers = load_c8_servers(args.c8_servers, len(fleet["agents"]))
+            for s in c8_servers:
+                # The values that servers.csv copies must pass the leak rule before anything starts.
+                check_row_leaks({k: s[k] for k in ("server", "condition", "rule", "tier_bytes", "file_tier", "sessions")})
+        elif cell.evict == C8_EVICT:
+            raise ValueError(f"--evict {C8_EVICT} needs --c8-servers: the servers file names each server's rule")
         e1 = E1Options(
             standin_url=args.standin_url,
             real_agents=args.real_agents,
@@ -3126,6 +3655,7 @@ def main(argv: list[str] | None = None) -> int:
             request_log=args.request_log,
             settle_cap_s=args.settle_cap_s,
             fleet_keys=fleet_has_e1_keys(fleet),
+            c8_servers=tuple(c8_servers),
         )
         check_e1_options(e1, fleet, cell.sandbox_runtime)
         if e1.settle_cap_s is not None:
@@ -3203,6 +3733,14 @@ def main(argv: list[str] | None = None) -> int:
     requests_p = out_p.parent / REQUESTS_FILE
     if e1.request_log:
         check_csv_header(requests_p, list(REQUEST_COLUMNS))
+    c8_paths = {
+        "calls": (out_p.parent / C8_CALLS_FILE, C8_CALL_COLUMNS),
+        "servers": (out_p.parent / C8_SERVERS_FILE, C8_SERVER_COLUMNS),
+        "samples": (out_p.parent / C8_METRICS_FILE, C8_METRICS_COLUMNS),
+    }
+    if c8_servers:
+        for path, fields in c8_paths.values():
+            check_csv_header(path, list(fields))
 
     if args.preflight:
         # Every check above, and the checks of the VM runtime and of its sandbox
@@ -3232,7 +3770,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.dry_run:
         for n in n_list:
-            print(json.dumps({
+            dry: dict[str, Any] = {
                 "dry_run": True,
                 "cell": asdict(cell),
                 "io_gate_path": gate_path,
@@ -3241,7 +3779,13 @@ def main(argv: list[str] | None = None) -> int:
                 "raw_dir": str(raw_dir),
                 "columns": len(columns),
                 "row": common(n),
-            }), flush=True)
+            }
+            if c8_servers:
+                # Test C: each server's index, rule and sessions, and the three files of the run.
+                dry["c8_servers"] = [{k: s[k] for k in ("server", "port", "condition", "rule", "sessions")}
+                                     for s in c8_servers]
+                dry["c8_files"] = [str(path) for path, _fields in c8_paths.values()]
+            print(json.dumps(dry), flush=True)
         return 0
 
     if not repos:
@@ -3255,22 +3799,37 @@ def main(argv: list[str] | None = None) -> int:
             patch_p.write_text(git["diff"], encoding="utf-8")
     # The server is up and the fleet has not started. A row must not name a
     # level that another server than the cell's runs.
-    try:
-        evict_source = read_server_level(
-            cell.evict if cell.offload else "none", access_log, args.server_log, args.server_started_utc
-        )
-    except ValueError as exc:
-        raise SystemExit(f"error: {exc}; the fleet was not started") from exc
+    if c8_servers:
+        # Test C: each server's level is its stats file's `mode`, which the analysis reads.
+        evict_source = "launched"
+    else:
+        try:
+            evict_source = read_server_level(
+                cell.evict if cell.offload else "none", access_log, args.server_log, args.server_started_utc
+            )
+        except ValueError as exc:
+            raise SystemExit(f"error: {exc}; the fleet was not started") from exc
     tier_size = read_tier_size(access_log, args.server_started_utc)
-    kv_memory = read_kv_memory(args.server_log, args.server_started_utc, args.kv_cache_memory)
+    if c8_servers:
+        kv_memory = c8_kv_memory(c8_servers, args.server_started_utc, args.kv_cache_memory)
+    else:
+        kv_memory = read_kv_memory(args.server_log, args.server_started_utc, args.kv_cache_memory)
     if kv_memory["kv_memory_ok"] == 0:
         print(
             f"warning: the server printed {kv_memory['kv_memory_log_gib']} GiB of KV memory and "
             f"{args.kv_cache_memory} bytes were asked for; the row will say kv_memory_ok=0",
             file=sys.stderr, flush=True,
         )
-    server_version = fetch_server_version(args.base_url)
-    server_name = fetch_server_name(args.base_url)
+    if c8_servers:
+        # One version and one server name for the row: every server must give the same.
+        names = {(fetch_server_version(s["base_url"]), fetch_server_name(s["base_url"])) for s in c8_servers}
+        if len(names) != 1:
+            raise SystemExit(f"error: the servers of --c8-servers give {len(names)} different versions or names "
+                             "on GET /version; the fleet was not started")
+        server_version, server_name = names.pop()
+    else:
+        server_version = fetch_server_version(args.base_url)
+        server_name = fetch_server_name(args.base_url)
     exit_code = 0
 
     for n in n_list:
@@ -3308,6 +3867,9 @@ def main(argv: list[str] | None = None) -> int:
             request_log=request_log,
             park_log=park_log,
         )
+        c8_out: dict[str, Any] = {}
+        if c8_servers:
+            batch_args["c8_out"] = c8_out
         try:
             metrics = run_messy_batch(**batch_args)
         except Exception as exc:
@@ -3320,9 +3882,14 @@ def main(argv: list[str] | None = None) -> int:
         # The run is over. Its row must not be lost: it goes into the results
         # file, or, if that file cannot take it, into one JSON file in the raw folder.
         # What the run read back from the server's side goes into the row with the metrics.
-        facts = read_run_facts(
-            args.server_log, args.server_started_utc, access_log, args.phase_shm, cell.use_phase_shm
-        )
+        if c8_servers:
+            # Test C: the CUDA graphs of server 0's log; the phase tables of every server.
+            facts = read_run_facts(c8_servers[0]["server_log"], args.server_started_utc, access_log, "", False)
+            facts["phase_table_published"] = c8_tables_published(c8_servers)
+        else:
+            facts = read_run_facts(
+                args.server_log, args.server_started_utc, access_log, args.phase_shm, cell.use_phase_shm
+            )
         read_back = {"evict_source": evict_source, **tier_size, **kv_memory, **facts}
         row = {
             **preflight[n], "server": server_name, "server_version": server_version, "start_utc": start_utc,
@@ -3330,6 +3897,7 @@ def main(argv: list[str] | None = None) -> int:
         }
         commands: list[dict[str, Any]] = []
         requests: list[dict[str, Any]] = []
+        c8_rows: dict[str, list[dict[str, Any]]] = {}  # test C: calls, servers and samples rows
         try:
             # The shared module checks the common columns when it builds them, so this is in the try.
             row = {**common(n, server_version, start_utc, server_name), **metrics, **read_back}
@@ -3343,16 +3911,31 @@ def main(argv: list[str] | None = None) -> int:
                 ]
             # The park records as the file holds them: stamps in ms, never in ns.
             parks = [park_line(r, str(row["run_id"])) for r in park_log]
+            # Test C: the rows of calls.csv, servers.csv and metrics.csv, by run_id.
+            if c8_servers:
+                run_id = str(row["run_id"])
+                c8_rows["calls"] = [
+                    keep_free_text({"schema": C8_CALLS_SCHEMA, "run_id": run_id, **c}) for c in c8_out["calls"]
+                ]
+                c8_rows["servers"] = c8_server_rows(
+                    c8_servers, c8_out["calls"], c8_out["planned"], c8_out["lost"], c8_out["reads"], run_id
+                )
+                c8_rows["samples"] = [
+                    {"schema": C8_METRICS_SCHEMA, "run_id": run_id, **m} for m in c8_out["samples"]
+                ]
             # One header for every row of the file; a column that was not measured is "".
             row = keep_free_text(result_row(row, {}, columns))
             check_row_leaks(row)
-            for c in commands + requests:
+            for c in commands + requests + [r for rows in c8_rows.values() for r in rows]:
                 check_row_leaks(c)  # all files or none
             parks_text = json_lines(parks)  # checked and made before the first append, for the same reason
             append_csv_row(out_p, row, columns)
             append_csv_rows(commands_p, commands, cmd_columns)
             if e1.request_log:
                 append_csv_rows(requests_p, [{k: r[k] for k in REQUEST_COLUMNS} for r in requests], REQUEST_COLUMNS)
+            for key, rows in c8_rows.items():
+                path, fields = c8_paths[key]
+                append_csv_rows(path, [{k: r[k] for k in fields} for r in rows], fields)
             if parks_text:
                 with (out_p.parent / PARKS_FILE).open("a", encoding="utf-8") as f:
                     f.write(parks_text)
@@ -3361,7 +3944,8 @@ def main(argv: list[str] | None = None) -> int:
             try:
                 # The park records go as park_line makes them: a kept file holds no stamp in ns either.
                 kept_parks = [park_line(r, str(row.get("run_id", ""))) for r in park_log]
-                kept = save_refused_row(raw_dir, row, commands + requests + kept_parks, reason)
+                kept_c8 = [r for rows in c8_rows.values() for r in rows]
+                kept = save_refused_row(raw_dir, row, commands + requests + kept_parks + kept_c8, reason)
                 where = f"kept in {kept.name} in the raw folder"
             except Exception:
                 # Last resort: the console, which is a raw log too.

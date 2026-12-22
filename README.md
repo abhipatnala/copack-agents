@@ -29,7 +29,7 @@ This file has two parts. The first part is the design, the results and the [Quic
 | `benchmarks/` | The harnesses that write result rows: memory density, the `vLLM` buffer sweep, the agent fleet, real agents in microVMs, and a KV-cache simulator. `benchmarks/trace_replay/` makes fleet files from public agent traces and has its own README. |
 | `scripts/` | Host setup, guest image builds and run scripts. `scripts/archive/` holds scripts of earlier versions. |
 | `analysis/` | The build that turns result rows into number macros (`numbers.tex`), a report and figures. `analysis/contrasts.json` is its config. |
-| `plan/` | `experiment-ids.csv`: the 32 planned experiment ids (`E01` and so on) with their names. |
+| `plan/` | `experiment-ids.csv`: the 34 planned experiment ids (`E01` and so on) with their names. |
 | `results/` | The recorded result files of `v0.0.1`. `results/archive/` holds older runs. A new run writes under `results/runs/<experiment id>/`. |
 | `results/aws-pilots/` | The result files of the pilots that ran on AWS on 18 and 19 December 2026 (UTC). Its own `README.md` says what each file is. |
 | `results/kv-sim-study46/` | The rows of a study of the eviction order in the KV-cache simulator: 46 settings and 10 seeds. Each value is from a simulator, with no GPU and no drive. Its own `README.md` names the command that makes the rows. |
@@ -311,8 +311,9 @@ vllm serve Qwen/Qwen2.5-Coder-7B-Instruct \
   --kv-transfer-config "$KV_CFG"
 ```
 
-- `COPACK_POLICY_MODE` sets the eviction level of the plugin. `--policy-mode` of `gen-vllm-config` does not go into the JSON. `auto_belady` is the default and the level of the recorded runs. The other levels are in `VALID_MODES` of `copack_agents/vllm_phase_policy.py`, for example `closed_only` and `phase_eta_v1`.
-- The statistics file is a raw log, so it goes under `raw/` and not under `results/`. The plugin does not make the folder. If it cannot write the file, it goes on with no message.
+- `COPACK_POLICY_MODE` sets the eviction level of the plugin. `--policy-mode` of `gen-vllm-config` does not go into the JSON. `auto_belady` is the default and the level of the recorded runs. The other levels are in `VALID_MODES` of `copack_agents/vllm_phase_policy.py`, for example `closed_only`, `phase_eta_v1` and `think_as_acting` (the order of `phase_eta_v1` on a table whose `THINKING` entries are read as `ACTING`).
+- `COPACK_HOLD_RELOAD_S_PER_BLOCK` sets the block cost of the level `ttl_hold` in seconds. Unset, the plugin's default of 1.44 holds. A value that is not a number above 0 stops the server's start.
+- The statistics file is a raw log, so it goes under `raw/` and not under `results/`. The plugin does not make the folder. If it cannot write the file, it goes on with no message. It writes the file when it is built, at the first eviction call that returns victims and at each 25th such call after that, so its last counts can lag by up to 24 calls.
 - The fleet script starts its server with the same options, and with `--gpu-memory-utilization 0.86` or `--kv-cache-memory=BYTES` in addition. Its `--dry-run` prints the line.
 
 ---
@@ -581,7 +582,7 @@ This line is a smoke call: one stock cell and one plugin cell on one fleet file.
 - `--block N` is the number of the machine within the experiment. The analysis needs it in every row.
 - `--kv-cache-memory BYTES` starts the server with `--kv-cache-memory=BYTES` in the place of `--gpu-memory-utilization 0.86`. Use it on a GPU with more memory, to give the server the KV memory of the smaller GPU. The row then has `kv_memory_asked_bytes`, `kv_memory_log_gib` (the size that the server printed) and `kv_memory_ok`. `kv_memory_ok` is 1 when the two sizes agree within 1%. A row with 0 is not a good row.
 - `COPACK_KV_CHUNK_BYTES` is the size of one chunk of the server's CPU KV tier in bytes (default 14,680,064). Each run of a plugin level gets it.
-- The eviction levels of a cell are `lru` and `arc` (the server's own classes) and the plugin's levels, such as `lru_logged`, `closed_only`, `phase_eta_v1`, `ttl_hold` and `idle_share`. The scheduler keys are `fcfs`, `srpf`, `vft`, `aging`, `attained` and `vtc`.
+- The eviction levels of a cell are `lru` and `arc` (the server's own classes) and the plugin's levels, such as `lru_logged`, `closed_only`, `phase_eta_v1`, `think_as_acting`, `ttl_hold` and `idle_share`. The scheduler keys are `fcfs`, `srpf`, `vft`, `aging`, `attained` and `vtc`.
 - `python3 -m benchmarks.e_kv_1b_commands --files twin-M --fleets-dir DIR --access-log-dir DIR` prints the calls of the experiment `E11b` on the short twins. `--files long` prints the calls on the long files. Each call of this command must name `--files`, because the table has a long file and a twin for each seed at 48 agents. With no name, the command stops with exit code 2. With `--experiment E-KV-1d` it prints the calls of `E11d`.
 
 Before the cells on a rented host:

@@ -372,6 +372,26 @@ of the manifest (rule 16 of [convert.py](convert.py)):
   long id is above 48 characters: the lines of this experiment, and the
   lines of returning agents in `fleets.manifest`.
 
+The manifest has ten lines. Five are for 48 sessions on each of the
+eight model servers: `C8` with 384 sessions for the seeds 2001, 2002 and
+2003, `C8-smoke` with 384 and `C8-probe` with 336 for seed 2000 (seven
+busy servers). Five are for 24 sessions a server, with half the
+sessions: 192, and 168 for the probe. A launch runs on the files of one
+size, never on both. Group g of a file is sessions 48g to 48g + 47, or
+24g to 24g + 23, in the file's order.
+
+The three `C8` files of 192 are in the group of the first five files, so
+all eight share no session. The window's pool cannot hold all ten files:
+it has 2,574 sessions, the ten files need 2,808, and after eight files
+126 are left. So the smoke's two files of 192 and 168 draw from the next
+three hours of the same day, 17:00 to 20:00 UTC (a pool of 1,758), in a
+group of their own. They serve the smoke's checks only: no launch of the
+experiment runs on a session of the next window. Its sessions are a
+little lighter: 55% to 58% of the calls are capped at the context limit,
+against 65% to 67% in the smoke's files of the first window, with about
+the same number of calls for each session (22.4 to 23.5 in the four
+files).
+
 `fleet_apart.py` checks that fleet files share no session with each other
 and with every other draw that it is given (fleet files, folders of them,
 `manifest.jsonl` draws, id lists):
