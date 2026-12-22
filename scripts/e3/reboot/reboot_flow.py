@@ -40,7 +40,10 @@ import sys
 import time
 from pathlib import Path
 
-LATE_S = 900            # the stop rule: a host that is not back 15 minutes after a reboot
+# The stop rule: a host that is not back 25 minutes after a reboot. It only stops the plan (the
+# back line's `late` says so); it decides no outcome and no field of a driver row. E3's first
+# smoke measured 845.7 s for a reset and 850.5 s for a clean reboot: 900 s left about 50 s.
+LATE_S = 1500
 WAIT_S = 120            # as long as the crash driver waits for the host to go down
 REPORT_LIMIT_S = 120    # the time limit of the kit's report command
 MAX_AHEAD_S = 43200     # an end time more than 12 hours ahead is a slip (boot.sh has the same)
