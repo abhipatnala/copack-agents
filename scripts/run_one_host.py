@@ -39,6 +39,12 @@ With --plan e1-smoke it runs L0, the smoke launch: the 16-VM check, the T4
 check, a ladder of every set-up under a lowered limit, a ramp-only cell at the
 top level, cell C0 and a cell with the gate on, each with its stop rule.
 Exit code 3 of L0: a stop rule failed.
+With --plan c8 it runs one launch of test C: the eight cells of one Latin square, each a call of the lane with
+eight servers, one on each GPU, each with its own eviction rule, CPU tier and file-tier switch. The seed (2001,
+2002, or 2003 for a replacement launch) draws the square and the run order. --plan c8-smoke runs the smoke: the
+full layout once, a restart of it, and a scripted probe alone and beside seven busy servers (--smoke-calls runs
+a part of these steps). A call is void when the kernel's count of OOM kills grew over it. Each call gets a
+folder with c8_cell.json (c8_cell_void.json when it is void), and the rows go to one_host_c8_rows_<stamp>.csv.
 
 What the script computes on the host:
   - sandbox budget: 3 GiB, or half of J's peak when that peak is below 6 GiB;
@@ -648,7 +654,7 @@ def lane_environ(env: dict, *, dry: bool = False, checks_only: bool = False) -> 
                                                               "COPACK_DRY_RUN",
                                                               "COPACK_CHECKS_ONLY", "COPACK_FLEET_FILE",
                                                               "COPACK_IO_GATE", "COPACK_HARNESS",
-                                                              *E1_LANE_SWITCHES)}
+                                                              *E1_LANE_SWITCHES, *C8_LANE_SWITCHES)}
     full.update(env)
     if dry:
         full["COPACK_PRINT_ONLY"] = "1"
@@ -4166,6 +4172,996 @@ def e1_main(args, seeds: list[int]) -> int:
     return code
 
 
+# --- Test C: the eviction rules against each other on eight real servers of one host. ---
+#
+# --plan c8 is one launch of test C: one Latin square of eight cells. --plan c8-smoke is its smoke.
+# One call of the lane starts one server on each GPU, each with its own rule, CPU tier, KV folder and
+# file-tier switch (the lane's COPACK_C switches). In a cell of c8 server g gets the sessions
+# 48g to 48g + 47 of the fleet file, so a session group, a GPU and a server have one index.
+
+C8_PLANS = ("c8", "c8-smoke")
+C8_EXPERIMENT_IDS = {"c8": "E64", "c8-smoke": "E64s"}
+# The default table of the built fleet files, by plan. C's lines have their own table, because the tests of
+# fleets.manifest hold each of its seed groups to seeds from 42 with no gap.
+E1_FLEETS_TABLE = Path("benchmarks/trace_replay/fleets.built")
+C8_FLEETS_TABLE = Path("benchmarks/trace_replay/fleets_c8.built")
+C8_SEEDS = (2001, 2002, 2003)  # launch 1, launch 2, and the seed of one replacement launch
+C8_SMOKE_SEED = 2000
+C8_SERVERS = 8
+C8_GROUP_SESSIONS = 48  # sessions a server; --group-sessions 24 is the cut of every server to 24
+C8_GROUP_CHOICES = (48, 24)
+C8_TIER2_GIB_RANGE = (4, 16)  # --tier2-gib: the tier of conditions 2 to 7, a whole number of GiB
+C8_HORIZON_S = 1200.0
+C8_STEP_S = 180.0  # the time that a call with no fleet file (the restart step, the probe alone) is given
+# A start of eight servers may take up to 855 s, and a slot plans 150 s for it. A call with no fleet file is short,
+# so its slot times --slot-limit-factor would cut a slow start. Such a call is cut no earlier than its slot plus
+# the difference. A call with a fleet file keeps its limit: its horizon times the factor leaves that room.
+C8_SLOW_START_S = 855.0
+C8_PLANNED_START_S = 150.0
+C8_NO_FLEET_EXTRA_S = C8_SLOW_START_S - C8_PLANNED_START_S
+# The smoke's steps, in the plan's order. --smoke-calls runs a part of them, in this order.
+C8_SMOKE_STEPS = ("full", "restart", "probe_alonea", "probe_aloneb", "probe_busy")
+C8_SMALL_TIER = 3 * GIB
+C8_BIG_TIER = 16 * GIB
+C8_CORRECTED_ORDERS = ("think_as_acting", "none")
+C8_HOLD_RELOAD_S_PER_BLOCK = "0.0225"  # ttl_hold's constant, given to every server
+C8_SB_CAP_MB = 393216  # the harness's --sandbox-ram-mb: the host's 384 GiB. The lane writes max into memory.max
+C8_OOM_SCORE_ADJ = -900
+C8_BASE_PORT = 8000
+C8_KV_ROOT = "/mnt/nvme/coloc/kvcache"  # the lane takes only <this>/s<i> as the KV folder of server i
+C8_SHM_FORM = "/dev/shm/coloc_phase_table_s{i}.shm"
+C8_OVERLAY = "overlay_c8.json"  # {"sandbox_mode": "dram"}: every VM stays live, nothing is parked or swapped
+C8_SANDBOX_MODE = "dram"
+C8_CPU_KV_BYTES = 3 * GIB  # the lane's own default of COPACK_CPU_KV_BYTES, which a C cell does not read
+C8_SERVERS_SCHEMA = "copack-c8-servers/1"
+C8_PROBE_SCHEMA = "copack-c8-probe/1"
+C8_CELL_SCHEMA = "copack-c8-cell/1"
+C8_HOST_SCHEMA = "copack-c8-host/1"
+# C's cell files have names of their own: E1's reader reads every cell.json and cell_void.json under its
+# runs folder.
+C8_CELL_FILE, C8_CELL_VOID_FILE = "c8_cell.json", "c8_cell_void.json"
+# The fleet file of a call, by the call's kind: the experiment name in the table of built fleet files.
+C8_FLEET_EXPERIMENT = {"cell": "C8", "smoke_full": "C8-smoke", "smoke_probe_busy": "C8-probe"}
+# The files of a cell's folder, by their key in the cell file's `files`.
+C8_CELL_FILES = {"row": "messy_real_world_stress.csv", "commands": "commands.csv", "parks": "parks.jsonl",
+                 "calls": "calls.csv", "servers": "servers.csv", "metrics": "metrics.csv", "host": "host.csv",
+                 "probe": "probe.csv"}
+# The switches that only a C cell sets. No call inherits them from the shell.
+C8_LANE_SWITCHES = ("COPACK_C", "COPACK_C_GPUS", "COPACK_C_PORTS", "COPACK_C_RULES", "COPACK_C_TIER_BYTES",
+                    "COPACK_C_FILE_TIER", "COPACK_C_KV_DIRS", "COPACK_C_PHASE_SHMS", "COPACK_HOLD_RELOAD_S_PER_BLOCK",
+                    "COPACK_C_OOM_SCORE_ADJ", "COPACK_C_SERVERS_FILE", "COPACK_C_PROBE", "COPACK_C_PROBE_ONLY")
+# The scripted probe of the smoke. Its prompts are the filler text of each step's seed and size. The sizes are
+# set, not measured. The filler makes about one server token for each 1.56 characters (an estimate), so a
+# prompt of 30,400 characters is at most 20,000 server tokens at the fleets' 1.52 characters a token, under the
+# servers' 28,672. A block holds 256 tokens: the GPU cache holds 293 blocks (75,008 tokens), the 3 GiB tier 219
+# (56,064) and the 16 GiB tier 299,520 tokens. Six fills (120,000 tokens) push the prompt out of the GPU cache
+# and leave it in the 16 GiB tier; ten fills push it out of the 3 GiB tier too. Each answer's cached_tokens
+# shows whether its case held. shortcut: sizes from an estimate of the token unit; the smoke's probe
+# rows show the real counts, and a size moves here if they do not agree with the cases.
+C8_PROBE_CHARS = 30400
+C8_PROBE_MAX_TOKENS = 16
+C8_PROBE_FILL = 6  # fills that push the probe prompt out of the GPU cache into the 16 GiB tier
+C8_PROBE_FILL_SMALL = 10  # fills that push it out of the GPU cache and out of the 3 GiB tier
+C8_PROBE_ROUNDS = 3  # three CPU-tier hits for the median of the 10% rule
+C8_PROBE_SMALL_ROUNDS = 1  # one miss of the small tier, inside the step's 6.5 minutes
+C8_PROBE_SEED = 5000
+C8_PROBE_BUSY_AFTER_S = 300.0  # the busy probe starts when every session of the busy servers has started
+C8_RESTART_CHARS = 2000
+C8_RESTART_SEED = 7000
+# The probe's own server: one server with no file tier and a 16 GiB tier. It runs vLLM's LRU order
+# (lru_logged), so that which blocks leave each cache follows from the sizes above and from no phase table.
+C8_PROBE_SERVER = {"rule": "lru_logged", "tier_bytes": C8_BIG_TIER, "file_tier": 0}
+
+
+def c8_conditions(corrected: str, tier2: int = C8_BIG_TIER) -> tuple[dict, ...]:
+    """The eight conditions. Condition 5 is the corrected order, or ttl_hold with a file tier without it.
+    Conditions 0 and 1 have the 3 GiB tier, conditions 2 to 7 the second tier `tier2` (16 GiB by default)."""
+    if corrected not in C8_CORRECTED_ORDERS:
+        raise ValueError(f"the corrected order is {' or '.join(C8_CORRECTED_ORDERS)}, got '{corrected}'")
+
+    def cond(rule: str, tier: int, file_tier: int) -> dict:
+        return {"rule": rule, "tier_bytes": tier, "file_tier": file_tier}
+
+    five = cond("think_as_acting", tier2, 0) if corrected == "think_as_acting" else cond("ttl_hold", tier2, 1)
+    return (cond("phase_eta_v1", C8_SMALL_TIER, 0), cond("lru_logged", C8_SMALL_TIER, 0),
+            cond("phase_eta_v1", tier2, 0), cond("lru_logged", tier2, 0), cond("ttl_hold", tier2, 0),
+            five, cond("phase_eta_v1", tier2, 1), cond("lru_logged", tier2, 1))
+
+
+def c8_square(seed: int) -> tuple[list[int], list[int]]:
+    """A launch's square from two string-seeded draws of its seed: (perm, order).
+
+    In cell c, server g runs condition perm[(g + c) % 8]. The cells run in the order `order`: order[k] is the
+    cell that runs at place k.
+    """
+    perm, order = list(range(C8_SERVERS)), list(range(C8_SERVERS))
+    random.Random(f"{seed}:conditions").shuffle(perm)
+    random.Random(f"{seed}:cells").shuffle(order)
+    return perm, order
+
+
+def c8_spec(server: int, condition: int | None, values: dict, sessions: int) -> dict:
+    return {"server": server, "condition": condition, "rule": values["rule"], "tier_bytes": values["tier_bytes"],
+            "file_tier": values["file_tier"], "sessions": sessions}
+
+
+def c8_call(plan: str, kind: str, seed: int, order: int, step: str, specs: list[dict], *, cell: int | None = None,
+            probe: dict | None = None) -> dict:
+    fleet = C8_FLEET_EXPERIMENT.get(kind)
+    return {"plan": plan, "kind": kind, "seed": seed, "cell": cell, "order": order, "step": step, "fleet": fleet,
+            "sessions": sum(s["sessions"] for s in specs), "horizon_s": C8_HORIZON_S if fleet else None,
+            "servers": specs, "probe": probe}
+
+
+def c8_plan(seed: int, corrected: str, group: int = C8_GROUP_SESSIONS, tier2: int = C8_BIG_TIER) -> list[dict]:
+    """The eight cells of a launch, in their run order. Each server gets `group` sessions."""
+    perm, order = c8_square(seed)
+    conds = c8_conditions(corrected, tier2)
+    return [c8_call("c8", "cell", seed, place, f"{place:02d}",
+                    [c8_spec(g, perm[(g + c) % C8_SERVERS], conds[perm[(g + c) % C8_SERVERS]], group)
+                     for g in range(C8_SERVERS)], cell=c)
+            for place, c in enumerate(order)]
+
+
+def c8_probe_steps(server: int, small: bool) -> list[dict]:
+    """The probe's steps on one server. Each round: a miss, a GPU hit, the fills, a CPU-tier hit. With a tier too
+    small to hold the prompt: a miss, the fills, and the prompt again, a miss of the small tier."""
+    steps: list[dict] = []
+    for r in range(C8_PROBE_SMALL_ROUNDS if small else C8_PROBE_ROUNDS):
+        seed = C8_PROBE_SEED + 100 * r + (50 if small else 0)
+        fills = C8_PROBE_FILL_SMALL if small else C8_PROBE_FILL
+        cases = [("miss", seed)] + ([] if small else [("gpu_hit", seed)]) + \
+            [("fill", seed + 1 + k) for k in range(fills)] + [("miss_small_tier" if small else "cpu_hit", seed)]
+        steps += [{"step": len(steps) + i, "server": server, "case": case, "seed": s, "prompt_chars": C8_PROBE_CHARS,
+                   "max_tokens": C8_PROBE_MAX_TOKENS} for i, (case, s) in enumerate(cases)]
+    return steps
+
+
+def c8_smoke_calls(text: str | None) -> tuple[str, ...]:
+    """The steps of --smoke-calls: names of the smoke's steps with commas between them, each once, in the plan's
+    order. None is every step. Raises ValueError with the reason."""
+    if text is None:
+        return C8_SMOKE_STEPS
+    names = text.split(",")
+    known = ", ".join(C8_SMOKE_STEPS)
+    for name in names:
+        if name not in C8_SMOKE_STEPS:
+            raise ValueError(f"--smoke-calls: '{name}' is no step of the smoke ({known})")
+    if len(set(names)) != len(names):
+        twice = sorted({n for n in names if names.count(n) > 1})
+        raise ValueError(f"--smoke-calls names {', '.join(twice)} more than once: each step runs at most once")
+    if names != [n for n in C8_SMOKE_STEPS if n in names]:
+        raise ValueError(f"--smoke-calls '{text}' is not in the plan's order ({known})")
+    return tuple(names)
+
+
+def c8_smoke_plan(seed: int, corrected: str, group: int = C8_GROUP_SESSIONS, tier2: int = C8_BIG_TIER,
+                  steps: tuple[str, ...] = C8_SMOKE_STEPS) -> list[dict]:
+    """The smoke's calls in their order: the full cell, the restart step, the probe alone (two calls: the
+    16 GiB tier, then the 3 GiB tier after a restart), and the probe beside seven busy servers. Only the steps
+    of `steps` run, and a call's `order` is its place among them.
+
+    The full cell runs all eight conditions: server g runs condition g. The restart step starts that layout
+    again with one short prompt for each server and no harness. The probe's own server keeps its 16 GiB tier
+    whatever `tier2` is, so that its sizes hold.
+    """
+    conds = c8_conditions(corrected, tier2)
+    full = [c8_spec(g, g, conds[g], group) for g in range(C8_SERVERS)]
+    restart = [dict(s, sessions=0) for s in full]
+    hello = [{"step": g, "server": g, "case": "miss", "seed": C8_RESTART_SEED + g, "prompt_chars": C8_RESTART_CHARS,
+              "max_tokens": 1} for g in range(C8_SERVERS)]
+    alone = [c8_spec(0, None, C8_PROBE_SERVER, 0)]
+    small = [c8_spec(0, None, dict(C8_PROBE_SERVER, tier_bytes=C8_SMALL_TIER), 0)]
+    busy = alone + [c8_spec(g, None, conds[g], group) for g in range(1, C8_SERVERS)]
+    every = [
+        c8_call("c8-smoke", "smoke_full", seed, 0, "full", full),
+        c8_call("c8-smoke", "smoke_restart", seed, 1, "restart", restart, probe={"start_after_s": 0.0, "steps": hello}),
+        c8_call("c8-smoke", "smoke_probe_alone", seed, 2, "probe_alonea", alone,
+                probe={"start_after_s": 0.0, "steps": c8_probe_steps(0, small=False)}),
+        c8_call("c8-smoke", "smoke_probe_alone", seed, 3, "probe_aloneb", small,
+                probe={"start_after_s": 0.0, "steps": c8_probe_steps(0, small=True)}),
+        c8_call("c8-smoke", "smoke_probe_busy", seed, 4, "probe_busy", busy,
+                probe={"start_after_s": C8_PROBE_BUSY_AFTER_S, "steps": c8_probe_steps(0, small=False)}),
+    ]
+    return [dict(call, order=place) for place, call in enumerate(c for c in every if c["step"] in steps)]
+
+
+def c8_lane_n(call: dict) -> int:
+    """The lane's one fleet size: the call's sessions, or for a call with no harness its count of servers."""
+    return call["sessions"] if call["fleet"] else len(call["servers"])
+
+
+def c8_servers(call: dict, tag: str, n: int, raw: Path, runtime: str) -> list[dict]:
+    """The servers file's list, in index order. The lane's lists are made from this one list."""
+    out = []
+    for s in sorted(call["servers"], key=lambda s: s["server"]):
+        i = s["server"]
+        out.append({"server": i, "gpu": i, "port": C8_BASE_PORT + i, "base_url": f"http://127.0.0.1:{C8_BASE_PORT + i}",
+                    "condition": s["condition"], "rule": s["rule"], "tier_bytes": s["tier_bytes"],
+                    "file_tier": s["file_tier"], "sessions": s["sessions"], "kv_dir": f"{C8_KV_ROOT}/s{i}",
+                    "phase_shm": C8_SHM_FORM.format(i=i), "server_log": str(raw / f"vllm_fc_pathfinder_{tag}_n{n}_s{i}.log"),
+                    "stats_file": str(raw / f"stats_fc_pathfinder_{runtime}_{tag}_s{i}.json")})
+    return out
+
+
+C8_SERVER_PATH_KEYS = ("base_url", "kv_dir", "phase_shm", "server_log", "stats_file")
+
+
+def c8_lane_lists(servers: list[dict]) -> dict:
+    """The lane's lists of a call, one entry for each server of the servers file, in its order."""
+    def join(key: str) -> str:
+        return ",".join(str(s[key]) for s in servers)
+
+    return {"COPACK_C_GPUS": join("gpu"), "COPACK_C_PORTS": join("port"), "COPACK_C_RULES": join("rule"),
+            "COPACK_C_TIER_BYTES": join("tier_bytes"), "COPACK_C_FILE_TIER": join("file_tier"),
+            "COPACK_C_KV_DIRS": join("kv_dir"), "COPACK_C_PHASE_SHMS": join("phase_shm")}
+
+
+def c8_server_max_mb(own_mb: float, servers: list[dict]) -> int:
+    """memory.max of the group `server` in MiB: for each server its own memory at its start, its CPU tier, and
+    1 GiB, as E1's rule for one server (server_max_mb)."""
+    return int(len(servers) * (own_mb + E1_SERVER_SPARE_MB) + sum(s["tier_bytes"] for s in servers) / MIB + 0.999)
+
+
+def c8_seed_problem(plan: str, seeds: list[int]) -> str:
+    if plan == "c8" and (len(seeds) != 1 or seeds[0] not in C8_SEEDS):
+        return (f"--plan c8 runs one seed a call: 2001 (launch 1), 2002 (launch 2) or 2003 (a replacement launch); "
+                f"got {','.join(map(str, seeds))}")
+    if plan == "c8-smoke" and seeds != [C8_SMOKE_SEED]:
+        return f"--plan c8-smoke runs the seed {C8_SMOKE_SEED} only; got {','.join(map(str, seeds))}"
+    return ""
+
+
+def c8_cut_24(commands: list[dict], fleet: dict | None, servers: list[dict]) -> tuple[int, list]:
+    """The cut to 24 sessions of the smoke's full cell: 1 when the p95 offer lateness of the tool
+    commands of any server's sessions is above E1's limit, or cannot be read. E1's own functions read it.
+    Returns (cut, the p95 of each server in index order), the second for tests only: no line prints it."""
+    agents = [str(a.get("agent_id")) for a in (fleet or {}).get("agents", [])]
+    p95s, start = [], 0
+    for s in servers:
+        ids = set(agents[start:start + s["sessions"]])
+        start += s["sessions"]
+        p95s.append(nearest_rank(offer_lateness_ms([r for r in commands if r.get("agent_id") in ids]), 0.95))
+    return int(any(p is None or p > E1_T4_LATE_P95_MS for p in p95s)), p95s
+
+
+# The host sampler: one row each second, from the lane's start file to its stop file.
+C8_HOST_COLUMNS = ("schema", "sample_mono_ms", "mem_available_mb", "shm_size_mb", "shm_used_mb", "guest_rss_max_mb",
+                   "guests", "pswpout", "array_total_mb", "array_used_mb",
+                   *(f"server_mem_mb_s{i}" for i in range(C8_SERVERS)), *(f"kv_dir_mb_s{i}" for i in range(C8_SERVERS)))
+
+
+def guest_rss_kb(proc_root: Path) -> list[int]:
+    """VmRSS in KiB of each Firecracker process (comm `firecracker`)."""
+    out = []
+    try:
+        entries = [e for e in os.listdir(proc_root) if e.isdigit()]
+    except OSError:
+        return out
+    for entry in entries:
+        try:
+            if Path(proc_root, entry, "comm").read_text(encoding="utf-8").strip() != "firecracker":
+                continue
+            for line in Path(proc_root, entry, "status").read_text(encoding="utf-8").splitlines():
+                if line.startswith("VmRSS:"):
+                    out.append(int(line.split()[1]))
+                    break
+        except (OSError, ValueError, IndexError):
+            pass  # a process that ended between the list and the read
+    return out
+
+
+def _mb(n_bytes: int | None) -> float | str:
+    return "" if n_bytes is None else round(n_bytes / MIB, 1)
+
+
+def c8_host_sample(proc_root: Path, shm_mount: Path, drive_mount: Path, server_groups: dict[int, Path],
+                   kv_dirs: dict[int, Path]) -> dict:
+    """One row of host.csv. A value that was not read is the empty string."""
+    info = host_meminfo(proc_root)
+    row = {"schema": C8_HOST_SCHEMA, "sample_mono_ms": mono_ms(time.monotonic_ns()),
+           "mem_available_mb": _mb(info.get("MemAvailable"))}
+    for prefix, mount in (("shm", shm_mount), ("array", drive_mount)):
+        try:
+            usage = shutil.disk_usage(mount)
+            size, used = usage.total, usage.used
+        except OSError:
+            size = used = None
+        row[f"{prefix}_{'size' if prefix == 'shm' else 'total'}_mb"], row[f"{prefix}_used_mb"] = _mb(size), _mb(used)
+    rss = guest_rss_kb(proc_root)
+    row.update({"guest_rss_max_mb": round(max(rss) / 1024, 1) if rss else "", "guests": len(rss),
+                "pswpout": read_pswpout(proc_root)})
+    for i in range(C8_SERVERS):
+        try:
+            current = int(Path(server_groups[i], "memory.current").read_text(encoding="utf-8").strip())
+        except (KeyError, OSError, ValueError):
+            current = None
+        row[f"server_mem_mb_s{i}"] = _mb(current)
+        row[f"kv_dir_mb_s{i}"] = _mb(folder_bytes(kv_dirs[i])) if i in kv_dirs else ""
+    if row["pswpout"] is None:
+        row["pswpout"] = ""
+    return {k: row[k] for k in C8_HOST_COLUMNS}
+
+
+def watch_host(start_file: Path, stop_file: Path, done: threading.Event, csv_path: Path, out: dict, sample,
+               period_s: float = 1.0) -> None:
+    """Between the lane's start file and its stop file, every `period_s`: one row of `sample()` into host.csv."""
+    rows: list[dict] = []
+    while not done.is_set() and not start_file.exists():
+        time.sleep(0.02)
+    if start_file.exists():
+        while True:
+            t = time.monotonic()
+            rows.append(sample())
+            if done.is_set() or stop_file.exists():
+                break
+            done.wait(max(0.0, period_s - (time.monotonic() - t)))
+    try:
+        with csv_path.open("w", newline="", encoding="utf-8") as f:
+            w = csv.DictWriter(f, fieldnames=C8_HOST_COLUMNS)
+            w.writeheader()
+            w.writerows(rows)
+        written = csv_path.name
+    except OSError:
+        written = ""
+
+    def values(key: str) -> list[float]:
+        return [float(r[key]) for r in rows if r.get(key) not in ("", None)]
+
+    swaps, avail, rss, shm = values("pswpout"), values("mem_available_mb"), values("guest_rss_max_mb"), values("shm_used_mb")
+    out.update({"host_samples": len(rows), "host_file": written,
+                "pswpout_delta": int(swaps[-1] - swaps[0]) if swaps else None,
+                "mem_available_low_mb": min(avail) if avail else "", "guest_rss_max_mb": max(rss) if rss else "",
+                "shm_used_peak_mb": max(shm) if shm else ""})
+
+
+def read_oom_kill_count(proc_root: Path) -> int | None:
+    """The count of processes that the kernel's OOM killer ended since the boot (oom_kill of /proc/vmstat).
+    None when the file or the line cannot be read."""
+    try:
+        for line in Path(proc_root, "vmstat").read_text(encoding="utf-8").splitlines():
+            key, _, value = line.partition(" ")
+            if key == "oom_kill":
+                return int(value)
+    except (OSError, ValueError):
+        pass
+    return None
+
+
+def c8_other_rules(servers: list[dict], raw: Path, hold: str = C8_HOLD_RELOAD_S_PER_BLOCK) -> list[str]:
+    """The servers whose stats file does not show the rule that the call names for them, each as a few words:
+    the file's `mode` is another rule, or the file is missing or cannot be read. A ttl_hold server's file also
+    shows ttl_hold's constant as the lane was given it (`hold`): a file with no value or another value counts."""
+    out = []
+    for s in servers:
+        stats = read_json(raw / Path(s["stats_file"]).name)
+        # A file that holds JSON and no object (a list, a text, a number) shows no rule, as a file that is
+        # missing, empty or cut does.
+        if not isinstance(stats, dict) or not stats:
+            out.append(f"s{s['server']} has no stats file that can be read")
+        elif stats.get("mode") != s["rule"]:
+            out.append(f"s{s['server']} shows {stats.get('mode') or 'no rule'} and the cell names {s['rule']}")
+        elif s["rule"] == "ttl_hold" and stats.get("hold_reload_s_per_block") != float(hold):
+            got = stats.get("hold_reload_s_per_block")
+            out.append(f"s{s['server']} ran ttl_hold with the constant {'none' if got is None else got} and the lane "
+                       f"was given {hold}")
+    return out
+
+
+def c8_void(harness_row: dict | None, code: int, cut: bool, *, harness: bool, expect_sha: str, disk: str = "",
+            swap_total_mb: float | None = None, probe: bool = False, probe_rows: bool = True,
+            pswpout_delta: int | None = None, oom_kill_delta: int | None = None,
+            other_rule: list[str] | None = None) -> list[str]:
+    """Why a call of test C is void. A lost session is a result: the
+    analysis reads it. A void cell makes every pair void that has a server-cell in it; the analysis applies that."""
+    why = [disk] if disk else []
+    if harness and harness_row is None:
+        why.append(f"no row of the harness; exit code {code}")
+    elif code != 0:
+        why.append(f"exit code {code}")
+    if cut:
+        why.append("the call of the lane was cut")
+    if harness_row is not None:
+        if harness_row.get("end_cause") == "disk_full":
+            why.append("the harness's row has the end cause disk_full: the drive array was full during the cell")
+        ran = str(harness_row.get("kv_gc_on", "")).strip()
+        if ran != "0":
+            why.append("the collector of KV files was asked off (COPACK_KV_GC), and the harness's row "
+                       + (f"has kv_gc_on {ran}: the collector ran in the cell" if ran
+                          else "does not say that it was off (no kv_gc_on)"))
+        deleted = _int(harness_row, "kv_gc_files_deleted")
+        if deleted is None or deleted > 0:
+            why.append("the harness's row " + ("gives no kv_gc_files_deleted" if deleted is None
+                                               else f"has kv_gc_files_deleted {deleted}: KV files were deleted"))
+        if expect_sha and harness_row.get("workload_sha") != expect_sha:
+            why.append(f"the row's workload_sha is {harness_row.get('workload_sha') or 'empty'}, the planned fleet "
+                       f"file's {expect_sha}")
+        if harness_row.get("sandbox_mode") != C8_SANDBOX_MODE:
+            why.append(f"the row's sandbox_mode is {harness_row.get('sandbox_mode') or 'empty'}, the overlay's "
+                       f"{C8_SANDBOX_MODE}")
+    if swap_total_mb is not None and swap_total_mb > 0:
+        why.append(f"SwapTotal was {swap_total_mb:g} MiB at the cell's start: a C cell runs with no swap")
+    if pswpout_delta is not None and pswpout_delta > 0:
+        why.append(f"pswpout grew by {pswpout_delta} pages during the cell: a C cell swaps nothing out")
+    if oom_kill_delta is not None and oom_kill_delta > 0:
+        why.append(f"oom_kill grew by {oom_kill_delta} during the call: the kernel's OOM killer ended a process on "
+                   "the host")
+    if probe and not probe_rows:
+        why.append("the probe wrote no rows (its rows file is missing)")
+    if other_rule:
+        why.append("a server's stats file does not show the rule that the cell names: " + ", ".join(other_rule))
+    return why
+
+
+C8_COLUMNS = ("c8_plan", "c8_kind", "c8_step", "c8_cell", "c8_order", "corrected_order", "c8_servers", "server_max_mb",
+              "swap_total_mb", "pswpout_delta", "host_samples", "mem_available_low_mb", "guest_rss_max_mb",
+              "shm_used_peak_mb", "start_s", "stop_s", "empty_s", "cut_24", "run_id", "void", "void_because", "cell_dir",
+              "kv_gc_asked", "kv_gc_on", "kv_gc_files_deleted", "nvme_used_pct", "lost_sessions", "disk_total_mb",
+              "disk_free_before_mb", "disk_adds_kv_mb", "disk_free_after_pct", "disk_free_low_pct", "disk_readings",
+              "disk_read_failures", "oom_kill_delta", "smoke_calls")
+C8_ROW_COLUMNS = (*ROW_COLUMNS, *C8_COLUMNS)
+
+
+def c8_servers_text(specs: list[dict]) -> str:
+    """The servers of a call in one cell of the rows file: s<i>:c<condition>:<rule>:<tier MiB>:<file tier>:<sessions>."""
+    return " ".join(f"s{s['server']}:c{'-' if s['condition'] is None else s['condition']}:{s['rule']}:"
+                    f"{s['tier_bytes'] // MIB}:{s['file_tier']}:{s['sessions']}" for s in specs)
+
+
+def append_c8_row(path: Path, row: dict) -> None:
+    new = not path.exists()
+    with path.open("a", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=C8_ROW_COLUMNS, extrasaction="ignore")
+        if new:
+            w.writeheader()
+        w.writerow({k: row.get(k, "") for k in C8_ROW_COLUMNS})
+
+
+class C8Run(Run):
+    """One launch of test C (--plan c8: the eight cells of one square) or its smoke (--plan c8-smoke)."""
+
+    def __init__(self, args, seeds: list[int]) -> None:
+        super().__init__(args, seeds, {})
+        self.smoke = args.plan == "c8-smoke"
+        kind = "c8_smoke" if self.smoke else "c8"
+        self.rows_file = args.results_dir / args.experiment_id / f"one_host_{kind}_rows_{self.stamp}.csv"
+        self.server_start_mb: float | None = args.server_start_mb
+        self.guest_image: str | None = None
+        self.voids_in_a_row = 0
+        self.void_cells: list[str] = []
+        self._table: list[dict] | None = None
+        self.read_disk = lambda: disk_space(str(args.drive_mount))
+        self.limit_floor_s = 0.0  # the least time limit of the call that runs now (call_floor_s)
+
+    def plan_of(self, seed: int) -> list[dict]:
+        if self.smoke:
+            return c8_smoke_plan(seed, self.args.corrected_order, self.args.group_sessions, self.tier2,
+                                 self.args.smoke_calls)
+        return c8_plan(seed, self.args.corrected_order, self.args.group_sessions, self.tier2)
+
+    def limit(self, slot_s: float) -> float:
+        """The time limit of one call of the lane: its slot times the factor, for a call with no fleet file at
+        least its slot plus the room for a slow start of the servers, and never past the hard end."""
+        limit = max(slot_s * self.args.slot_limit_factor, self.limit_floor_s)
+        if self.args.end_by is not None:
+            limit = min(limit, (self.args.end_by - dt.datetime.now(dt.timezone.utc)).total_seconds())
+        return max(1.0, limit)
+
+    def call_floor_s(self, call: dict) -> float:
+        """The least time limit of a call: for a call with no fleet file its slot plus the room for a slow start."""
+        return 0.0 if call["fleet"] else self.call_slot(call) + C8_NO_FLEET_EXTRA_S
+
+    @property
+    def tier2(self) -> int:
+        return self.args.tier2_gib * GIB
+
+    def tag(self, call: dict) -> str:
+        if call["plan"] == "c8":
+            return f"oh_{self.stamp}_s{call['seed']}_c8_{call['order']:02d}_n{c8_lane_n(call)}"
+        return f"oh_{self.stamp}_s{call['seed']}_c8s_{call['step']}_n{c8_lane_n(call)}"
+
+    def table(self) -> list[dict]:
+        if self._table is None:
+            self._table = read_fleets_table(self.args.fleets_table)
+        return self._table
+
+    def fleet_of_call(self, call: dict) -> dict | None:
+        """The table's line of the call's fleet file, with its path. None for a call with no fleet file.
+        Raises ValueError or OSError."""
+        if not call["fleet"]:
+            return None
+        line = fleet_of_seed(self.table(), call["seed"], call["sessions"], experiment=call["fleet"],
+                             horizon_s=call["horizon_s"])
+        return dict(line, path=(self.args.fleet_dir or Path("<fleet-dir>")) / f"{line['workload_id']}.json")
+
+    def call_slot(self, call: dict) -> float:
+        return (call["horizon_s"] or C8_STEP_S) + E1_CELL_OVERHEAD_S
+
+    def server_max(self, call: dict) -> str:
+        """memory.max of `server` by the rule, or "max" until a server's own memory is known."""
+        return "max" if self.server_start_mb is None else str(c8_server_max_mb(self.server_start_mb, call["servers"]))
+
+    def own_checks(self) -> list[str]:
+        args, bad = self.args, host_checks(self.args)
+        if args.experiment_id != C8_EXPERIMENT_IDS[args.plan]:
+            bad.append(f"--experiment-id '{args.experiment_id}' is not the id of --plan {args.plan}, which writes "
+                       f"under {C8_EXPERIMENT_IDS[args.plan]} only")
+        if args.harness != "replay":
+            bad.append(f"--plan {args.plan} needs --harness replay: C's cells are fleet files of the fleet harness")
+        if args.fleet_dir is None:
+            bad.append(f"--plan {args.plan} needs --fleet-dir, the folder of the built fleet files")
+        if args.build_fleets is not None:
+            bad.append(f"--plan {args.plan} builds no fleet file: C's files are built and checked by the fleets build "
+                       f"(benchmarks/trace_replay), and the run reads them through {args.fleets_table}")
+        for word in kv_gc_words(args.all_cells_args):
+            bad.append(f"--all-cells-args holds '{word}', the harness's option --kv-gc: a C cell runs with the "
+                       f"collector of KV files {E1_KV_GC} (COPACK_KV_GC), and no cell may change that")
+        overlay = OVERLAY_DIR / C8_OVERLAY
+        if read_json(overlay).get("sandbox_mode") != C8_SANDBOX_MODE:
+            bad.append(f"the overlay file {overlay} is missing or its sandbox_mode is not {C8_SANDBOX_MODE}")
+        bad += self.fleet_checks()
+        folder = args.results_dir / args.experiment_id
+        left = sorted(folder.iterdir()) if folder.is_dir() else []
+        if left:
+            bad.append(f"the results folder {folder} holds {left[0].name}: a C run writes into a folder of its own. "
+                       "Give another --results-dir or move the files away")
+        return bad + run_checks(args)
+
+    def fleet_checks(self) -> list[str]:
+        """Every call with a fleet file has its line in the table, the file, its checksum and its session count."""
+        bad, seen = [], set()
+        for seed in self.seeds:
+            for call in self.plan_of(seed):
+                key = (call["fleet"], call["sessions"], seed)
+                if not call["fleet"] or key in seen:
+                    continue
+                seen.add(key)
+                try:
+                    fleet = self.fleet_of_call(call)
+                    data = fleet["path"].read_bytes()
+                    got = hashlib.sha256(data).hexdigest()
+                    if got != fleet["sha256"]:
+                        bad.append(f"the fleet file {fleet['path']} has the checksum {got[:16]}..., and the table "
+                                   f"{self.args.fleets_table} has {fleet['sha256'][:16]}... for it")
+                    elif len(json.loads(data)["agents"]) != call["sessions"]:
+                        bad.append(f"the fleet file {fleet['path']} does not hold {call['sessions']} sessions")
+                except (OSError, ValueError, KeyError, TypeError) as exc:
+                    bad.append(f"the fleet file of seed {seed}, {call['fleet']} with {call['sessions']} sessions: {exc}")
+        return bad
+
+    def call_env(self, call: dict, fleet: dict | None) -> tuple[dict, list[dict]]:
+        """The switches of one call of the lane, and the servers file's list that its lists come from."""
+        args, tag, n = self.args, self.tag(call), c8_lane_n(call)
+        raw = self.raw(args.experiment_id)
+        servers = c8_servers(call, tag, n, raw, args.runtime)
+        extra = " ".join(x for x in (args.all_cells_args.replace("{seed}", str(call["seed"])),
+                                     f"--wake-limit-s {E1_WAKE_LIMIT_S} --command-limit-s {E1_COMMAND_LIMIT_S}") if x)
+        env = lane_env(args, seed=call["seed"], experiment_id=args.experiment_id, tag=tag, cap_mb=C8_SB_CAP_MB,
+                       tier_bytes=C8_CPU_KV_BYTES,
+                       cell={"mode": "delta", "evict": "per_server", "sched": "fcfs", "overlay": "", "gate": 0},
+                       extra=extra, fleet_file=str(fleet["path"]) if fleet else "")
+        env.update({"COPACK_E1": "1", "COPACK_C": "1", "COPACK_SERVER_MAX_MB": self.server_max(call),
+                    "COPACK_KV_GC": E1_KV_GC, "COPACK_REAL_AGENTS": str(n),
+                    "COPACK_FC_CONFIG": str(OVERLAY_DIR / C8_OVERLAY), "COPACK_PARENT_CGROUP": args.parent_cgroup,
+                    "COPACK_HOLD_RELOAD_S_PER_BLOCK": C8_HOLD_RELOAD_S_PER_BLOCK,
+                    "COPACK_C_OOM_SCORE_ADJ": str(C8_OOM_SCORE_ADJ),
+                    "COPACK_C_SERVERS_FILE": str(raw / f"c8_servers_{tag}.json"), **c8_lane_lists(servers)})
+        if call["probe"] is not None:
+            env.update({"COPACK_C_PROBE": str(raw / f"c8_probe_prompts_{tag}.json"),
+                        "COPACK_C_PROBE_ONLY": "0" if call["fleet"] else "1"})
+        if self.guest_image is None:
+            env["COPACK_E1_BUILD_GUEST"] = "1"  # the first call of the run builds the guest image, once
+        return env, servers
+
+    def check_kinds(self) -> list[tuple[str, dict, int]]:
+        """The lane's checks: the first cell of c8, or every call of the smoke (their lists differ)."""
+        calls = self.plan_of(self.seeds[0])
+        kinds = []
+        for call in calls if self.smoke else calls[:1]:
+            try:
+                fleet = self.fleet_of_call(call)
+            except (OSError, ValueError):
+                fleet = None
+            env, _ = self.call_env(call, fleet)
+            kinds.append((f"the {call['kind']} call {call['step']}", env, c8_lane_n(call)))
+        return kinds[:1] + [(label, {k: v for k, v in env.items() if k != "COPACK_E1_BUILD_GUEST"}, n)
+                            for label, env, n in kinds[1:]]
+
+    def row_of(self, call: dict) -> dict:
+        return {"experiment_id": self.args.experiment_id, "seed": call["seed"], "cell": f"C8_{call['step']}",
+                "attempt": 1, "cell_order": call["order"], "harness": self.args.harness, "c8_plan": call["plan"],
+                "c8_kind": call["kind"], "c8_step": call["step"], "c8_cell": "" if call["cell"] is None else call["cell"],
+                "c8_order": call["order"], "corrected_order": self.args.corrected_order,
+                "c8_servers": c8_servers_text(call["servers"]), "slot_s": self.call_slot(call), "kv_gc_asked": E1_KV_GC,
+                "smoke_calls": ",".join(self.args.smoke_calls) if self.smoke else ""}
+
+    def own_memory_mb(self, tag: str, n: int, servers: list[dict]) -> float | None:
+        """The largest own memory at the start over the call's servers, from the lane's memory files: memory.current minus shmem, in MiB."""
+        got = []
+        for s in servers:
+            try:
+                current, shmem = (int(x) for x in (self.raw(self.args.experiment_id) /
+                                                   f"server_memory_{tag}_n{n}_s{s['server']}.txt")
+                                  .read_text(encoding="utf-8").split()[:2])
+                got.append((current - shmem) / 1024)
+            except (OSError, ValueError):
+                pass
+        return round(max(got), 1) if got else None
+
+    def run_call(self, call: dict) -> dict:
+        args = self.args
+        fleet = self.fleet_of_call(call)
+        n, tag = c8_lane_n(call), self.tag(call)
+        raw = self.raw(args.experiment_id)
+        env, servers = self.call_env(call, fleet)
+        row = self.row_of(call)
+        print(f"=== C8 SEED {call['seed']} {call['kind']} {call['step']} (place {call['order']}"
+              + ("" if call["cell"] is None else f", cell {call['cell']}") + f"): {len(servers)} servers, "
+              f"{call['sessions']} sessions ===", flush=True)
+        # The disk rule before the call: the KV folders of the file-tier servers grow at most this much.
+        kv = sum(s["sessions"] for s in servers if s["file_tier"]) * args.disk_kv_mib_s * (call["horizon_s"] or 0.0)
+        space = self.read_disk()
+        after, no_room = e1_disk_start(space, kv, args.disk_min_free_pct)
+        row.update({"disk_total_mb": "" if space is None else round(space[0] / MIB, 1),
+                    "disk_free_before_mb": "" if space is None else round(space[1] / MIB, 1),
+                    "disk_adds_kv_mb": round(kv, 1), "disk_free_after_pct": "" if after is None else round(after, 2)})
+        raw.mkdir(parents=True, exist_ok=True)  # the lane's raw folder: the servers file goes there before the call
+        info = host_meminfo(args.proc_root)
+        swap_mb = round(info["SwapTotal"] / MIB, 1) if "SwapTotal" in info else None
+        harness_row, host, times, probe_rows = None, {}, {}, False
+        if no_room:
+            row.update({"void": 1, "void_because": no_room, "run_tag": tag, "asked_agents": n,
+                        "fleet_file": Path(env.get("COPACK_FLEET_FILE", "")).name})
+            print(f"C8 {call['step']}: VOID, NOT STARTED: {no_room}. It does not run again.")
+        else:
+            (raw / f"c8_servers_{tag}.json").write_text(json.dumps({"schema": C8_SERVERS_SCHEMA, "servers": servers},
+                                                                   indent=1) + "\n", encoding="utf-8")
+            if call["probe"] is not None:
+                (raw / f"c8_probe_prompts_{tag}.json").write_text(json.dumps(
+                    {"schema": C8_PROBE_SCHEMA, **call["probe"]}, indent=1) + "\n", encoding="utf-8")
+            harness_row, code, host, disk = self.watched_call(env, n, row, call, fleet, servers)
+            times = read_json(raw / f"c8_times_{tag}_n{n}.json")
+            probe_rows = (raw / f"c8_probe_{tag}_n{n}.csv").is_file()
+            # A cell of a launch: each server's stats file names the rule that the server ran. In the smoke's
+            # calls the rule is not read here: its report prints each server's own line.
+            other_rule = (c8_other_rules(servers, raw, env["COPACK_HOLD_RELOAD_S_PER_BLOCK"])
+                          if call["kind"] == "cell" else [])
+            if self.server_start_mb is None:
+                self.server_start_mb = self.own_memory_mb(tag, n, servers)
+            disk_why = disk.get("stopped", "")
+            if not disk_why and not disk.get("disk_readings"):
+                disk_why = (f"no read of the drive array's free space worked during the cell "
+                            f"({disk.get('disk_read_failures', 0)} failed), so the disk rule was not applied to it")
+            cut = bool(row.get("cut_for_time")) or self.signal is not None
+            why = c8_void(harness_row, code, cut, harness=bool(fleet), expect_sha=fleet["sha256"][:16] if fleet else "",
+                          disk=disk_why, swap_total_mb=swap_mb, probe=call["probe"] is not None, probe_rows=probe_rows,
+                          pswpout_delta=host.get("pswpout_delta"), oom_kill_delta=host.get("oom_kill_delta"),
+                          other_rule=other_rule)
+            row.update({k: (harness_row or {}).get(k, "") for k in ("kv_gc_on", "kv_gc_files_deleted",
+                                                                     "nvme_used_pct", "lost_sessions")})
+            row.update({k: disk.get(k, "") for k in ("disk_free_low_pct", "disk_readings", "disk_read_failures")})
+            row.update({"void": int(bool(why)), "void_because": "; ".join(why),
+                        "run_id": (harness_row or {}).get("run_id", "")})
+        row.update({"swap_total_mb": "" if swap_mb is None else swap_mb, "server_max_mb": env["COPACK_SERVER_MAX_MB"],
+                    **{k: "" if host.get(k) is None else host[k] for k in ("pswpout_delta", "host_samples",
+                                                                           "mem_available_low_mb", "guest_rss_max_mb",
+                                                                           "shm_used_peak_mb", "oom_kill_delta")},
+                    **{k: "" if times.get(k) is None else times[k] for k in ("start_s", "stop_s", "empty_s")}})
+        self.write_c8_cell(call, row, fleet, servers, host, times, swap_mb)
+        append_c8_row(self.rows_file, row)
+        self.rows.append(row)
+        self.after_row(self.rows_file)
+        self.cells_run += 0 if no_room else 1
+        if row["void"] and not (no_room and row["disk_total_mb"] != ""):
+            self.voids_in_a_row += 1
+        elif not row["void"]:
+            self.voids_in_a_row = 0
+        if row["void"]:
+            self.void_cells.append(call["step"])
+            print(f"C8 {call['step']}: VOID: {row['void_because']}. It does not run again. Void calls in a row: "
+                  f"{self.voids_in_a_row}", flush=True)
+        return row
+
+    def watched_call(self, env: dict, n: int, row: dict, call: dict, fleet: dict | None,
+                     servers: list[dict]) -> tuple[dict | None, int, dict, dict]:
+        """One call of the lane with the host sampler and the disk rule. Returns (harness row, exit code, host, disk)."""
+        args, tag = self.args, env["COPACK_RUN_TAG"]
+        raw = self.raw(args.experiment_id)
+        start, stop = raw / f"fleet_{tag}_n{n}.start", raw / f"fleet_{tag}_n{n}.stop"
+        groups = {s["server"]: args.cgroup_root / args.parent_cgroup / "server" / f"s{s['server']}" for s in servers}
+        kv_dirs = {s["server"]: Path(s["kv_dir"]) for s in servers}
+        done, host, disk = threading.Event(), {}, {}
+        self.disk_stop = ""
+
+        def stop_for_disk(why: str) -> None:
+            self.disk_stop = why  # start_lane sees it within 0.2 s and sends the lane its one TERM
+
+        def sample() -> dict:
+            return c8_host_sample(args.proc_root, args.shm_mount, Path(args.drive_mount), groups, kv_dirs)
+
+        watchers = [
+            threading.Thread(target=watch_host, daemon=True, args=(start, stop, done, raw / f"c8_host_{tag}_n{n}.csv",
+                                                                   host, sample, args.memory_sample_s)),
+            threading.Thread(target=watch_disk, daemon=True, args=(
+                self.read_disk, done, disk, args.disk_min_free_pct, args.memory_sample_s, stop_for_disk)),
+        ]
+        for w in watchers:
+            w.start()
+        planned = tool_agents = None
+        if fleet:
+            try:
+                planned, tool_agents = fleet_plan(fleet["path"])
+            except (OSError, ValueError, KeyError):
+                pass
+        self.limit_floor_s = self.call_floor_s(call)
+        oom_before = read_oom_kill_count(args.proc_root)
+        try:
+            harness_row, code = self.run_lane(env, n, row, planned=planned, slot_s=self.call_slot(call),
+                                              tool_agents=tool_agents, expect_sha=fleet["sha256"][:16] if fleet else "")
+        finally:
+            done.set()
+            for w in watchers:
+                w.join(30.0)
+            self.limit_floor_s = 0.0
+        # The OOM kills over the whole call of the lane, the servers' start and the clean-up too.
+        oom_after = read_oom_kill_count(args.proc_root)
+        host["oom_kill_delta"] = None if oom_before is None or oom_after is None else oom_after - oom_before
+        self.disk_stop = ""
+        if self.guest_image is None:
+            try:
+                self.guest_image = (raw / f"guest_image_{tag}.txt").read_text(encoding="utf-8").splitlines()[0].strip()
+            except (OSError, IndexError):
+                pass  # the call ended before the build: the next call builds
+        return harness_row, code, host, disk
+
+    def write_c8_cell(self, call: dict, row: dict, fleet: dict | None, servers: list[dict], host: dict, times: dict,
+                   swap_mb: float | None) -> None:
+        """The call's folder, <results>/<id>/cells/<run tag>/, with c8_cell.json."""
+        args = self.args
+        results, raw = args.results_dir / args.experiment_id, self.raw(args.experiment_id)
+        tag, run_id = str(row.get("run_tag") or self.tag(call)), str(row.get("run_id") or "")
+        n = c8_lane_n(call)
+        folder = results / "cells" / tag
+        folder.mkdir(parents=True, exist_ok=True)  # after the checks: run_call runs only after them
+        files: dict[str, str | None] = dict.fromkeys(C8_CELL_FILES)
+        doc = None
+        if fleet is not None:
+            shutil.copyfile(fleet["path"], folder / "fleet.json")
+            doc = read_json(folder / "fleet.json")
+        for key, source in (("row", results / str(row.get("harness_rows") or "-")),
+                            ("host", raw / str(host.get("host_file") or "-")),
+                            ("probe", raw / f"c8_probe_{tag}_n{n}.csv")):
+            if source.is_file():
+                shutil.copyfile(source, folder / C8_CELL_FILES[key])
+                files[key] = C8_CELL_FILES[key]
+        for key, copy in (("commands", copy_rows), ("parks", copy_lines), ("calls", copy_rows), ("servers", copy_rows),
+                          ("metrics", copy_rows)):
+            name = C8_CELL_FILES[key]
+            if run_id and copy(results / name, folder / name, run_id) is not None:
+                files[key] = name
+        for s in servers:  # each server's stats file of the plugin, after the servers ended
+            source = raw / Path(s["stats_file"]).name
+            if source.is_file():
+                shutil.copyfile(source, folder / f"policy_stats_s{s['server']}.json")
+        cut_24 = None
+        if call["kind"] == "smoke_full" and not row.get("void"):
+            cut_24 = c8_cut_24(read_commands(results / "commands.csv", run_id), doc, servers)[0]
+        row["cut_24"] = "" if cut_24 is None else cut_24
+        harness = {k: _int({k: row.get(k)}, k) for k in ("kv_gc_on", "kv_gc_files_deleted")}
+        meta = {
+            "schema": C8_CELL_SCHEMA, "plan": call["plan"], "kind": call["kind"], "experiment_id": args.experiment_id,
+            "seed": call["seed"], "cell": call["cell"], "order": call["order"], "corrected_order": args.corrected_order,
+            "group_sessions": args.group_sessions, "tier2_gib": args.tier2_gib,
+            "sessions": call["sessions"], "horizon_s": call["horizon_s"], "fleet_file": "fleet.json" if fleet else None,
+            "workload_id": fleet["workload_id"] if fleet else None, "workload_sha256": fleet["sha256"] if fleet else None,
+            "run_id": run_id or None, "run_tag": tag, "void": int(bool(row.get("void"))),
+            "void_because": row.get("void_because", ""),
+            "servers": [{k: v for k, v in s.items() if k not in C8_SERVER_PATH_KEYS} for s in servers],
+            **{k: times.get(k) for k in ("start_s", "ready_s", "stop_s", "empty_s")},
+            "pswpout_delta": host.get("pswpout_delta"), "swap_total_mb": swap_mb,
+            "hold_reload_s_per_block": float(C8_HOLD_RELOAD_S_PER_BLOCK), "kv_gc_asked": E1_KV_GC, **harness,
+            "disk_free_low_pct": None if row.get("disk_free_low_pct") in ("", None) else row["disk_free_low_pct"],
+            "cut_24": cut_24, "files": files,
+            # The growth of the kernel's count of OOM kills over the call (null: not read), and for a call of
+            # the smoke the steps that its run was asked for, in their order (null in a cell of a launch).
+            "oom_kill_delta": host.get("oom_kill_delta"),
+            "smoke_calls": list(args.smoke_calls) if self.smoke else None,
+        }
+        why = leak_problem(meta)
+        if why:
+            row["void"] = 1
+            row["void_because"] = "; ".join(x for x in (row.get("void_because"),
+                                                        f"the cell file breaks the leak rule: {why}") if x)
+            # What says which call the file is: the plan, the kind, the seed, the cell, the place, the servers with
+            # their tiers (the two probes alone differ in the tier only) and the run's steps.
+            keep = ("schema", "plan", "kind", "seed", "cell", "order", "run_tag", "servers", "smoke_calls")
+            if leak_problem({k: meta[k] for k in keep}):
+                keep = tuple(k for k in keep if k != "servers")
+            meta = {k: meta[k] for k in keep}
+            meta.update(void=1, void_because="the cell file broke the leak rule")
+            print(f"C8 CELL FILE REFUSED by the leak rule ({why}); the call is void", flush=True)
+        name = C8_CELL_VOID_FILE if row.get("void") else C8_CELL_FILE
+        (folder / name).write_text(json.dumps(meta, indent=1) + "\n", encoding="utf-8")
+        row["cell_dir"] = f"cells/{tag}"
+
+    def left_out_c8(self, call: dict, why: str) -> None:
+        row = self.row_of(call)
+        row["not_run_because"] = why
+        append_c8_row(self.rows_file, row)
+        print(f"NOT RUN: seed {call['seed']} C8 {call['step']}: {why}")
+
+
+def c8_order_text(calls: list[dict]) -> str:
+    return " ".join(f"{c['order']}:{c['step'] if c['cell'] is None else 'cell' + str(c['cell'])}" for c in calls)
+
+
+def run_c8_plan(run: C8Run) -> int:
+    """The calls of the launch (or of the smoke) once each, in their order. Returns the exit code."""
+    try:
+        for seed in run.seeds:
+            calls = run.plan_of(seed)
+            print(f"C8 ORDER seed {seed}: {c8_order_text(calls)}")
+            for i, call in enumerate(calls):
+                run.stop_if_signalled()
+                if run.too_late(run.call_slot(call)):
+                    end = run.args.end_by.isoformat()
+                    for rest in calls[i:]:
+                        run.left_out_c8(rest, f"the hard end time {end} leaves no slot for it")
+                    raise TimeoutError(f"the hard end time {end} leaves no slot for {call['step']} of seed {seed}")
+                run.run_call(call)
+                run.stop_if_signalled()
+                if run.voids_in_a_row >= E1_VOIDS_END_MACHINE:
+                    why = (f"{E1_VOIDS_END_MACHINE} void calls in a row ({', '.join(run.void_cells[-3:])}) end the "
+                           "machine")
+                    for rest in calls[i + 1:]:  # each call that does not run gets its row, as at the hard end
+                        run.left_out_c8(rest, why)
+                    raise StopRun(4, why)
+    except TimeoutError as exc:
+        print(f"STOPPED: {exc}.")
+        return 5
+    except StopRun as exc:
+        print(f"STOPPED: {exc}.")
+        return exc.code
+    if run.void_cells:
+        print(f"C8: ended with {len(run.void_cells)} void call(s): {', '.join(run.void_cells)}. A void cell is filled "
+              f"only by a replacement launch. Rows: {run.rows_file}")
+        return 4
+    print(f"C8: done. {run.cells_run} calls ran once each, none void. Rows: {run.rows_file}")
+    return 0
+
+
+def c8_dry_run(run: C8Run, bad: list[str]) -> int:
+    """Print every check, the square, the run order and every call with each server's GPU, port, rule, tier,
+    KV folder and file-tier switch. It makes, starts, stops and removes nothing."""
+    args = run.args
+    what = "c8, one launch of test C" if not run.smoke else "c8-smoke, the smoke of test C"
+    print(f"DRY RUN of the one-host script, plan {what}, experiment {args.experiment_id}, corrected order "
+          f"{args.corrected_order}: it prints, and it makes, starts, stops and removes nothing.")
+    for line in bad:
+        print(f"CHECK THAT A REAL RUN WOULD FAIL: {line}")
+    print(f"FLEETS TABLE: {args.fleets_table} ("
+          + ("given by --fleets-table" if args.fleets_table_given else f"the default of --plan {args.plan}") + ")")
+    conds = c8_conditions(args.corrected_order, run.tier2)
+    print(f"SESSIONS AND TIER 2: {args.group_sessions} sessions a server (--group-sessions), the tier of conditions "
+          f"2 to 7 {args.tier2_gib} GiB (--tier2-gib); conditions 0 and 1 keep {C8_SMALL_TIER // GIB} GiB and the "
+          f"probe's own server {C8_BIG_TIER // GIB} GiB")
+    print("CONDITIONS: " + "; ".join(f"{i} {c['rule']} tier {c['tier_bytes']} file tier {c['file_tier']}"
+                                     for i, c in enumerate(conds)))
+    print(f"FIXED IN EVERY CALL: one server for each GPU, each with its own rule, tier, KV folder, phase table and "
+          f"stats file; the GPU KV memory {args.kv_cache_memory} bytes; arrival order (fcfs); every LRU server loads "
+          f"the plugin (lru_logged); ttl_hold's constant {C8_HOLD_RELOAD_S_PER_BLOCK} s for every server; "
+          f"oom_score_adj {C8_OOM_SCORE_ADJ}; the sandboxes with no memory limit (the harness's cap {C8_SB_CAP_MB} MiB, "
+          f"memory.max max) and the overlay {C8_OVERLAY} (sandbox mode {C8_SANDBOX_MODE}); memory.max of `server` by "
+          "the rule (each server's own memory at its start + its tier + 1 GiB; now "
+          + ("max: no server's own memory is known yet" if run.server_start_mb is None else
+             f"from {run.server_start_mb:g} MiB a server") + f"); the collector of KV files {E1_KV_GC}; no swap; "
+          f"the harness's limits: a wake {E1_WAKE_LIMIT_S} s, a guest command {E1_COMMAND_LIMIT_S} s.")
+    print("VOID RULES: a call is void with an exit code other than 0, a cut, no row of the harness when it runs, the "
+          "disk rule, kv_gc_on other than 0, kv_gc_files_deleted above 0 or not given, the end cause disk_full, a "
+          f"fleet file or sandbox mode that is not the planned one, SwapTotal above 0 at its start, a growth of "
+          "pswpout above 0 during it, a growth of oom_kill above 0 over it, a probe with "
+          "no rows, or, in a cell of a launch, a server whose stats file shows another rule than the cell names or "
+          f"is missing, or a ttl_hold server whose stats file does not show the constant {C8_HOLD_RELOAD_S_PER_BLOCK} "
+          f"that the lane was given. A void call gets {C8_CELL_VOID_FILE} and does not run again; "
+          f"{E1_VOIDS_END_MACHINE} in a row end "
+          "the machine. A lost session is a result. The analysis voids each pair with a server-cell of a void cell.")
+    print(f"HARD END: {args.end_by.isoformat() if args.end_by else 'none given (--end-by)'}. A call starts only if its "
+          f"slot (its horizon, or {C8_STEP_S:g} s with no fleet file, + {E1_CELL_OVERHEAD_S:g} s) ends before it.")
+    no_fleet_slot = C8_STEP_S + E1_CELL_OVERHEAD_S
+    print(f"TIME LIMIT: a call is cut when it runs longer than its slot times {args.slot_limit_factor:g} "
+          f"(--slot-limit-factor). A call with no fleet file is cut no earlier than its slot + "
+          f"{C8_NO_FLEET_EXTRA_S:g} s, the room for a start of the servers of {C8_SLOW_START_S:g} s against the planned "
+          f"{C8_PLANNED_START_S:g} s: after {max(no_fleet_slot * args.slot_limit_factor, no_fleet_slot + C8_NO_FLEET_EXTRA_S):g} "
+          "s. The hard end comes before both.")
+    if run.smoke:
+        left = [s for s in C8_SMOKE_STEPS if s not in args.smoke_calls]
+        print(f"SMOKE CALLS: {','.join(args.smoke_calls)} (--smoke-calls; "
+              + (f"the smoke's steps that do not run: {', '.join(left)}" if left else "every step of the smoke") + ")")
+    for seed in run.seeds:
+        calls = run.plan_of(seed)
+        if not run.smoke:
+            perm, order = c8_square(seed)
+            print(f"SQUARE seed {seed}: the conditions' numbers from random.Random('{seed}:conditions'): perm {perm}. "
+                  "In cell c, server g runs condition perm[(g + c) % 8]")
+            for c in range(C8_SERVERS):
+                print(f"SQUARE seed {seed} cell {c}: " + " ".join(f"s{g}:{perm[(g + c) % C8_SERVERS]}"
+                                                                   for g in range(C8_SERVERS)))
+            print(f"RUN ORDER seed {seed} from random.Random('{seed}:cells'): {order} (order[k] is the cell at place k)")
+        total = 0.0
+        for call in calls:
+            try:
+                fleet = run.fleet_of_call(call)
+                where = f"fleet {fleet['workload_id']}" if fleet else "no fleet file and no harness: the probe only"
+            except (OSError, ValueError):
+                fleet, where = None, (f"fleet NOT IN THE TABLE ({call['fleet']}, {call['sessions']} sessions, "
+                                      f"seed {seed})")
+            env, servers = run.call_env(call, fleet)
+            total += run.call_slot(call)
+            print(f"C8 CALL place {call['order']} of {len(calls)} seed {seed} "
+                  + (f"cell {call['cell']}" if call["cell"] is not None else f"{call['kind']} step {call['step']}")
+                  + f" tag {env['COPACK_RUN_TAG']} "
+                  f"{call['sessions']} sessions {where} slot {run.call_slot(call):g} s")
+            for s in servers:
+                print(f"  s{s['server']}: GPU {s['gpu']} port {s['port']} condition "
+                      f"{'-' if s['condition'] is None else s['condition']} rule {s['rule']} tier {s['tier_bytes']} "
+                      f"KV folder {s['kv_dir']} file tier {s['file_tier']} phase table {s['phase_shm']} sessions "
+                      f"{s['sessions']}")
+            if call["probe"] is not None:
+                steps = call["probe"]["steps"]
+                print(f"  probe: {len(steps)} steps on server(s) {sorted({p['server'] for p in steps})}, from "
+                      f"{call['probe']['start_after_s']:g} s, cases " + " ".join(
+                          f"{p['step']}:{p['case']}:{p['seed']}:{p['prompt_chars']}" for p in steps)
+                      + (" (no harness: COPACK_C_PROBE_ONLY=1)" if not call["fleet"] else " (beside the harness)"))
+            show_call(env, lane_command(args, c8_lane_n(call)))
+            res = call_lane(args, env, c8_lane_n(call), dry=True)
+            first = call is calls[0]
+            if first:
+                for line in (res.stdout or "").splitlines():
+                    print("    " + line)
+            if res.returncode != 0:
+                print(f"    THE LANE REFUSES THESE SWITCHES (exit code {res.returncode}): "
+                      + " | ".join((res.stdout or "").strip().splitlines()[-2:]))
+            elif not first:
+                print("    the lane's print of this call: exit code 0")
+            run.guest_image = run.guest_image or ""  # only the first call builds the guest image
+        order = c8_order_text(calls)
+        print(f"C8 ORDER seed {seed}: {order}")
+        print(f"C8 ORDER CHECKSUM seed {seed}: {hashlib.sha256(order.encode()).hexdigest()[:16]}")
+        print(f"COST seed {seed}: the calls' slots take {total / 60:.1f} min, {total / 3600 * E1_USD_AN_HOUR:.2f} USD at "
+              f"{E1_USD_AN_HOUR} USD an hour (no machine start)")
+    print(f"DRY RUN END of the one-host script, plan {what}: nothing was made, started, stopped or removed.")
+    return 0
+
+
+def c8_main(args, seeds: list[int]) -> int:
+    run = C8Run(args, seeds)
+    bad = run.own_checks()
+    if args.dry_run:
+        return c8_dry_run(run, bad)
+    if not bad:
+        bad = lane_checks(args, run.check_kinds())
+    if bad:
+        for line in bad:
+            print(f"CHECK FAILED: {line}", file=sys.stderr)
+        print("Nothing was made, started, stopped or removed.", file=sys.stderr)
+        return 1
+    print("CHECKS OK: every check has passed.")
+    (args.results_dir / args.experiment_id).mkdir(parents=True, exist_ok=True)  # the run's folder, after the checks
+
+    def on_signal(signum, _frame) -> None:
+        run.signal = signum
+
+    old = {s: signal.signal(s, on_signal) for s in (signal.SIGINT, signal.SIGTERM)}
+    try:
+        code = run_c8_plan(run)
+    finally:
+        for s, handler in old.items():
+            signal.signal(s, handler)
+    if not run.last_copies() and code == 0:
+        code = 7
+    return code
+
+
 def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap = argparse.ArgumentParser(description="The one-host run on one lane: the ladder, then E-COLO-1 seed by seed.")
     ap.add_argument("--dry-run", action="store_true", help="print every check, call and computed value; start nothing")
@@ -4175,8 +5171,25 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
                     "replay: the fleet harness on the fleet file of each seed (E-COLO-1)")
     ap.add_argument("--fleet-dir", type=Path, help="with --harness replay: the folder of the built fleet files, "
                     "<workload id>.json each")
-    ap.add_argument("--fleets-table", type=Path, default=Path("benchmarks/trace_replay/fleets.built"),
-                    help="the table of the built fleet files: the id, the checksum and the horizon of each seed")
+    ap.add_argument("--fleets-table", type=Path, default=None,
+                    help="the table of the built fleet files: the id, the checksum and the horizon of each seed. "
+                    f"Default: {C8_FLEETS_TABLE} for --plan c8 and c8-smoke, {E1_FLEETS_TABLE} for every other plan")
+    ap.add_argument("--corrected-order", choices=C8_CORRECTED_ORDERS, default=None, help="with --plan c8 or "
+                    "c8-smoke, and needed there: think_as_acting runs the corrected order as condition 5; none runs "
+                    "ttl_hold with a file tier there")
+    ap.add_argument("--group-sessions", type=int, choices=C8_GROUP_CHOICES, default=None, help="with --plan c8 or "
+                    f"c8-smoke: the sessions of each server, {C8_GROUP_SESSIONS} (the default) or 24 when every "
+                    "server is cut to 24. A cell then has 8 times that count, the busy probe 7 times")
+    ap.add_argument("--tier2-gib", type=int, default=None, help="with --plan c8 or c8-smoke: the CPU tier of "
+                    f"conditions 2 to 7 in GiB, a whole number from {C8_TIER2_GIB_RANGE[0]} to {C8_TIER2_GIB_RANGE[1]}, "
+                    f"default {C8_BIG_TIER // GIB}. Conditions 0 and 1 keep {C8_SMALL_TIER // GIB} GiB, and the "
+                    f"probe's own server {C8_BIG_TIER // GIB} GiB")
+    ap.add_argument("--smoke-calls", default=None, metavar="STEPS", help="with --plan c8-smoke: the smoke's steps "
+                    "that run, with a comma between them, each once and in the plan's order ("
+                    + ", ".join(C8_SMOKE_STEPS) + "). Default: every step. full,probe_busy is the second pass "
+                    "after a cut to 24 sessions, and full is one more full cell")
+    ap.add_argument("--shm-mount", type=Path, default=Path("/dev/shm"), help="with --plan c8 or c8-smoke: the file "
+                    "system of the phase tables and the CPU tiers, for the host sampler's size and use")
     ap.add_argument("--fleet-horizon-s", type=float, default=600.0, help="with --harness replay: the horizon in "
                     "the workload id of the fleet files (h600). A short twin of a file has another horizon, and "
                     "so another id. The slot of a cell rests on this horizon")
@@ -4200,7 +5213,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--instance-type", default=os.environ.get("COPACK_INSTANCE_TYPE", "unknown"))
     ap.add_argument("--experiment-id", default=None, help="default: E21 for E-COLO-1, E61 for E1's repeats, E61s "
                     "for L0, E61t for the screen. An E1 plan takes only an id that the harness takes: E, two digits and an optional letter")
-    ap.add_argument("--plan", choices=("e_colo_1", *E1_PLANS), default="e_colo_1", help="e_colo_1: the "
+    ap.add_argument("--plan", choices=("e_colo_1", *E1_PLANS, *C8_PLANS), default="e_colo_1", help="c8: one launch "
+                    "of test C, the eight cells of one square on eight servers (one seed: 2001, 2002 or 2003). "
+                    "c8-smoke: test C's smoke (seed 2000). e_colo_1: the "
                     "ladder and the cells of E-COLO-1 (the default). e1: the 16-VM check, the levels and the cells of "
                     "E1's repeats, each once. e1-smoke: L0, the smoke launch of E1. e1-screen: L1, the screen of "
                     "set-up 1: the 16-VM check, then set-up 1 once with each candidate at the level 0.50, and the "
@@ -4286,13 +5301,41 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     ap.add_argument("--drive-mount", default="/mnt/nvme", help="the lane's one drive, for the utilisation samples")
     args = ap.parse_args(argv)
     e1 = args.plan in E1_PLANS
+    c8 = args.plan in C8_PLANS
+    if c8:
+        if args.seeds is None and args.plan == "c8":
+            ap.error("--plan c8 needs --seeds: one seed a call, 2001 (launch 1), 2002 (launch 2) or 2003 (a "
+                     "replacement launch)")
+        if args.corrected_order is None:
+            ap.error(f"--plan {args.plan} needs --corrected-order think_as_acting or --corrected-order none: it has "
+                     "no default")
+        if args.tier2_gib is not None and not C8_TIER2_GIB_RANGE[0] <= args.tier2_gib <= C8_TIER2_GIB_RANGE[1]:
+            ap.error(f"--tier2-gib is a whole number from {C8_TIER2_GIB_RANGE[0]} to {C8_TIER2_GIB_RANGE[1]}, "
+                     f"got {args.tier2_gib}")
+        args.group_sessions = C8_GROUP_SESSIONS if args.group_sessions is None else args.group_sessions
+        args.tier2_gib = C8_BIG_TIER // GIB if args.tier2_gib is None else args.tier2_gib
+    else:
+        for name, value in (("--corrected-order", args.corrected_order), ("--group-sessions", args.group_sessions),
+                            ("--tier2-gib", args.tier2_gib)):
+            if value is not None:
+                ap.error(f"{name} is an option of --plan c8 and c8-smoke only")
+    if args.plan == "c8-smoke":
+        try:
+            args.smoke_calls = c8_smoke_calls(args.smoke_calls)
+        except ValueError as exc:
+            ap.error(str(exc))
+    elif args.smoke_calls is not None:
+        ap.error("--smoke-calls is an option of --plan c8-smoke only")
     if args.seeds is None:
-        args.seeds = "42" if e1 else "42-51"
+        args.seeds = str(C8_SMOKE_SEED) if c8 else "42" if e1 else "42-51"
+    args.fleets_table_given = args.fleets_table is not None
+    if args.fleets_table is None:
+        args.fleets_table = C8_FLEETS_TABLE if c8 else E1_FLEETS_TABLE
     if args.experiment_id is None:
-        args.experiment_id = E1_EXPERIMENT_IDS.get(args.plan, "E21")
-    if e1 and (args.memory_sample_s <= 0 or args.smoke_limit_mb < MIN_BUDGET_MB):
+        args.experiment_id = C8_EXPERIMENT_IDS.get(args.plan) or E1_EXPERIMENT_IDS.get(args.plan, "E21")
+    if (e1 or c8) and (args.memory_sample_s <= 0 or args.smoke_limit_mb < MIN_BUDGET_MB):
         ap.error(f"--memory-sample-s is above 0, and --smoke-limit-mb is {MIN_BUDGET_MB} or more")
-    if e1 and (not 0 <= args.disk_min_free_pct < 100
+    if (e1 or c8) and (not 0 <= args.disk_min_free_pct < 100
                or min(args.disk_snapshot_mib, args.disk_delta_mib, args.disk_kv_mib_s) < 0):
         ap.error("--disk-min-free-pct is 0 or more and below 100, and --disk-snapshot-mib, --disk-delta-mib and "
                  "--disk-kv-mib-s are 0 or more")
@@ -4322,6 +5365,15 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(argv)
     seeds = parse_seeds(args.seeds)
+    if args.plan in C8_PLANS:
+        if args.made_up_rows is not None:
+            print("--made-up-rows is for the dry run of E-COLO-1. A dry run of test C needs no rows.")
+            return 2
+        problem = c8_seed_problem(args.plan, seeds)
+        if problem:
+            print(problem)
+            return 2
+        return c8_main(args, seeds)
     if args.plan in E1_PLANS:
         if args.made_up_rows is not None:
             print("--made-up-rows is for the dry run of E-COLO-1. A dry run of E1 needs no rows.")

@@ -1,0 +1,30 @@
+DRY RUN of the pathfinder: no check runs, and nothing is made, started or stopped.
+DRY checks of part 1, in order: /dev/kvm and the files of the firecracker runtime; the GPU; the vLLM
+DRY   version; the host check (cgroup v2, no firecracker process, no diff slot); no offload file; no
+DRY   file in the KV folder; no server at the health URL; no parent cgroup copack_colo; then:
+DRY command: sudo env PYTHONPATH=FOLDER_OF_THE_CALL PYTHONHASHSEED=0 COPACK_ENFORCE_EAGER=1 COPACK_EXPERIMENT_ID=DRY COPACK_HOST_CLASS=unknown COPACK_INSTANCE_TYPE=unknown COPACK_GPU_CLASS=none COPACK_PARENT_CGROUP=copack_colo COPACK_RAW_DIR=FOLDER_OF_THE_CALL/raw /mnt/nvme/venv/bin/python3 -u -m benchmarks.real_agent_stress --model Org/Model --mode coloc_v24 --no-active-gate --salt-scope agent --sandbox-runtime mock --seed 42 --evict auto_belady --turns 3 --sandbox-ram-mb 3072 --target-rss-mb 140 --idle-s 1.5 --max-step-s 1800 --max-ttft-p95-ms 90000 --work-dir /mnt/nvme/coloc_real_stress --run-record FOLDER_OF_THE_CALL/raw/runs/DRY/run-record_t.txt --out-csv results/runs/DRY/real_agent_fc_pathfinder_mock_t.csv --priority --n-list 2 --preflight
+DRY command: mkdir -p /mnt/nvme/coloc/kvcache results/runs/DRY FOLDER_OF_THE_CALL/raw/runs/DRY
+DRY command: sudo rm -f /dev/shm/coloc_agent_phases.json /dev/shm/coloc_phase_table.shm /dev/shm/coloc_io_gate.shm
+DRY command: rm -rf /mnt/nvme/coloc/kvcache/*   (part 1 has shown that the KV folder holds no file)
+DRY === N=2 (runtime=mock, seed=42, mode=coloc_v24, evict=auto_belady, sched=priority, sandbox budget 3072 MiB, CPU tier 3221225472 bytes) ===
+DRY cgroup write: +memory > /sys/fs/cgroup/cgroup.subtree_control
+DRY command: sudo mkdir /sys/fs/cgroup/copack_colo
+DRY cgroup write: +memory > /sys/fs/cgroup/copack_colo/cgroup.subtree_control
+DRY command: sudo mkdir /sys/fs/cgroup/copack_colo/llm
+DRY cgroup write: <pid of the server's shell> > /sys/fs/cgroup/copack_colo/llm/cgroup.procs
+DRY environment of the server: COLOC_PHASE_MAP_PATH=/dev/shm/coloc_agent_phases.json COLOC_PHASE_SHM_PATH=/dev/shm/coloc_phase_table.shm COLOC_POLICY_MODE=auto_belady COLOC_POLICY_STATS_OUT=FOLDER_OF_THE_CALL/raw/runs/DRY/stats_fc_pathfinder_mock_t.json COPACK_KV_CHUNK_BYTES=14680064
+DRY command: vllm serve Org/Model --host 127.0.0.1 --port 8000 --max-model-len 28672 --gpu-memory-utilization 0.86 --scheduling-policy priority --enable-prefix-caching --kv-transfer-config \{\"kv_connector\":\"OffloadingConnector\"\,\"kv_role\":\"kv_both\"\,\"kv_connector_extra_config\":\{\"spec_name\":\"TieringOffloadingSpec\"\,\"cpu_bytes_to_use\":3221225472\,\"block_size\":256\,\"eviction_policy\":\"VLLMPhaseAwareCachePolicy\"\,\"cache_policy_module_path\":\"copack_agents.vllm_phase_policy\"\,\"secondary_tiers\":\[\{\"type\":\"fs\"\,\"root_dir\":\"/mnt/nvme/coloc/kvcache\"\,\"n_read_threads\":16\,\"n_write_threads\":16\}\]\}\} --enforce-eager
+DRY   the server's output goes to FOLDER_OF_THE_CALL/raw/runs/DRY/vllm_fc_pathfinder_t_n2.log
+DRY wait: up to 300 s for http://127.0.0.1:8000/health, then this run's own server must be alive
+DRY command: sudo env PYTHONPATH=FOLDER_OF_THE_CALL PYTHONHASHSEED=0 COPACK_ENFORCE_EAGER=1 COPACK_EXPERIMENT_ID=DRY COPACK_HOST_CLASS=unknown COPACK_INSTANCE_TYPE=unknown COPACK_GPU_CLASS=none COPACK_PARENT_CGROUP=copack_colo COPACK_RAW_DIR=FOLDER_OF_THE_CALL/raw /mnt/nvme/venv/bin/python3 -m benchmarks.fc_host_guard server-check --pid \<pid\ of\ the\ server\> --cgroup copack_colo/llm
+DRY command: touch FOLDER_OF_THE_CALL/raw/runs/DRY/fleet_t_n2.start
+DRY command: sudo env PYTHONPATH=FOLDER_OF_THE_CALL PYTHONHASHSEED=0 COPACK_ENFORCE_EAGER=1 COPACK_EXPERIMENT_ID=DRY COPACK_HOST_CLASS=unknown COPACK_INSTANCE_TYPE=unknown COPACK_GPU_CLASS=none COPACK_PARENT_CGROUP=copack_colo COPACK_RAW_DIR=FOLDER_OF_THE_CALL/raw /mnt/nvme/venv/bin/python3 -m copack_agents.io_gate sample --path /dev/shm/coloc_io_gate.shm --out FOLDER_OF_THE_CALL/raw/runs/DRY/gate_t_n2.json --stop-file FOLDER_OF_THE_CALL/raw/runs/DRY/fleet_t_n2.stop
+DRY command: one count of firecracker processes each second, to FOLDER_OF_THE_CALL/raw/runs/DRY/firecracker_procs_t.txt
+DRY command: sudo env PYTHONPATH=FOLDER_OF_THE_CALL PYTHONHASHSEED=0 COPACK_ENFORCE_EAGER=1 COPACK_EXPERIMENT_ID=DRY COPACK_HOST_CLASS=unknown COPACK_INSTANCE_TYPE=unknown COPACK_GPU_CLASS=none COPACK_PARENT_CGROUP=copack_colo COPACK_RAW_DIR=FOLDER_OF_THE_CALL/raw /mnt/nvme/venv/bin/python3 -u -m benchmarks.real_agent_stress --model Org/Model --mode coloc_v24 --no-active-gate --salt-scope agent --sandbox-runtime mock --seed 42 --evict auto_belady --turns 3 --sandbox-ram-mb 3072 --target-rss-mb 140 --idle-s 1.5 --max-step-s 1800 --max-ttft-p95-ms 90000 --work-dir /mnt/nvme/coloc_real_stress --run-record FOLDER_OF_THE_CALL/raw/runs/DRY/run-record_t.txt --out-csv results/runs/DRY/real_agent_fc_pathfinder_mock_t.csv --priority --n-list 2
+DRY command: touch FOLDER_OF_THE_CALL/raw/runs/DRY/fleet_t_n2.stop
+DRY command: sudo env PYTHONPATH=FOLDER_OF_THE_CALL PYTHONHASHSEED=0 COPACK_ENFORCE_EAGER=1 COPACK_EXPERIMENT_ID=DRY COPACK_HOST_CLASS=unknown COPACK_INSTANCE_TYPE=unknown COPACK_GPU_CLASS=none COPACK_PARENT_CGROUP=copack_colo COPACK_RAW_DIR=FOLDER_OF_THE_CALL/raw /mnt/nvme/venv/bin/python3 -m benchmarks.fc_host_guard cleanup --record FOLDER_OF_THE_CALL/raw/runs/DRY/run-record_t.txt --parent copack_colo --work-root /mnt/nvme/coloc_real_stress
+DRY command: sudo rm -f /dev/shm/vllm_offload_*.mmap*   (this run's own offload files)
+DRY command: rm -rf /mnt/nvme/coloc/kvcache/*   (this run's own KV files)
+DRY rule: a larger fleet runs only if this row's end_cause is target_reached and the harness's exit code is 0
+DRY command: python3 -m benchmarks.fc_pathfinder_check results/runs/DRY/real_agent_fc_pathfinder_mock_t.csv --runtime mock --fits-the-cap
+DRY RUN END of the pathfinder: nothing was made, started or stopped.

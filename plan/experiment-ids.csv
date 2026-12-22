@@ -31,3 +31,5 @@ E41,E-WL-1,7,"Replay against the source trace, one window"
 E42,E-WL-2,7,Live agent cross-check
 E43,E-WL-3,7,"Sessions that fit, idle factor, a window that fits the trace"
 E50,E-SIM-1,8,Simulator study of every eviction rule
+E64,E-ORDER-1,8,"Eviction order on eight model servers of one GPU host, two launches"
+E64s,E-ORDER-1s,8,"Smoke of the eviction order on eight model servers"

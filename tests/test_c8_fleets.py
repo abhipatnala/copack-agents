@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 
 from benchmarks.trace_replay.convert import ReplayParams, default_workload_id
@@ -58,24 +59,66 @@ class TestTrackedC8(unittest.TestCase):
             wid = default_workload_id(line.n, line.seed, line.window_start_ms, line.window_ms, line.params(TWO_DAYS))
             self.assertEqual(row[9], wid)
             self.assertRegex(row[10], "^[0-9a-f]{64}$")
-            self.assertRegex(wid, rf"^ghcp-n{line.n}-s{line.seed}-0602T1400h1200t1\.52q[0-9a-f]{{5}}-mark$")
+            self.assertRegex(wid, rf"^ghcp-n{line.n}-s{line.seed}-0602T1[47]00h1200t1\.52q[0-9a-f]{{5}}-mark$")
             self.assertTrue(WORKLOAD_RE.fullmatch(wid))
             self.assertEqual(ret[:10], row[:10])
             ids.add(wid)
         self.assertEqual(len(ids), len(lines))
         # The seeds: 2001 and 2002 for the two launches, 2003 for a replacement launch, 2000 for the smoke's two files.
+        # The first five lines are for 48 sessions a server, the last five for 24.
         self.assertEqual([(ln.experiments, ln.n, ln.seed) for ln in lines], [
-            ("C8", 384, 2001), ("C8", 384, 2002), ("C8", 384, 2003), ("C8-smoke", 384, 2000), ("C8-probe", 336, 2000)])
+            ("C8", 384, 2001), ("C8", 384, 2002), ("C8", 384, 2003), ("C8-smoke", 384, 2000), ("C8-probe", 336, 2000),
+            ("C8", 192, 2001), ("C8", 192, 2002), ("C8", 192, 2003), ("C8-smoke", 192, 2000), ("C8-probe", 168, 2000)])
+
+    def test_the_lines_for_24_sessions_a_server(self) -> None:
+        lines = parse_manifest(C_MANIFEST.read_text(encoding="utf-8"), TWO_DAYS)
+        table = rows(C_BUILT)
+        full, cut = lines[:5], lines[5:]
+        for big, small, row in zip(full, cut, table[5:]):
+            with self.subTest(line=small.text):
+                # The same experiment and seed, half the sessions: eight groups of 24, seven in the probe's file.
+                self.assertEqual((small.experiments, small.seed, small.n * 2), (big.experiments, big.seed, big.n))
+                self.assertEqual((small.n % 24, small.n // 24), (0, 7 if small.experiments == "C8-probe" else 8))
+                self.assertEqual(int(row[11]) > 0 and int(row[12]) <= int(row[11]), True)  # calls, capped calls
+        # The three C8 files draw in the group of the first five files, after them: they share no session
+        # with any file of the first window. Every word but the size is that of the launch's line.
+        for big, small in zip(full[:3], cut[:3]):
+            self.assertEqual(replace(small, number=big.number, text=big.text, n=big.n, apart_after=big.apart_after), big)
+        self.assertEqual([ln.apart_after for ln in cut[:3]], [
+            "C:384/2001,384/2002,384/2003,384/2000,336/2000",
+            "C:384/2001,384/2002,384/2003,384/2000,336/2000,192/2001",
+            "C:384/2001,384/2002,384/2003,384/2000,336/2000,192/2001,192/2002"])
+        # The window's pool cannot hold all ten files: after the eight files of the group it has fewer
+        # sessions left than the smoke's file of 192 needs.
+        pool = int(table[0][13])
+        in_group = sum(ln.n for ln in lines if ln.apart == "C")
+        self.assertEqual((pool, in_group, pool - in_group), (2574, 2448, 126))
+        self.assertLess(pool - in_group, cut[3].n)
+        # So the smoke's two files draw from the next three hours, in a group of their own. Only the
+        # size, the window and the group differ from the smoke's lines of 384 and 336 sessions.
+        day = parse_ts_ms("2026-06-02T00:00:00Z")
+        for big, small, row in zip(full[3:], cut[3:], table[8:]):
+            with self.subTest(line=small.text):
+                self.assertEqual((big.window_start_ms - day, small.window_start_ms - day), (14 * 3_600_000.0, 17 * 3_600_000.0))
+                self.assertEqual((big.window_ms, small.window_ms), (10_800_000.0, 10_800_000.0))
+                self.assertEqual(replace(small, number=big.number, text=big.text, n=big.n, apart=big.apart,
+                                         apart_after=big.apart_after, window_start_ms=big.window_start_ms), big)
+                self.assertEqual(row[13], "1758")  # the next window's pool
+        self.assertEqual([(ln.apart, ln.apart_after) for ln in cut[3:]],
+                         [("C-smoke24", "C-smoke24:"), ("C-smoke24", "C-smoke24:192/2000")])
+        self.assertEqual(sum(ln.n for ln in cut[3:]), 360)
 
     def test_every_line_has_the_pool_and_the_rules_of_the_experiment(self) -> None:
-        for line in parse_manifest(C_MANIFEST.read_text(encoding="utf-8"), TWO_DAYS):
+        for number, line in enumerate(parse_manifest(C_MANIFEST.read_text(encoding="utf-8"), TWO_DAYS)):
             with self.subTest(line=line.text):
-                self.assertEqual(line.text.split()[3:5], ["2026-06-02T14:00:00Z", "10800"])  # the pool: 14:00 to 17:00
+                # The pool: 14:00 to 17:00. The smoke's two files for 24 sessions a server: 17:00 to 20:00.
+                start, group = ("2026-06-02T14:00:00Z", "C") if number < 8 else ("2026-06-02T17:00:00Z", "C-smoke24")
+                self.assertEqual(line.text.split()[3:5], [start, "10800"])
                 self.assertEqual((line.idle_factor, line.horizon_ms, line.context, line.fit), (1.0, 1_200_000.0, 28672, False))
                 self.assertEqual((line.least_ms, line.pack_ms, line.sched, line.mark), (1_200_000.0, 300_000.0, True, True))
                 self.assertEqual((line.burst, line.quiet_ms, line.guest, line.draw_horizon_ms, line.first_calls),
                                  (None, None, None, None, None))
-                self.assertEqual((line.cpt, line.apart, line.short), (1.52, "C", True))
+                self.assertEqual((line.cpt, line.apart, line.short), (1.52, group, True))
                 self.assertEqual(line.params(TWO_DAYS).chars_per_token, 1.52)
 
     def test_no_c8_line_is_in_the_first_tables(self) -> None:
@@ -258,7 +301,7 @@ class TestTokenUnit(SampleBuild):
                         self.assertEqual((line.cpt, line.short, line.sched), (None, False, False))
                         self.assertEqual(line.params(TWO_DAYS).chars_per_token, 4.0)
                         self.assertIsNone(re.search(r"t\d", row[9][len("ghcp-"):].split("T", 1)[1]))
-        self.assertEqual(with_unit, 43 + 5)
+        self.assertEqual(with_unit, 43 + 10)
 
     def test_the_unit_changes_no_count_of_the_first_table(self) -> None:
         # Every column of fleets.built but the id and the checksum (calls, capped calls, pool, active
