@@ -659,7 +659,8 @@ class TestChecksFirst(unittest.TestCase):
         self.assertLess(main.index("lane_checks("), main.index('print("CHECKS OK'))
         for word in (".mkdir(", "ramp(LADDER, run.ladder_step)", "run.seed(seed)"):
             self.assertLess(main.index('print("CHECKS OK'), main.index(word), word)
-        self.assertEqual(code.count(".mkdir("), 1)
+        # Four places make a folder: main, c8_main, and run_call and write_c8_cell of C8Run.
+        self.assertEqual(code.count(".mkdir("), 4)
         # The lane: its checks-only switch ends before the first folder, and before any server.
         lane = code_of(PATHFINDER)
         only = lane.index('if [[ "$CHECKS_ONLY" == "1" ]]; then')

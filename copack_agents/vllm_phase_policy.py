@@ -24,6 +24,16 @@ Implements:
                            Also not optimal.
   - phase_eta_v1_oracle:   v1 with the true time to the next request (an upper bound
                            for experiments, never for production).
+  - think_as_acting:       v1 with one change: an agent that the table calls
+                           THINKING is read as ACTING. v1 keeps the blocks of
+                           THINKING agents to the last. In a tier that holds
+                           copies of a running request's blocks, those blocks
+                           are next needed at the agent's next request, not
+                           now. So this level scores them as blocks of an
+                           agent in a tool call that began when the request
+                           began. It is the simulator's rule of the same name
+                           (the study of corrected orders on trace sessions).
+                           Also not optimal.
   - closed_only:           LRU, except that blocks of CLOSED agents go first.
   - ttl_hold:              A time-to-live hold in the CPU tier, after Continuum
                            (arXiv 2511.02230v7, Section 4.2), without its GPU pin,
@@ -41,7 +51,9 @@ Neither ttl_hold nor idle_share is the published system: each is the part of
 its rule that an eviction order of one tier can express (see `RuleParams`).
 
 Every mode falls back to LRU's exact order while the phase table's time
-stamp is older than `stale_after_s`.
+stamp is older than `stale_after_s`. The stats file counts the blocks evicted
+in such calls (`evicted_stale_table`), for every mode that uses the table
+(all but lru_logged).
 
 Includes a standalone cache policy core (`PhaseAwareCachePolicy`) for unit tests and
 the calibrated simulator, plus `VLLMPhaseAwareCachePolicy` which subclasses vLLM 0.35.0's
@@ -90,6 +102,10 @@ PHASE_ACTING = "ACTING"
 PHASE_SHARED = "SHARED"
 
 V1_MODES = ("phase_eta_v1", "phase_eta_v1_oracle")
+# The corrected order: v1 on a table whose THINKING entries are read as ACTING.
+THINK_AS_ACTING_MODE = "think_as_acting"
+# The modes that run the v1 estimator. V1_MODES keeps its two names for its users.
+_V1_FAMILY = V1_MODES + (THINK_AS_ACTING_MODE,)
 # Rebuilds of two published rules (see RuleParams).
 RULE_MODES = ("ttl_hold", "idle_share")
 # LRU's own order through this module: in the vLLM plugin the stock class
@@ -98,6 +114,7 @@ RULE_MODES = ("ttl_hold", "idle_share")
 LOGGED_LRU_MODE = "lru_logged"
 VALID_MODES = (
     ("high_queue", "low_queue", "eta_s", "auto_belady", "closed_only") + V1_MODES + RULE_MODES + (LOGGED_LRU_MODE,)
+    + (THINK_AS_ACTING_MODE,)
 )
 # Offset of `updated_ns` in the phase table's header (phase_shm.py: "uint64 updated_ns (56..63)").
 _SHM_UPDATED_NS_OFFSET = 56
@@ -114,6 +131,9 @@ class AgentPhaseEntry:
     # True when eta_s holds the request's deadline, measured
     # from ts, and not a time to the next GPU use.
     eta_is_deadline: bool = False
+    # True when the table said THINKING and the level think_as_acting
+    # reads the entry as ACTING (`phase` then holds ACTING).
+    read_as_acting: bool = False
 
 
 @dataclass
@@ -326,6 +346,12 @@ class PhaseAwareCachePolicy:
             "evicted_shared": 0,
             "phase_reloads": 0,
         }
+        # Blocks evicted in a call made while the phase table was stale (the
+        # level then gave LRU's order). Its share of `stats["evictions"]` says
+        # how much of a run was not the level's own order. Always 0 for
+        # lru_logged, which does not use the table. Like `timing`, it is not
+        # part of `stats`, whose keys are fixed; the stats file holds all three.
+        self.table_stats: dict[str, int] = {"evicted_stale_table": 0}
 
     # --- Phase map updates (atomic JSON reload or direct in-process push) ---
 
@@ -367,7 +393,17 @@ class PhaseAwareCachePolicy:
                     ),
                     eta_is_deadline=bool(val.get("eta_is_deadline", False)),
                 )
-        if self.mode in V1_MODES:
+        if self.mode == THINK_AS_ACTING_MODE:
+            # The level's one change to v1: an agent in a request is read as an
+            # agent in a tool call that began when the request began. Its time
+            # stamp and its expected tool time stay as the table gave them.
+            # Everything after this line is v1 on the changed table, so no
+            # request end is seen and the queue has no THINKING agent.
+            for ent in parsed.values():
+                if ent.phase == PHASE_THINKING:
+                    ent.phase = PHASE_ACTING
+                    ent.read_as_acting = True
+        if self.mode in _V1_FAMILY:
             # v1, the missing-agent hold: an agent missing from a new snapshot (a slot read
             # that failed, or a table that was reset) keeps its last entry
             # instead of falling back to UNKNOWN, for a bounded time.
@@ -960,7 +996,7 @@ class PhaseAwareCachePolicy:
             }
             return (order.get(phase, 1), 0.0, phase)
 
-        if self.mode in V1_MODES:
+        if self.mode in _V1_FAMILY:
             return self._v1_classify(aid, entry, now)
 
         if self.mode == "eta_s":
@@ -1043,13 +1079,14 @@ class PhaseAwareCachePolicy:
             chosen = self._order_indexed(count, now)
         else:
             chosen = self._order_sorted(count, now, candidates)
+        stale = self.evicts_under_stale_table(now)
         victims: list[Hashable] = []
         for k, phase in chosen:
             victims.append(k)
             self._lru.pop(k, None)
             self._drop_owners(k)
             self._idx_drop(k)
-            self._count_eviction(phase)
+            self._count_eviction(phase, stale)
         self._note_evict_time(time.perf_counter_ns() - t0)
         return victims
 
@@ -1130,8 +1167,16 @@ class PhaseAwareCachePolicy:
         best = heapq.nsmallest(n, scored())
         return [item[4] for item in best], seen
 
-    def _count_eviction(self, phase: str) -> None:
+    def evicts_under_stale_table(self, now: float) -> bool:
+        """True when an eviction call at `now` gets LRU's order because the
+        phase table is stale. Never for lru_logged: it does not use the table
+        (the plugin still reads it at every eviction call)."""
+        return self.mode != LOGGED_LRU_MODE and self.table_is_stale(now)
+
+    def _count_eviction(self, phase: str, stale: bool = False) -> None:
         self.stats["evictions"] += 1
+        if stale:
+            self.table_stats["evicted_stale_table"] += 1
         stat_key = {
             PHASE_CLOSED: "evicted_closed",
             PHASE_IDLE: "evicted_idle",
@@ -1155,10 +1200,13 @@ class PhaseAwareCachePolicy:
         return self.select_victims(count=count, now=now)
 
     def phase_table_dict(self) -> dict[str, dict[str, Any]]:
-        """The phase table as plain dicts (for the access log's sidecar)."""
+        """The phase table as plain dicts (for the access log's sidecar). It
+        is the table as it was published: an entry that think_as_acting reads
+        as ACTING is written as THINKING, so a replay of any level sees the
+        same table."""
         return {
             aid: {
-                "phase": e.phase,
+                "phase": PHASE_THINKING if e.read_as_acting else e.phase,
                 "ts": e.ts,
                 "eta_s": e.eta_s,
                 "expected_tool_s": e.expected_tool_s,
@@ -1314,6 +1362,26 @@ def chunk_bytes_from_env() -> int:
     return val
 
 
+HOLD_RELOAD_ENV = "COPACK_HOLD_RELOAD_S_PER_BLOCK"
+
+
+def hold_reload_s_from_env() -> float | None:
+    """`ttl_hold`'s block cost (`RuleParams.hold_reload_s_per_block`) in
+    seconds, as the run script gives it, or None when it gives none (the
+    class default then holds). A value that is not a finite number above 0
+    is an error, so that a server with a wrong constant does not start."""
+    raw = os.environ.get(HOLD_RELOAD_ENV, "").strip()
+    if not raw:
+        return None
+    try:
+        val = float(raw)
+    except ValueError:
+        val = float("nan")
+    if not (math.isfinite(val) and val > 0.0):
+        raise ValueError(f"{HOLD_RELOAD_ENV} takes a number of seconds above 0, got {raw!r}")
+    return val
+
+
 if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
     class VLLMPhaseAwareCachePolicy(_VLLM_LRU_BASE):  # type: ignore[misc,valid-type]
         """Real out-of-tree vLLM 0.35.0 LRUCachePolicy subclass for TieringOffloadingSpec.
@@ -1325,6 +1393,7 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
           - COPACK_ACCESS_LOG:                                   optional block access log (off if unset)
           - COPACK_KV_CHUNK_BYTES:                               bytes of one CPU-tier chunk; required with COPACK_ACCESS_LOG
           - COPACK_POLICY_STATS_OUT (or COLOC_POLICY_STATS_OUT): optional JSON stats file
+          - COPACK_HOLD_RELOAD_S_PER_BLOCK:                      ttl_hold's block cost in seconds (unset: the default, 1.44)
 
         How vLLM 0.35.0 calls a policy (from its source, read from the wheel
         and not run; paths under vllm/v1/kv_offload/):
@@ -1375,10 +1444,14 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
                 or os.environ.get("COLOC_POLICY_STATS_OUT")
                 or ""
             )
+            # ttl_hold's block cost: the class default unless the run script
+            # gives one. A bad value raises here, so the server does not start.
+            hold_s = hold_reload_s_from_env()
             self._core = PhaseAwareCachePolicy(
                 phase_map_path=pmap,
                 phase_shm_path=pshm,
                 mode=mode,
+                rule_params=None if hold_s is None else RuleParams(hold_reload_s_per_block=hold_s),
             )
             self._evict_calls = 0
             # Block access log: off unless COPACK_ACCESS_LOG is set.
@@ -1395,6 +1468,8 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
             self._alog: BlockAccessLog | None = BlockAccessLog.from_env(
                 "vllm", int(cache_capacity), block_bytes=chunk_bytes, policy=mode
             )
+            # The level that this server took, before any eviction.
+            self._write_stats()
 
         @staticmethod
         def _req_id(req_context: Any) -> str:
@@ -1521,24 +1596,57 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
                     del self.chunks[key]
                     del self._ranks[key]
                     candidates.append((key, chunk))
+            # One answer for the call: the victims were picked at `now`.
+            stale = self._core.evicts_under_stale_table(now)
             for key, chunk, phase in labelled:
                 self._core._drop_owners(key)
-                self._core._count_eviction(phase)
+                self._core._count_eviction(phase, stale)
                 if self._alog is not None:
                     self._alog.evict(block_id_for_key(key), nbytes=_chunk_nbytes(chunk) or None, now=now)
 
-            # The time of the whole call, as the engine thread pays it.
+            # The time of the call as the engine thread pays it, except for
+            # the stats file's write at the first call and at every 25th
+            # call, which comes after the timer stops.
             self._core._note_evict_time(time.perf_counter_ns() - t0)
             self._evict_calls += 1
+            # The first call that returns victims writes the file too, so
+            # that 0 evictions in the file means that no call returned any:
+            # a server that stops before its 25th call has no later write.
+            if self._stats_out and self._evict_calls == 1:
+                self._write_stats()
             if self._stats_out and (self._evict_calls % 25 == 0):
-                try:
-                    Path(self._stats_out).write_text(
-                        json.dumps({"mode": self._core.mode, **self._core.stats, **self._core.timing}),
-                        encoding="utf-8",
-                    )
-                except OSError:
-                    pass
+                self._write_stats()
             return candidates
+
+        def _write_stats(self) -> None:
+            """Write the stats file of COPACK_POLICY_STATS_OUT, if one is named.
+            It is written once when the server builds the plugin (the mode,
+            and counts of 0), then at the first eviction call that returns
+            victims, and then at every 25th such call. There is no write at
+            a stop, so the file's last counts can lag by up to 24 calls, but
+            0 evictions in the file means that no call returned victims.
+            With the access log off it is the one file that names the level
+            a server took, also for a server that never evicts. The text
+            goes to `<path>.tmp` and is then moved into place, so a server
+            that is killed during a write leaves the old file or the new
+            one, never an empty one."""
+            if not self._stats_out:
+                return
+            out: dict[str, Any] = {
+                "mode": self._core.mode, **self._core.stats, **self._core.timing, **self._core.table_stats,
+            }
+            if self._core.mode == "ttl_hold":
+                # The constant in use, so that a run shows what reached the plugin.
+                out["hold_reload_s_per_block"] = self._core.rules.hold_reload_s_per_block
+            tmp = self._stats_out + ".tmp"
+            try:
+                Path(tmp).write_text(
+                    json.dumps(out),
+                    encoding="utf-8",
+                )
+                os.replace(tmp, self._stats_out)
+            except OSError:
+                pass
 
         def _victim_keys(self, n: int, protected: set[Any], now: float) -> list[Any] | None:
             """The `n` keys to evict, in order, or None if fewer can go. One
