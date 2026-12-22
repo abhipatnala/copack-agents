@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import contextlib
 import ctypes
+import faulthandler
 import json
 import os
 import shutil
@@ -22,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import unittest
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterator
@@ -34,6 +36,65 @@ TESTS = Path(__file__).resolve().parent
 BIN = Path(os.environ.get("COPACK_BIN_DIR", str(REPO / "bin")))
 PAGE = 4096
 GATE_MAGIC = 0x434F4C4F43494F32
+# The longest one test of the freeze record, the gate budget and the helper's stop may run.
+TEST_LIMIT_S = 120
+
+
+def descendants() -> set[int]:
+    """The live processes whose chain of parents leads to this test process: its children,
+    their children, and so on. Never another process, also not one of the same group."""
+    me, parent = os.getpid(), {}
+    for name in os.listdir("/proc"):
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"/proc/{name}/stat", encoding="utf-8", errors="replace") as f:
+                fields = f.read().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        # After the name: state, ppid. A zombie holds no pipe and runs no code.
+        if fields[0] != "Z":
+            parent[int(name)] = int(fields[1])
+    out = set()
+    for pid in parent:
+        up, steps = pid, 0
+        while up in parent and up != me and steps < 4096:  # the count ends a chain that a reused pid closed
+            up, steps = parent[up], steps + 1
+        if up == me and pid != me:
+            out.add(pid)
+    return out
+
+
+class LimitedTest(unittest.TestCase):
+    """A test that runs past TEST_LIMIT_S prints every thread's stack and ends the test
+    process with exit code 1, so that a broken freeze fails the run instead of hanging it.
+
+    At its clean-up, also after a failure, the test ends each descendant of the test process
+    that started during the test: the fake VM and the pager, whose output pipes a caller that
+    captures the output would wait for. It ends no other process: not the runner, and not a
+    process of another test that runs in the same process group. A descendant whose parent
+    ended before the clean-up is no longer found. The limit's own exit runs no clean-up.
+    """
+
+    def setUp(self) -> None:
+        super().setUp()
+        before = descendants()
+        self.addCleanup(self._end_new_descendants, before)
+        faulthandler.dump_traceback_later(TEST_LIMIT_S, exit=True)
+        self.addCleanup(faulthandler.cancel_dump_traceback_later)
+
+    @staticmethod
+    def _end_new_descendants(before: set[int]) -> None:
+        left = descendants() - before
+        for pid in left:
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except OSError:
+                pass
+        deadline = time.monotonic() + 5.0
+        while left and time.monotonic() < deadline:
+            time.sleep(0.02)
+            left &= descendants()
 
 
 def require_binaries(*names: str) -> None:

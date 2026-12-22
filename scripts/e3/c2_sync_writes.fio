@@ -1,0 +1,26 @@
+; Cell C2 of the SSD contention plan: writes with a sync after each one, at a set rate.
+;
+; scripts/e3/run_cell.py starts fio with this file and sets three variables:
+;   E3_FIO_DIR         a folder on the file system that holds the delta folder
+;   E3_FIO_RATE_IOPS   the set rate, in writes a second (cells.json, rate_iops)
+;   E3_FIO_RUNTIME_S   fio ends by itself after this time, if nothing stops it before
+;
+; Each write is 128 KiB into the page cache, followed by fdatasync: the helper
+; of a freeze writes in the same way (buffered writes, then fdatasync). The
+; file is removed at the end.
+
+[global]
+directory=${E3_FIO_DIR}
+runtime=${E3_FIO_RUNTIME_S}
+time_based=1
+
+[c2-sync-writes]
+ioengine=psync
+rw=randwrite
+bs=128k
+size=1g
+direct=0
+fdatasync=1
+rate_iops=${E3_FIO_RATE_IOPS}
+numjobs=1
+unlink=1

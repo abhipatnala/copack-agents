@@ -57,6 +57,7 @@ One session becomes one agent. The rules, in the order they apply:
    stand-in for the model server can answer after this time. The trace
    holds no time to the first token, so `llm_ttft_ms` is never written.
 8. Id. `ghcp-n<N>-s<seed>-<MMDD>T<HHMM>w<window_s>f<factor>[h<horizon_s>]`,
+   then `t<x>` if the token unit is not 4 characters a token (rule 17),
    then `c<limit>` if the context limit is not 28,672 (`c128k` for
    131,072), `-fit`, `-scale`, and `-x<6 hex>` if another option is not at
    its default (output limit, tool rule, floor, memory size, days read)
@@ -87,6 +88,91 @@ One session becomes one agent. The rules, in the order they apply:
    mode. The file keeps the trace's time. A stand-in run cuts the call at
    the horizon and counts it. Without the option nothing is marked, so a
    file for a real model server keeps its bytes.
+12. Fixed command times. With `--sched`, each call that has a tool, and
+   `end` if it has one, gets two keys. `sched_ms` is the time of the tool
+   command on the file's own clock: the agent's steps run one after the
+   other from `arrival_ms`, a pause lasts its `gap_ms` or
+   `gap_after_tool_ms`, a tool its `ms` and a call its `llm_ms`. The tool
+   of `end` starts at the end of the last call plus the trace's pause in
+   front of that tool; `end.gap_ms` is as without the option, the pauses
+   before and after the tool together. With this option, the time of an
+   LLM call that is not replayed (rule 1) is a pause in front of the next
+   step, so every later `sched_ms` follows the trace's times: such a call
+   adds its time to `gap_ms` or `gap_after_tool_ms`. `idle_before_ms` is the
+   time from the end of the agent's tool before it, or from its arrival,
+   to `sched_ms`. A tool command is "after idle" when `idle_before_ms` is
+   30,000 or more. Such a tool runs the operation of its class, also when
+   its time in the trace is below `real_op_floor_ms`. A tool after idle
+   whose names have no class (rule 3) runs the read operation, `analyze`,
+   and its tool object has `no_class` = true. Every other tool with no
+   class stays a sleep. No time and no token count is changed.
+13. Long sessions with packed starts. With `--min-session-s L`, a session
+   is a candidate only if it lasts L seconds or more in the trace, from
+   the start of its first event to the end of its last one. With
+   `--pack-starts-s P`, `arrival_ms` is the session's start time minus the
+   window's start time, times P and divided by the window. So the starts
+   of the whole window lie in the first P seconds, in the trace's order.
+   Nothing inside a session is scaled.
+14. Bursts. With `--burst B` (and rules 12 and 13, and a horizon), B
+   sessions return within 100 ms of one instant, at three instants: 1/4,
+   1/2 and 3/4 of the time from P to the horizon. The file holds the
+   sessions of the file without the option. `random.Random(f"{seed}:
+   trace-burst")` puts them in an order, without the first 48 in arrival
+   order: these keep their arrivals. A session that has a tool command
+   after idle in the 100 ms of an instant with its own arrival counts for
+   that instant and is not moved. For each instant in turn, the first
+   sessions of the order that are not yet taken, and that have a tool
+   command after idle which can lie at the instant, and at no other
+   instant, with an arrival after the 48th session and inside the first P
+   seconds, get that arrival, until the instant has B sessions: the
+   command's `sched_ms` is the instant plus 5 to 95 ms. Only `arrival_ms`
+   of these sessions changes, at most 3 x B, and with it their place in
+   the file's order. A file with fewer such sessions, or with more than B
+   at an instant by their own arrivals, stops the run. The first 48
+   sessions count for an instant too, so each instant has exactly B
+   sessions of the whole file. Against the file of the same seed without
+   the option, a burst file differs in more than the arrivals: `agent_id`,
+   `numeric_id` and `repo_idx` are an agent's place in the file's order,
+   so most agents after the first 48 get other ones, and a moved agent
+   that arrives later has fewer calls before the horizon. So the two files
+   are compared as wholes, by `session_ref`, and never agent by agent.
+   The id of a file with an option of rules 12 to 14 has `r<5 hex>` after
+   the horizon parts: a hash of these options. `source.name` has them in
+   clear.
+15. A check file. With `--quiet-s Q` (and rule 12, and a horizon above Q),
+   no tool command ends in the last Q seconds before the horizon, and no
+   session ends before the horizon. A session keeps its calls up to the
+   call whose tool is its last one that ends at or before the horizon
+   minus Q, on the file's own clock (`sched_ms` plus the tool's `ms`; a
+   tool that runs a guest operation counts as `real_op_floor_ms` long or
+   longer). Every later call and tool is cut, and so is a tool of `end`,
+   which has no call after it. A session with no such tool is not a
+   candidate. The pause of `end` is not the trace's: `end.gap_ms` is the
+   time from the end of that last tool (`sched_ms` plus `ms`) to the
+   horizon. A model server can answer faster than the trace's `llm_ms`, so
+   a pause counted from the last call's end on the file's clock could end
+   before the horizon. With `--min-guest-commands K` (and rule 12), a
+   session is a candidate only if K or more of its tools in the file run
+   a guest operation (an `op` that is not `sleep`). No `op` and no time
+   of a kept step is changed. Both options are in the id's `r<5 hex>`.
+16. Draws apart and the short id. Only the manifest builder (`fleets.py`)
+   sets these two. `apart` names the earlier lines of the file's group of
+   draws (`<group>:<n>/<seed>,...`): the builder takes their sessions out
+   of the pool before this draw, so the files of one group share no
+   session. The text is in `source.name` and in the id's `r<5 hex>`.
+   `short_id` gives the id `ghcp-n<N>-s<seed>-<MMDD>T<HHMM>[h<horizon_s>]
+   [t<x>]q<5 hex>[-mark]`: the hex is a hash of the whole long form of
+   the id, so two files that differ in content never share one. It is for
+   a file whose long id is above 48 characters.
+17. The token unit. `chars_per_token` is how many characters of filler
+   text the replay sends for one token of the file. The server counts its
+   own tokens: of the filler text (`tok` and six hex digits a word) it
+   makes one token from about 1.56 characters. With 4 characters a token
+   a prompt of the file's largest size would be about 2.56 times the
+   context limit in the server's tokens, and the server would refuse it.
+   A value other than 4 is in the id in clear, as `t<x>` after the
+   horizon parts (`t1.52`), also in the short form. No count, token
+   number or time of the file depends on it.
 
 The file holds no clock time of its making and no value of the host, so
 the same sessions, seed and parameters give the same bytes.
@@ -105,7 +191,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Iterable
 
-from .fleet_check import WORKLOAD_RE, check_fleet
+from .fleet_check import AFTER_IDLE_MS, NO_CLASS_KEY, WORKLOAD_RE, after_idle, check_fleet, sched_steps
 from .trace_io import (
     CLI_ERRORS, Event, TraceError, cli_error_text, format_ts, iter_file, iter_sessions, parse_ts_ms,
     session_events, shard_paths, unique_sessions,
@@ -118,6 +204,14 @@ SOURCE_NAME = (
 SOURCE_LICENCE = "CC-BY-4.0"
 TOOL_OP_MODES = ("class", "sleep")
 PROMPT_RULES = ("cap", "scale")
+# Rule 14: the instants of a burst file, and the time after an instant in
+# which its commands lie.
+BURST_INSTANTS = 3
+BURST_SPREAD_MS = 100.0
+# The first sessions of a file, in arrival order, keep their arrivals in a
+# burst file, and no moved session arrives before them. A run can send the
+# first agents of a file to another model server, so these stay as they are.
+BURST_FIRST_KEPT = 48
 
 
 @dataclass(frozen=True)
@@ -158,8 +252,51 @@ class ReplayParams:
     # fewer). The pool, the draw and the horizon are those of the file
     # without this option, so the twin holds the same sessions.
     first_calls: int | None = None
+    # Rule 12: write `sched_ms` and `idle_before_ms` on each tool command,
+    # and run the operation of its class for a tool command after idle.
+    sched: bool = False
+    # Rule 13. Selection only: a session lasts this long or longer in the trace.
+    min_session_ms: float | None = None
+    # Rule 13: the starts of the whole window lie in the first `pack_ms`.
+    pack_ms: float | None = None
+    # Rule 14: this many sessions return within BURST_SPREAD_MS of each instant.
+    burst: int | None = None
+    # Rule 15: no tool command ends in the last `quiet_ms` before the horizon,
+    # and every session idles to the horizon.
+    quiet_ms: float | None = None
+    # Rule 15. Selection only: this many tools of a session, or more, run a
+    # guest operation in the file.
+    min_guest_commands: int | None = None
+    # Rule 16, set by the manifest builder (fleets.py, the word `apart=`).
+    # Selection only: the draws whose sessions this file's draw does not
+    # take, as `<group>:<n>/<seed>,...` (the earlier lines of its group).
+    apart: str | None = None
+    # Rule 16: the short form of the id (fleets.py, the word `short`).
+    short_id: bool = False
 
     def validate(self) -> None:
+        if self.apart is not None and (not isinstance(self.apart, str) or not self.apart):
+            raise ValueError("apart must be a text that names the earlier draws")
+        for key in ("min_session_ms", "pack_ms", "quiet_ms"):
+            value = getattr(self, key)
+            if value is not None and not (math.isfinite(value) and value > 0):
+                raise ValueError(f"{key} must be a finite number above 0")
+        if self.quiet_ms is not None:
+            if not self.sched or self.horizon_ms is None or not self.quiet_ms < self.horizon_ms:
+                raise ValueError("a quiet time needs fixed command times and a horizon above it")
+            if self.burst is not None or self.draw_horizon_ms is not None or self.first_calls is not None:
+                raise ValueError("a quiet time does not go with a burst, a draw horizon or first_calls")
+        if self.min_guest_commands is not None:
+            k = self.min_guest_commands
+            if isinstance(k, bool) or not isinstance(k, int) or k < 1:
+                raise ValueError("min_guest_commands must be a whole number, 1 or more")
+            if not self.sched:
+                raise ValueError("min_guest_commands needs fixed command times")
+        if self.burst is not None:
+            if isinstance(self.burst, bool) or not isinstance(self.burst, int) or self.burst < 1:
+                raise ValueError("burst must be a whole number, 1 or more")
+            if not self.sched or self.pack_ms is None or self.horizon_ms is None or not self.pack_ms < self.horizon_ms:
+                raise ValueError("a burst file needs fixed command times, packed starts and a horizon above them")
         if self.first_calls is not None and (isinstance(self.first_calls, bool) or not isinstance(self.first_calls, int)
                                              or self.first_calls < 1):
             raise ValueError("first_calls must be a whole number, 1 or more")
@@ -199,6 +336,18 @@ def tool_class(name: str) -> str:
     return "other"
 
 
+def class_op(names: Iterable[str]) -> str:
+    """The sandbox operation of a tool's names: by their classes, or `sleep` when no name has one."""
+    classes = {tool_class(n) for n in names}
+    if "exec" in classes and "read" in classes:
+        return "patch_and_test+analyze"
+    if "exec" in classes:
+        return "patch_and_test"
+    if "read" in classes:
+        return "analyze"
+    return "sleep"
+
+
 def merge_tool(batches: list[Event], params: ReplayParams) -> dict | None:
     """Rule 3: one `tool` object for the batches in front of one call."""
     if not batches:
@@ -209,17 +358,7 @@ def merge_tool(batches: list[Event], params: ReplayParams) -> dict | None:
             if name not in names:
                 names.append(name)
     ms = sum(b.duration_ms for b in batches)
-    classes = {tool_class(n) for n in names}
-    if params.tool_ops == "sleep" or ms < params.real_op_floor_ms:
-        op = "sleep"
-    elif "exec" in classes and "read" in classes:
-        op = "patch_and_test+analyze"
-    elif "exec" in classes:
-        op = "patch_and_test"
-    elif "read" in classes:
-        op = "analyze"
-    else:
-        op = "sleep"
+    op = "sleep" if params.tool_ops == "sleep" or ms < params.real_op_floor_ms else class_op(names)
     return {
         "name": "+".join(names),
         "op": op,
@@ -250,6 +389,7 @@ def session_to_agent(session: dict, params: ReplayParams, arrival_ms: float = 0.
         "marked_calls": 0, "agents_cut_by_first_calls": 0,
     }
     calls: list[dict] = []
+    class_ops: list[str] = []  # rule 12: the operation of the class of each call's tool
     cursor: float | None = None  # end of the latest event so far
     prev_turn = -1
     crossed = False  # a turn started since the last replayed call
@@ -317,6 +457,7 @@ def session_to_agent(session: dict, params: ReplayParams, arrival_ms: float = 0.
                 else:
                     prompt = min(ev.prompt, params.max_context_tokens - output)
                     cached = min(prev_prompt, max(0, prompt - (ev.prompt - trace_cached))) if calls else 0
+                class_ops.append(class_op(n for b in pending for n in b.names))
                 calls.append({
                     "initiator": "user" if (crossed or not calls) else "agent",
                     "gap_ms": round(pre, 3),
@@ -347,6 +488,13 @@ def session_to_agent(session: dict, params: ReplayParams, arrival_ms: float = 0.
                 pending = []
             else:
                 info["calls_not_replayed"] += 1
+                if params.sched:
+                    # Rule 12: the time of a call that is not replayed stays on
+                    # the file's clock, as a pause in front of the next step.
+                    if pending:
+                        post += busy
+                    else:
+                        pre += busy
         cursor = ev.end_ms if cursor is None else max(cursor, ev.end_ms)
         prev_turn = ev.turn
 
@@ -358,7 +506,76 @@ def session_to_agent(session: dict, params: ReplayParams, arrival_ms: float = 0.
     info["calls"] = len(calls)
     # The harness runs end.tool first and then sleeps end.gap_ms.
     end = {"tool": merge_tool(pending, params), "gap_ms": round(pre + post + tail, 3)}
+    if params.sched:
+        class_ops.append(class_op(n for b in pending for n in b.names))
+        info["tools_made_real"] = _add_sched(calls, end, class_ops, arrival_ms, round(pre, 3), params)
+    if params.quiet_ms is not None:
+        return _quiet(session, params, arrival_ms, calls)
     return {"calls": calls, "end": end}, info
+
+
+def guest_commands(body: dict) -> int:
+    """The tools of an agent that run a guest operation: every tool whose `op` is not `sleep`."""
+    return sum(1 for step in body["calls"] + [body["end"]] if step["tool"] is not None and step["tool"]["op"] != "sleep")
+
+
+def _quiet(session: dict, params: ReplayParams, arrival_ms: float, calls: list[dict]) -> tuple[dict, dict]:
+    """Rule 15: cut the agent after the call of its last tool that ends before the quiet time.
+
+    `calls` are the agent's calls with the horizon's cut and their fixed
+    times. The agent is made again with its first calls only, so `info`
+    counts the kept calls. Raises TraceError when no tool ends in time.
+    """
+    line = params.horizon_ms - params.quiet_ms
+    last = tool_end = None
+    for k, call in enumerate(calls):
+        tool = call["tool"]
+        if tool is None:
+            continue
+        # A guest operation can take longer than a short tool of the trace did.
+        if call["sched_ms"] + (tool["ms"] if tool["op"] == "sleep" else max(tool["ms"], params.real_op_floor_ms)) > line:
+            break  # the tools of an agent run one after the other: the first one past the line cuts the agent
+        last, tool_end = k, call["sched_ms"] + tool["ms"]
+    if last is None:
+        raise TraceError("the session has no tool command that ends before the quiet time")
+    body, info = session_to_agent(session, replace(params, quiet_ms=None, first_calls=last + 1), arrival_ms)
+    info["agents_cut_by_first_calls"] = 0  # the cut is this rule's, not rule 11's
+    # The agent idles from its last tool's end to the horizon, whatever time its last call takes in a run.
+    body["end"] = {"tool": None, "gap_ms": round(params.horizon_ms - tool_end, 3)}
+    return body, info
+
+
+def _add_sched(calls: list[dict], end: dict, class_ops: list[str], arrival_ms: float, end_pre_ms: float,
+               params: ReplayParams) -> int:
+    """Rule 12: `sched_ms` and `idle_before_ms` of each tool command, by the file's own times.
+
+    `end_pre_ms` is the pause in front of the tool of `end`. `end.gap_ms`
+    holds it together with the pause after that tool, so it comes from the
+    caller.
+
+    Returns the number of tools after idle that changed from a sleep to a
+    real operation: that of their class, or `analyze` with the mark
+    `no_class` for a tool whose names have no class.
+    """
+    made_real = 0
+    clock = last_tool_end = round(arrival_ms, 3)  # the file's `arrival_ms`
+    for step, op in zip(calls + [end], class_ops, strict=True):
+        clock += end_pre_ms if step is end else step["gap_ms"]
+        tool = step["tool"]
+        if tool is not None:
+            step["sched_ms"] = round(clock, 3)
+            step["idle_before_ms"] = round(clock - last_tool_end, 3)
+            after_idle = step["idle_before_ms"] >= AFTER_IDLE_MS
+            if after_idle and params.tool_ops == "class" and tool["op"] == "sleep":
+                tool["op"] = "analyze" if op == "sleep" else op
+                if op == "sleep":
+                    tool[NO_CLASS_KEY] = True
+                made_real += 1
+            clock += tool["ms"]
+            last_tool_end = clock
+        if step is not end:
+            clock += step["gap_after_tool_ms"] + step["llm_ms"]
+    return made_real
 
 
 def session_start_ms(session: dict, reading: str = "end") -> float:
@@ -381,17 +598,22 @@ def select_sessions(
 
 
 def window_candidates(
-    sessions: Iterable[dict], window_start_ms: float, window_ms: float, params: ReplayParams
+    sessions: Iterable[dict], window_start_ms: float, window_ms: float, params: ReplayParams,
+    tally: dict[str, int] | None = None,
 ) -> dict[str, tuple[float, dict]]:
     """The pool of rule 6: session id -> (arrival_ms, session).
 
     A candidate starts inside the window and gives at least one call. With
     `params.fit`, no call of the whole session (also past the horizon) may
-    need a cut, so a fleet of such sessions has 0 capped calls.
+    need a cut, so a fleet of such sessions has 0 capped calls. Rule 13:
+    with `params.min_session_ms` a candidate lasts that long, and with
+    `params.pack_ms` its arrival is packed. `tally`, if given, counts the
+    sessions of the window that give a call (`window_sessions`) and those
+    of them that are long enough (`long_sessions`).
     """
     candidates: dict[str, tuple[float, dict]] = {}
     # The whole session, for `fit`: no horizon and no twin cut.
-    whole = replace(params, horizon_ms=None, draw_horizon_ms=None, first_calls=None)
+    whole = replace(params, horizon_ms=None, draw_horizon_ms=None, first_calls=None, quiet_ms=None)
     # A short twin (rule 10) takes its pool with the horizon of the file that
     # it is a twin of, so both files hold the same sessions.
     draw = params if params.draw_horizon_ms is None else replace(
@@ -401,7 +623,22 @@ def window_candidates(
             arrival = session_start_ms(session, params.reading) - window_start_ms
             if not 0.0 <= arrival < window_ms:
                 continue
-            session_to_agent(session, draw, arrival)
+            if params.pack_ms is not None:
+                arrival = arrival * params.pack_ms / window_ms
+            if tally is not None or params.min_session_ms is not None:
+                events = session_events(session, params.reading)
+                if not any(e.kind == "llm" and e.usable for e in events):
+                    continue  # no call can be replayed
+                long_enough = (params.min_session_ms is None
+                               or max(e.end_ms for e in events) - events[0].start_ms >= params.min_session_ms)
+                if tally is not None:
+                    tally["window_sessions"] = tally.get("window_sessions", 0) + 1
+                    tally["long_sessions"] = tally.get("long_sessions", 0) + long_enough
+                if not long_enough:
+                    continue
+            body, _ = session_to_agent(session, draw, arrival)
+            if params.min_guest_commands is not None and guest_commands(body) < params.min_guest_commands:
+                continue  # rule 15: too few tools of the agent run a guest operation
             if params.fit and session_to_agent(session, whole, arrival)[1]["capped_calls"] > 0:
                 continue
         except TraceError:
@@ -416,6 +653,73 @@ def sample_candidates(candidates: dict[str, tuple[float, dict]], n: int, seed: i
         raise ValueError(f"the window holds {len(candidates)} usable sessions, fewer than n={n}")
     chosen = random.Random(f"{seed}:trace-select").sample(sorted(candidates), n)
     return sorted((candidates[sid] for sid in chosen), key=lambda c: (c[0], c[1]["session_id"]))
+
+
+def burst_instants(params: ReplayParams) -> tuple[float, ...]:
+    """Rule 14: the instants of a burst file in ms, at 1/4, 1/2 and 3/4 of the time from the packed starts' end to the horizon."""
+    span = params.horizon_ms - params.pack_ms
+    return tuple(params.pack_ms + span * k / (BURST_INSTANTS + 1) for k in range(1, BURST_INSTANTS + 1))
+
+
+def _in_burst(step: dict, instant: float) -> bool:
+    return step["idle_before_ms"] >= AFTER_IDLE_MS and instant <= step["sched_ms"] < instant + BURST_SPREAD_MS
+
+
+def _burst_hits(session: dict, arrival_ms: float, params: ReplayParams) -> set[float]:
+    """The instants at which this session, with this arrival, has a tool command after idle in the file."""
+    try:  # the file's own cut at the horizon decides
+        body, _ = session_to_agent(session, params, arrival_ms)
+    except TraceError:
+        return set()
+    steps = [s for s in body["calls"] + [body["end"]] if "sched_ms" in s]
+    return {t for t in burst_instants(params) if any(_in_burst(s, t) for s in steps)}
+
+
+def _burst_arrival(session: dict, instant: float, offset_ms: float, after_ms: float, params: ReplayParams) -> float | None:
+    """The arrival, above `after_ms`, with which this session returns at the instant and at no other, or None."""
+    whole = replace(params, horizon_ms=None, draw_horizon_ms=None, first_calls=None, burst=None)
+    body, _ = session_to_agent(session, whole, 0.0)  # with arrival 0, `sched_ms` is the time since the session's start
+    for step in body["calls"] + [body["end"]]:
+        if step.get("idle_before_ms", 0.0) < AFTER_IDLE_MS:
+            continue
+        arrival = round(instant + offset_ms - step["sched_ms"], 3)
+        if after_ms < arrival < params.pack_ms and _burst_hits(session, arrival, params) == {instant}:
+            return arrival
+    return None
+
+
+def place_bursts(selected: list[tuple[float, dict]], params: ReplayParams, seed: int) -> list[tuple[float, dict]]:
+    """Rule 14: move the arrival of up to 3 x B of the selected sessions, so that B of them return at each instant."""
+    if len(selected) <= BURST_FIRST_KEPT:
+        raise ValueError(f"a burst file needs more than {BURST_FIRST_KEPT} sessions: the first {BURST_FIRST_KEPT} keep their arrivals")
+    rng = random.Random(f"{seed}:trace-burst")
+    order = list(range(BURST_FIRST_KEPT, len(selected)))
+    rng.shuffle(order)
+    after_ms = selected[BURST_FIRST_KEPT - 1][0]  # no moved session arrives before the last kept one
+    # A session that returns at an instant with its own arrival counts for that
+    # instant and is not moved. The first sessions count too: an instant with
+    # more than B sessions stops the run.
+    own = {idx: _burst_hits(selected[idx][1], selected[idx][0], params) for idx in range(len(selected))}
+    moved: dict[int, float] = {}
+    for instant in burst_instants(params):
+        found = sum(1 for hits in own.values() if instant in hits)
+        if found > params.burst:
+            raise ValueError(f"{found} sessions return {instant / 1000.0:g} s after the start with their own "
+                             f"arrivals, more than the burst of {params.burst}")
+        for idx in order:
+            if found >= params.burst:
+                break
+            if own[idx] or idx in moved:
+                continue
+            arrival = _burst_arrival(selected[idx][1], instant, rng.uniform(5.0, BURST_SPREAD_MS - 5.0), after_ms, params)
+            if arrival is not None:
+                moved[idx] = arrival
+                found += 1
+        if found != params.burst:
+            raise ValueError(f"a burst of {params.burst} needs that many sessions with a tool command after idle that "
+                             f"can lie {instant / 1000.0:g} s after the start; the file has {found}")
+    out = [(moved.get(idx, arrival), session) for idx, (arrival, session) in enumerate(selected)]
+    return sorted(out, key=lambda c: (c[0], c[1]["session_id"]))
 
 
 def build_fleet(
@@ -474,6 +778,7 @@ def build_fleet(
         settings.append(f"draw_horizon_s={params.draw_horizon_ms / 1000.0:g}")
     if params.first_calls is not None:
         settings.append(f"first_calls={params.first_calls}")
+    settings.extend(return_settings(params))  # rules 12 to 14
     # The days read are named when they are not the standard two days (the
     # day of the window's start and the day after it). The id's hash part
     # holds them too.
@@ -502,6 +807,32 @@ def build_fleet(
         fleet["scaling"]["horizon_ms"] = params.horizon_ms
     check_fleet(fleet)
     return fleet, total
+
+
+def return_counts(fleet: dict, params: ReplayParams, tally: dict[str, int] | None = None) -> dict:
+    """What a build prints for a file of rules 12 to 14. A file without them gives {}.
+
+    `after_idle`: the tool commands after idle of the whole file, and
+    `after_idle_real` those of them that run a real operation. `measured`
+    and `measured_real`: the same for the commands whose `sched_ms` is at
+    or after the end of the packed starts and before the horizon, and
+    `measured_no_class` those of `measured_real` whose tool has the mark
+    `no_class`. `at_instants`: for each instant of a burst file, the tool
+    commands after idle in its BURST_SPREAD_MS.
+    """
+    out: dict = {}
+    if params.sched:
+        steps = sched_steps(fleet)
+        start = params.pack_ms or 0.0
+        end = math.inf if params.horizon_ms is None else params.horizon_ms
+        out["sched_commands"] = len(steps)
+        out["after_idle"], out["after_idle_real"], _ = after_idle(steps)
+        out["measured"], out["measured_real"], out["measured_no_class"] = after_idle(steps, start, end)
+        if params.burst is not None:
+            out["at_instants"] = [after_idle(steps, t, t + BURST_SPREAD_MS)[0] for t in burst_instants(params)]
+    if tally is not None and params.min_session_ms is not None:
+        out["window_sessions"], out["long_sessions"] = tally.get("window_sessions", 0), tally.get("long_sessions", 0)
+    return out
 
 
 def fleet_bytes(fleet: dict) -> bytes:
@@ -539,6 +870,7 @@ def default_workload_id(n: int, seed: int, window_start_ms: float, window_ms: fl
     variant = f"{'' if stamp[0:4] == '2026' else stamp[0:4]}{stamp[5:7]}{stamp[8:10]}T{stamp[11:13]}{stamp[14:16]}"
     if stamp[17:19] != "00":
         variant += stamp[17:19]
+    clear = variant  # rule 16: the short form keeps the window's start in clear
     if window_ms is not None:
         variant += f"w{num(window_ms / 1000.0, 'window in seconds')}"
     variant += f"f{num(params.idle_compression, 'idle factor')}"
@@ -548,9 +880,18 @@ def default_workload_id(n: int, seed: int, window_start_ms: float, window_ms: fl
         variant += f"d{num(params.draw_horizon_ms / 1000.0, 'draw horizon in seconds')}"
     if params.first_calls is not None:  # twin M: `m` and the number of calls that each agent keeps
         variant += f"m{params.first_calls}"
+    if return_settings(params):
+        # Rules 12 to 14: one short hash for these options. The id has 48
+        # characters at most, and `source.name` states the options in clear.
+        variant += "r" + hashlib.sha256(";".join(return_settings(params)).encode("utf-8")).hexdigest()[:5]
     # Every option that changes the content is in the id, so two files that
     # differ in content never share one. The experiment's factors are in
-    # clear: the context limit (if it is not 28,672), `-fit` and `-scale`.
+    # clear: the token unit (if it is not 4 characters a token), the context
+    # limit (if it is not 28,672), `-fit` and `-scale`.
+    unit = ""
+    if params.chars_per_token != DEFAULT_CHARS_PER_TOKEN:
+        unit = f"t{num(params.chars_per_token, 'chars per token')}"
+        variant += unit
     if params.max_context_tokens != DEFAULT_CONTEXT_TOKENS:
         ctx = params.max_context_tokens
         variant += f"c{ctx // 1024}k" if ctx % 1024 == 0 else f"c{ctx}"
@@ -570,18 +911,48 @@ def default_workload_id(n: int, seed: int, window_start_ms: float, window_ms: fl
         other.append(f"window_start_ms={window_start_ms!r}")
     if other:
         variant += "-x" + hashlib.sha256(";".join(other).encode("utf-8")).hexdigest()[:6]
+    if params.short_id:
+        # Rule 16: the window's start, the horizon and the token unit in
+        # clear, then `q` and one hash of the whole long form, and `-mark`.
+        if params.horizon_ms is not None:
+            clear += f"h{num(params.horizon_ms / 1000.0, 'horizon in seconds')}"
+        clear += unit + "q" + hashlib.sha256(variant.encode("utf-8")).hexdigest()[:5]
+        variant = clear + ("-mark" if params.mark_over_horizon else "")
     # `-n<N>-s<seed>` stays first: the analysis removes exactly these two parts to name a cell.
     return f"ghcp-n{n}-s{seed}-{variant}"
 
 
 DEFAULT_CONTEXT_TOKENS = 28672
+DEFAULT_CHARS_PER_TOKEN = 4.0  # the value with no option; a file with it has no `t<x>` in its id
+
+
+def return_settings(params: ReplayParams) -> list[str]:
+    """The options of rules 12 to 14 that are set, as `key=value`. A file without them has none."""
+    out = []
+    if params.sched:
+        out.append(f"sched_ms=file_clock; after_idle_ms={AFTER_IDLE_MS!r}")
+    if params.min_session_ms is not None:
+        out.append(f"min_session_ms={params.min_session_ms!r}")
+    if params.pack_ms is not None:
+        out.append(f"pack_starts_ms={params.pack_ms!r}")
+    if params.burst is not None:
+        at = "+".join(repr(t) for t in burst_instants(params))
+        out.append(f"burst={params.burst}; burst_at_ms={at}; burst_spread_ms={BURST_SPREAD_MS!r}")
+    if params.quiet_ms is not None:
+        out.append(f"quiet_ms={params.quiet_ms!r}")
+    if params.min_guest_commands is not None:
+        out.append(f"min_guest_commands={params.min_guest_commands}")
+    if params.apart is not None:  # rule 16
+        out.append(f"apart={params.apart}")
+    return out
 
 
 def other_settings(params: ReplayParams, window_start_ms: float) -> list[str]:
     """The options outside the id's clear part that are not at their default, as `key=value`."""
     default = ReplayParams()
     out = []
-    for key in ("max_output_tokens", "tool_ops", "real_op_floor_ms", "target_rss_mb", "chars_per_token", "reading"):
+    # chars_per_token is not here: it has its own part of the id, `t<x>`.
+    for key in ("max_output_tokens", "tool_ops", "real_op_floor_ms", "target_rss_mb", "reading"):
         if getattr(params, key) != getattr(default, key):
             out.append(f"{key}={getattr(params, key)!r}")
     # The standard days are the day of the window's start and the day after
@@ -622,6 +993,20 @@ def main(argv: list[str] | None = None) -> int:
                     help="twin M: every agent keeps its first m calls (all of them if it has fewer)")
     ap.add_argument("--mark-over-horizon", action="store_true",
                     help="mark each call whose llm_ms is above --horizon-s (for a run against a stand-in server)")
+    ap.add_argument("--sched", action="store_true",
+                    help="write sched_ms and idle_before_ms on each tool command; a tool after idle runs its class's operation")
+    ap.add_argument("--min-session-s", type=float, default=None,
+                    help="take only sessions that last this many seconds or more in the trace")
+    ap.add_argument("--pack-starts-s", type=float, default=None,
+                    help="pack the starts of the whole window into this many seconds")
+    ap.add_argument("--burst", type=int, default=None,
+                    help="this many sessions return within 100 ms of each of three instants "
+                         "(needs --sched, --pack-starts-s and --horizon-s)")
+    ap.add_argument("--quiet-s", type=float, default=None,
+                    help="a check file: no tool command ends in the last seconds before the horizon, and every "
+                         "session idles to the horizon (needs --sched and --horizon-s)")
+    ap.add_argument("--min-guest-commands", type=int, default=None,
+                    help="take only sessions with this many tools or more that run a guest operation (needs --sched)")
     ap.add_argument("--max-output-tokens", type=int, default=4096)
     ap.add_argument("--prompt-rule", choices=PROMPT_RULES, default="cap")
     ap.add_argument("--tool-ops", choices=TOOL_OP_MODES, default="class")
@@ -644,6 +1029,12 @@ def main(argv: list[str] | None = None) -> int:
         mark_over_horizon=args.mark_over_horizon,
         draw_horizon_ms=None if args.draw_horizon_s is None else args.draw_horizon_s * 1000.0,
         first_calls=args.first_calls,
+        sched=args.sched,
+        min_session_ms=None if args.min_session_s is None else args.min_session_s * 1000.0,
+        pack_ms=None if args.pack_starts_s is None else args.pack_starts_s * 1000.0,
+        burst=args.burst,
+        quiet_ms=None if args.quiet_s is None else args.quiet_s * 1000.0,
+        min_guest_commands=args.min_guest_commands,
         # The names of the day folders, from the folder listing. No data is read here.
         dates=tuple(sorted({p.parent.name[len("date="):] for p in shard_paths(Path(args.data), args.date)}))
         if args.data else None,
@@ -687,6 +1078,13 @@ def _run(ap: argparse.ArgumentParser, args: argparse.Namespace, params: ReplayPa
         ap.error("--n must be 1 or more")
     if args.window_s is not None and not (math.isfinite(args.window_s) and args.window_s > 0):
         ap.error("--window-s must be a finite number above 0")
+    if args.session_ids and (params.min_session_ms or params.pack_ms or params.burst):
+        ap.error("--min-session-s, --pack-starts-s and --burst select and place sessions of a window; "
+                 "they do not go with --session-ids")
+    if args.session_ids and params.min_guest_commands is not None:
+        ap.error("--min-guest-commands selects sessions of a window; it does not go with --session-ids")
+    if params.pack_ms is not None and args.window_s is not None and params.pack_ms > args.window_s * 1000.0:
+        ap.error("--pack-starts-s must not be above --window-s")
     check_out_path(ap, args.out)
     if args.workload_id:
         _check_workload_id(ap, args.workload_id)
@@ -694,6 +1092,7 @@ def _run(ap: argparse.ArgumentParser, args: argparse.Namespace, params: ReplayPa
         _check_workload_id(ap, default_workload_id(
             args.n, args.seed, parse_ts_ms(args.window_start), args.window_s * 1000.0, params))
 
+    tally: dict[str, int] | None = None
     if args.session_ids:
         wanted = [s for s in args.session_ids.split(",") if s]
         found: dict[str, dict] = {}
@@ -710,7 +1109,7 @@ def _run(ap: argparse.ArgumentParser, args: argparse.Namespace, params: ReplayPa
         if selected[0][0] < 0:
             ap.error("--window-start is after the start of a named session")
         if params.fit:
-            whole = replace(params, horizon_ms=None, draw_horizon_ms=None, first_calls=None)
+            whole = replace(params, horizon_ms=None, draw_horizon_ms=None, first_calls=None, quiet_ms=None)
             cut = [s["session_id"] for a, s in selected if session_to_agent(s, whole, a)[1]["capped_calls"] > 0]
             if cut:
                 ap.error(f"--fit: {len(cut)} named session(s) do not fit the limits, for example {cut[0]}")
@@ -719,7 +1118,12 @@ def _run(ap: argparse.ArgumentParser, args: argparse.Namespace, params: ReplayPa
             ap.error("give --window-start, --window-s and --n, or --session-ids")
         window_start = parse_ts_ms(args.window_start)
         window_ms = args.window_s * 1000.0
-        selected = select_sessions(_load(args), window_start, window_ms, args.n, args.seed, params)
+        if params.min_session_ms is not None:
+            tally = {}
+        selected = sample_candidates(
+            window_candidates(_load(args), window_start, window_ms, params, tally), args.n, args.seed)
+        if params.burst is not None:
+            selected = place_bursts(selected, params, args.seed)
 
     workload_id = args.workload_id or default_workload_id(
         len(selected), args.seed, window_start, window_ms, params,
@@ -737,6 +1141,8 @@ def _run(ap: argparse.ArgumentParser, args: argparse.Namespace, params: ReplayPa
         "longest_tool_ms": longest_tool_ms(fleet),
     }
     summary.update({k: (round(v, 3) if isinstance(v, float) else v) for k, v in sorted(total.items())})
+    # Rules 12 to 14: the offered tool commands after idle, and the share of long sessions.
+    summary.update(return_counts(fleet, params, tally))
     # The summary is strict JSON too. A total that is not finite stops the
     # run before the file is written, so no file stays without its summary.
     text = json.dumps(summary, indent=1, allow_nan=False)

@@ -16,7 +16,9 @@ How one tool call travels with these runtimes:
 FCCoordinator is used through its public interface only: the constructor,
 build_golden_snapshot, register_agent, start, stop, acquire_hot,
 release_after_turn, set_phase, destroy_agent, run_guest_cmd, live_vm_count,
-summary, and the public fields cfg, cgroup, stats and AgentRecord.
+summary, and the public fields cfg, cgroup, stats, freeze_timings and
+AgentRecord. Two places go past it: parks_in_flight reads two private names,
+and _UntrackedCoordinator sets one keyword of the snapshot load (see there).
 
 Limits of the mock runtime: the VM life cycle, the memory numbers and the
 freeze are FCCoordinator's mock. The tools are real (the same request handler
@@ -57,6 +59,12 @@ from .real_agent_stress import (
 from .real_coding_sandbox_daemon import RealCodingAgentState, handle_request
 
 FC_CONFIG_ENV = "COPACK_FC_CONFIG"
+# How the guest pads an agent's state to its target size: `shared` (also when
+# the variable is unset) is the guest's own way, in which agents of one
+# repository get equal padding. `unique` asks the guest for padding that
+# differs for each agent. See guest_pad_mode.
+GUEST_PAD_ENV = "COPACK_E1_GUEST_PAD"
+GUEST_PAD_MODES = ("shared", "unique")
 KVM_DEVICE = "/dev/kvm"
 GUEST_REPOS_ROOT = "/opt/copack/repos"  # where scripts/build_agent_rootfs.sh puts the repositories
 GUEST_ROOTFS_DEFAULT = "/mnt/nvme/coloc/assets/rootfs_agent.ext4"
@@ -69,6 +77,15 @@ _OVERLAY_FIXED_BY_HARNESS = ("cgroup_name", "memory_max_mb")
 #   reaper:            start FCCoordinator's reaper (default: the mode decides)
 #   first_wake_guard:  hold a first wake while the starts in flight would pass the admission cap (default: true)
 _OVERLAY_SWITCHES = ("reaper", "first_wake_guard")
+# A third switch, for the swap modes only (default: false):
+#   swap_file_backend: every live VM maps the one golden memory file with
+#                      Firecracker's File backend and has no pager process.
+#                      Without it a VM of a swap mode gets the pager backend,
+#                      as a VM of `copack` does: a pager process for each VM,
+#                      and a private copy of every page that the guest reads.
+SWAP_FILE_BACKEND_KEY = "swap_file_backend"
+# The CoordinatorConfig fields that swap_file_backend and snap_full set themselves.
+_BACKEND_FIELDS = ("backend", "share_golden_file", "drop_shadow_cache")
 # The paths that an overlay may set: what the host installs, not what a step makes.
 _OVERLAY_PATH_KEYS = ("firecracker_bin", "kernel_path", "rootfs_path", "bin_dir")
 # The sandbox modes that the overlay key "sandbox_mode" may name:
@@ -91,9 +108,41 @@ _OVERLAY_PATH_KEYS = ("firecracker_bin", "kernel_path", "rootfs_path", "bin_dir"
 #   dram        the reference: every VM stays live, with no swap. The VM manager
 #               still checks the cap at each wake, so the caller gives a cap
 #               above the fleet's peak, and admit_waits in the row must be 0.
+#   snap_full   the stock snapshot of Firecracker in place of CoPack's freeze.
+#               To park a VM: pause, a Full snapshot (a state file and a file
+#               of all guest memory), end the process. To wake it: a new
+#               process, a snapshot load with the File backend on the VM's own
+#               memory file and no dirty-page tracking, resume. The reaper,
+#               the admission and the cap are those of `copack`, and there is
+#               no swap. It is the `fullsnap` style of benchmarks/mem_modes.py.
+#               One memory file of the guest's size stays on the drive for each
+#               parked VM, so the mode refuses a fleet that has no room for them.
 # A run that names no mode is `copack` when it is exactly that, else `custom`.
 AGENT_SWAP_MODES = ("swap_agent", "swap_agent_turn_end")
-SANDBOX_MODES = ("copack", "swap_plain", "swap_tuned", *AGENT_SWAP_MODES, "dram")
+# The modes that park an idle VM: the reaper runs, and the first-wake guard holds.
+PARK_MODES = ("copack", "snap_full")
+SANDBOX_MODES = ("copack", "swap_plain", "swap_tuned", *AGENT_SWAP_MODES, "dram", "snap_full")
+
+
+def check_snapshot_room(n_vms: int, mock: bool, guest_mem_mb: int, folder: Path) -> None:
+    """Refuse a fleet of snap_full whose memory files do not fit on the drive of `folder`.
+
+    The rule is the density harness's, for its `fullsnap` style: one file of
+    the guest's size for each VM and 1 GiB more, against the free bytes of the
+    nearest folder that exists. Raises that harness's DiskFull (a RuntimeError).
+
+    shortcut: the free bytes are read once, before the first VM. Files that
+    another writer adds to the same drive during the run (the KV files of the
+    LLM server) are not in the sum. Upgrade when a cell fills its drive.
+    """
+    from . import density_stress
+
+    # The rule counts a real VM at its default guest size. A guest of another
+    # size counts as the number of default guests that take the same room.
+    one_default = density_stress._full_snapshot_bytes(mock)
+    one_vm = density_stress._full_snapshot_bytes(mock, guest_mem_mb)
+    count = -(-int(n_vms) * one_vm // one_default)
+    density_stress._check_full_snapshot_room("sandbox_mode snap_full", count, mock, str(folder))
 
 
 def tuned_swap_cell(setting: str, parent_cgroup: Path, runtime: str, work_dir: Path) -> Any:
@@ -134,6 +183,18 @@ def tuned_setting_of(overlay: dict[str, Any], sandbox_mode: str) -> str:
     return ""
 
 
+def guest_pad_mode() -> str:
+    """The padding that COPACK_E1_GUEST_PAD asks of the guest: `shared` or `unique`.
+
+    Unset or empty is `shared`, and the guest's INIT request is then as it
+    was before the variable existed. Another value is refused.
+    """
+    value = os.environ.get(GUEST_PAD_ENV, "") or "shared"
+    if value not in GUEST_PAD_MODES:
+        raise ValueError(f"{GUEST_PAD_ENV} must be one of {GUEST_PAD_MODES} or unset, and it is {value!r}")
+    return value
+
+
 def require_swap_area(proc_root: str | Path = "/proc") -> None:
     """A swap mode on a real host needs an active swap area."""
     try:
@@ -149,9 +210,10 @@ def require_swap_area(proc_root: str | Path = "/proc") -> None:
 def preflight_sandbox_mode(runtime: str, mode: str, step_dir: Path, sandbox_ram_mb: int) -> str:
     """The checks of the sandbox mode that can stop a cell, with nothing made. Returns the mode's name.
 
-    The mode's name and its swap size, the tuned setting and its module, and
-    for firecracker in a swap mode an active swap area.
+    The mode's name and its swap size, the tuned setting and its module, the
+    guest's padding, and for firecracker in a swap mode an active swap area.
     """
+    guest_pad_mode()
     overlay, _sha, _copy = load_fc_overlay()
     cfg = build_fc_config(
         mock=runtime == "mock", cgroup_name="preflight", sandbox_ram_mb=sandbox_ram_mb,
@@ -184,7 +246,34 @@ def resolve_sandbox_mode(
             f"{FC_CONFIG_ENV}: sandbox_mode {named} needs swap_max_mb "
             + ("above 0" if swap else "of 0")
         )
-    return named, named == "copack", named == "copack"
+    return named, named in PARK_MODES, named in PARK_MODES
+
+
+def apply_mode_backend(cfg: CoordinatorConfig, overlay: dict[str, Any]) -> None:
+    """Set the memory backend that snap_full or swap_file_backend fixes.
+
+    A run that names neither keeps `cfg` as it is. Both take Firecracker's
+    File backend, so no VM has a pager process, and both leave the page cache
+    of the memory file to the kernel, as stock Firecracker does. Under
+    swap_file_backend every VM maps the one golden file. Under snap_full a VM
+    maps the golden file until its first park, and its own memory file after.
+    """
+    mode = overlay.get("sandbox_mode")
+    file_swap = overlay.get(SWAP_FILE_BACKEND_KEY) is True
+    if file_swap and not str(mode or "").startswith("swap_"):
+        raise ValueError(
+            f"{FC_CONFIG_ENV}: {SWAP_FILE_BACKEND_KEY} is for the swap sandbox modes only "
+            "(sandbox_mode swap_plain, swap_tuned, swap_agent or swap_agent_turn_end)"
+        )
+    if not file_swap and mode != "snap_full":
+        return
+    who = SWAP_FILE_BACKEND_KEY if file_swap else "sandbox_mode snap_full"
+    for key in _BACKEND_FIELDS:
+        if key in overlay:
+            raise ValueError(f"{FC_CONFIG_ENV}: {who} sets {key}; give one of the two")
+    cfg.backend = "file"
+    cfg.share_golden_file = file_swap
+    cfg.drop_shadow_cache = False
 
 
 def diff_slot_path(cgroup_name: str) -> str:
@@ -236,7 +325,10 @@ def preflight_vm_runtime(
             Path(step_dir) / "socks" / f"{longest_id}.sock",
         ]
     )
-    preflight_sandbox_mode(runtime, mode, Path(step_dir), sandbox_ram_mb)
+    name = preflight_sandbox_mode(runtime, mode, Path(step_dir), sandbox_ram_mb)
+    if name == "snap_full" and agent_ids:
+        # The run makes the same check on its snapshots folder before its first VM.
+        check_snapshot_room(len(agent_ids), runtime == "mock", cfg.guest_mem_mb, Path(step_dir))
     return sha
 
 
@@ -379,8 +471,10 @@ def build_fc_config(
     The overlay may set every CoordinatorConfig field except the two that the
     harness arguments own (cgroup_name, memory_max_mb), every PathsConfig field
     under "paths", "reaper" (true or false) to switch freezing on or off
-    whatever the mode is, and "sandbox_mode" (one of SANDBOX_MODES). An unknown
-    key is an error.
+    whatever the mode is, "sandbox_mode" (one of SANDBOX_MODES) and
+    "swap_file_backend" (true or false, for a swap mode). An unknown key is an
+    error. sandbox_mode snap_full and swap_file_backend fix the memory backend
+    themselves (apply_mode_backend).
     """
     fc_dir = Path(work_dir) / "fc"
     repo_root = Path(__file__).resolve().parents[1]
@@ -414,7 +508,7 @@ def build_fc_config(
         paths=paths,
     )
     for key, value in overlay.items():
-        if key in _OVERLAY_SWITCHES:
+        if key in _OVERLAY_SWITCHES or key == SWAP_FILE_BACKEND_KEY:
             if not isinstance(value, bool):
                 raise ValueError(f"{FC_CONFIG_ENV}: {key} must be true or false")
         elif key == "sandbox_mode":
@@ -443,6 +537,7 @@ def build_fc_config(
             )
         else:
             _set_field(cfg, key, value, "")
+    apply_mode_backend(cfg, overlay)
     return cfg
 
 
@@ -531,16 +626,22 @@ class _RpcBridge:
 class _VsockGuest:
     """The guest daemon of a real microVM, reached with FCCoordinator.run_guest_cmd."""
 
-    def __init__(self, fc: FCCoordinator) -> None:
+    def __init__(self, fc: FCCoordinator, pad_mode: str = "shared") -> None:
         self._fc = fc
+        self._pad_mode = pad_mode
 
     def init_request(self, slot: FCSandboxSlot) -> dict[str, Any]:
-        return {
+        req: dict[str, Any] = {
             "op": "INIT",
             "agent_id": slot.agent_id,
             "repo_dir": f"{GUEST_REPOS_ROOT}/{slot.repo_name}",
             "target_rss_mb": slot.target_rss_mb,
         }
+        if self._pad_mode != "shared":
+            # Only a run that asks for another padding names the field: a
+            # guest of before the field existed gets the request it knows.
+            req["pad_mode"] = self._pad_mode
+        return req
 
     def call(self, slot: FCSandboxSlot, req: dict[str, Any], timeout_s: float) -> dict[str, Any]:
         raw = self._fc.run_guest_cmd(slot.agent_id, json.dumps(req), timeout_s=timeout_s)
@@ -604,6 +705,36 @@ class _MockGuest:
             self._states.pop(agent_id, None)
 
 
+class _ReadbackWait(threading.Thread):
+    """The swap class's wait for one read-back, on a thread that keeps what the wait raised."""
+
+    def __init__(self, finish_wake: Any, agent_id: str) -> None:
+        super().__init__(name="aswap-finish-wake", daemon=True)
+        self._finish_wake, self._agent_id = finish_wake, agent_id
+        self.error: BaseException | None = None
+
+    def run(self) -> None:
+        try:
+            self._finish_wake(self._agent_id)
+        except BaseException as exc:  # kept for the wake that waits for this thread
+            self.error = exc
+
+
+class _UntrackedCoordinator(FCCoordinator):
+    """FCCoordinator for VMs that never take a Diff snapshot: no KVM dirty-page tracking.
+
+    FCCoordinator loads every VM with dirty-page tracking, because CoPack's
+    freeze is a Diff snapshot. A VM of a swap mode on the shared golden file
+    is never frozen, and a host that only swaps would not turn the tracking
+    on. So each load of such a VM, the first one too, asks for none. The
+    stock-snapshot mode does the same in its own class (benchmarks/mem_modes.py).
+    """
+
+    def _launch_and_load_snapshot(self, rec: Any, g_mem: Path, **kwargs: Any) -> None:
+        kwargs.setdefault("track_dirty_pages", False)
+        super()._launch_and_load_snapshot(rec, g_mem, **kwargs)
+
+
 class FCSandboxRuntime:
     """What CoLocatedSandboxCoordinator delegates to when the runtime is not `process`.
 
@@ -624,6 +755,10 @@ class FCSandboxRuntime:
         self.mock = runtime == "mock"
         if not self.mock:
             require_kvm()
+        # The padding that the guest is asked for. A guest that answers INIT
+        # without it ends the run: the line is kept here for every later wake.
+        self.guest_pad = guest_pad_mode()
+        self._guest_pad_error = ""
         self.overlay, self.overlay_sha, self.overlay_text = load_fc_overlay()
         self.cfg = build_fc_config(
             mock=self.mock,
@@ -657,10 +792,10 @@ class FCSandboxRuntime:
         self._wake_reservations: dict[str, int] = {}
         self._wake_holds = 0
         self._wake_failures = 0
-        self.fc = FCCoordinator(self.cfg, io_gate=self._gate, mock_runtime=self.mock)
+        self.fc = self._make_coordinator()
         self.cgroup = self.fc.cgroup
         self._guest: _VsockGuest | _MockGuest = (
-            _MockGuest(self.fc, owner.pytest_bin) if self.mock else _VsockGuest(self.fc)
+            _MockGuest(self.fc, owner.pytest_bin) if self.mock else _VsockGuest(self.fc, self.guest_pad)
         )
         self._bridge = _RpcBridge(self._guest_rpc)
         self._golden_lock = threading.Lock()
@@ -670,6 +805,7 @@ class FCSandboxRuntime:
         self.swap: AgentSwap | None = None
         self._vm_cgroups: set[str] = set()   # VMs whose own cgroup exists
         self._readbacks: set[str] = set()    # VMs with a read-back in flight
+        self._readback_waits: dict[str, _ReadbackWait] = {}  # waits for a read-back under a wake limit
         self._turn_ends: dict[str, threading.Thread] = {}  # VMs whose turn-end call runs
         self._idle_vms: set[str] = set()     # VMs whose turn ended, with no read-back started since
         self._owed_wake_ms: dict[str, float] = {}  # waits that the VM's next wake time takes
@@ -690,6 +826,80 @@ class FCSandboxRuntime:
             self.tuned = tuned_swap_cell(
                 self.tuned_setting, self.cgroup.path, runtime, Path(owner.work_dir)
             )
+
+    def _make_coordinator(self) -> FCCoordinator:
+        """The VM manager of the run: FCCoordinator, or for snap_full its stock-snapshot subclass."""
+        if self.overlay.get(SWAP_FILE_BACKEND_KEY) is True:
+            # A swap mode on the one golden file: its VMs never take a snapshot.
+            return _UntrackedCoordinator(self.cfg, io_gate=self._gate, mock_runtime=self.mock)
+        if self.sandbox_mode != "snap_full":
+            return FCCoordinator(self.cfg, io_gate=self._gate, mock_runtime=self.mock)
+        # Only this mode loads the density harness's module.
+        from .mem_modes import HarnessCoordinator
+
+        return HarnessCoordinator(self.cfg, mock_runtime=self.mock, style="fullsnap", io_gate=self._gate)
+
+    # --- what the harness reads during a run ---
+
+    def parks_in_flight(self) -> int:
+        """The parks that are under way now, plus 1 if the reaper would start one at this moment.
+
+        One meaning for every sandbox mode. A park is the reaper's work on an
+        idle VM: a freeze of `copack`, a Full snapshot of `snap_full`. A mode
+        without the reaper (the swap modes, `dram`) parks nothing: 0. A
+        harness can wait for 0 after its sessions exist, so that the parks of
+        the ramp are over before its measured window. It raises nothing, and
+        it takes no lock that a park holds for longer than a moment.
+
+        Under way: the reaper marks its victim busy from its choice to the
+        end of the park, committed or not, and that VM is neither in a wake
+        nor held by its agent. A park whose agent is destroyed meanwhile
+        counts until the park ends. For a moment at the start and at the end
+        of a turn, a VM that its agent holds reads the same. So the count can
+        be 1 too high for that moment, and it is never too low.
+        Would start one: the reaper's own test, which is true when the
+        sandboxes' memory with what admission has reserved is above its
+        watermark, or when a wake waits for memory. It is true also while no
+        VM can be taken (every live VM is busy or was active a moment ago).
+
+        shortcut: that test and the reaper's last watermark are private names
+        of FCCoordinator (_reaper_needs_reclaim, _current_wm_frac). Upgrade
+        when FCCoordinator has a public method for the same answer.
+        """
+        if not self.reaper_enabled:
+            return 0
+        with self.owner._lock:
+            slots = list(self.owner._slots.values())
+        # A sandbox that is being destroyed is marked busy by its destroy, which
+        # then waits for the reaper's park of that VM: the park still counts.
+        # The VM manager clears its own mark when the destroy ends.
+        under_way = sum(
+            1 for slot in slots
+            if slot.fc_rec.busy and not slot.fc_rec.wake_under_way
+            and (not slot.busy or slot.state == "DESTROYED")
+        )
+        try:
+            limit = self.cgroup.memory_max_bytes
+            wanted = self.fc._reaper_needs_reclaim(
+                int(limit * self.fc._current_wm_frac), int(limit * self.cfg.admit_cap_frac)
+            )
+        except Exception:  # the sandbox cgroup is gone (the step has ended): nothing is left to park
+            wanted = False
+        return under_way + int(bool(wanted))
+
+    def park_records(self) -> list[dict[str, Any]]:
+        """One entry for each park that ended a real VM, oldest first, for every sandbox mode.
+
+        The entries are FCCoordinator's freeze_timings: the stamps are
+        CLOCK_MONOTONIC in ns. A freeze of `copack` has kill_mono_ns and
+        durable_mono_ns. A Full snapshot of `snap_full` has those two and
+        create_mono_ns (the create call was sent), synced_mono_ns (the state
+        file and the memory file were synced) and snapshot_bytes (what the
+        memory file holds on the drive). Empty in the mock runtime and in a
+        mode that parks nothing.
+        """
+        # A VM manager without the list has no record of a park.
+        return [dict(entry) for entry in list(getattr(self.fc, "freeze_timings", ()))]
 
     # --- what the harness reads after a run ---
 
@@ -727,6 +937,10 @@ class FCSandboxRuntime:
         }
         if self.overlay_sha:
             extra["fc_config"] = self.overlay_sha
+        if self.guest_pad != "shared":
+            # Only a run that asked for another padding has the entry. The
+            # mock guest pads nothing, whatever was asked.
+            extra["guest_pad"] = "none" if self.mock else self.guest_pad
         return extra
 
     def runtime_columns(self) -> dict[str, Any]:
@@ -841,6 +1055,12 @@ class FCSandboxRuntime:
                 self._golden_ready = True
 
     def start(self) -> None:
+        if self.mock and self.guest_pad != "shared":
+            print(
+                f"{GUEST_PAD_ENV}={self.guest_pad}: the mock guest pads no state, so this run has no "
+                "padding of either kind, and its record says guest_pad=none.",
+                flush=True,
+            )
         if self.tuned is not None:
             # Before the first VM. stop() puts the settings back, also after a
             # set-up that failed half-way.
@@ -855,6 +1075,12 @@ class FCSandboxRuntime:
             # The class's pressure rule: it reclaims from idle VMs when the
             # memory in use passes its share of the sandbox cgroup's limit.
             self.swap.watch_pressure()
+        if self.sandbox_mode == "snap_full":
+            # Every sandbox of the run is registered by now: one memory file for each.
+            check_snapshot_room(
+                len(self.owner._slots), self.mock, self.cfg.guest_mem_mb,
+                Path(self.cfg.paths.snapshots_dir),
+            )
         self._ensure_golden()
         if self.reaper_enabled:
             self.fc.start()
@@ -985,6 +1211,9 @@ class FCSandboxRuntime:
 
     def acquire_hot(self, agent_id: str, timeout_s: float | None) -> tuple[FCSandboxSlot, float]:
         owner = self.owner
+        if self._guest_pad_error:
+            # A guest without the padding of this run: no further VM is started.
+            raise SandboxRuntimeUnavailable(self._guest_pad_error)
         t0 = time.monotonic()
         slot = owner._slots[agent_id]
         self._ensure_golden()
@@ -1013,8 +1242,19 @@ class FCSandboxRuntime:
                 self._spawn_vm.name = None
             # The command waits for the VM's read-back: the rest of the one that
             # the answer started, or a whole one after a pause. The wait is
-            # inside this call, so it is in the wake time.
-            self._wake_for_command(agent_id)
+            # inside this call, so it is in the wake time, and the caller's
+            # limit bounds it as it bounds the wake of every other mode.
+            try:
+                self._wake_for_command(agent_id, None if timeout_s is None else t0 + budget_s)
+            except Exception:
+                # The VM manager holds the VM for this wake. Give it back, so
+                # that the VM is as after a wake that failed inside the manager.
+                try:
+                    back_to = AgentPhase(slot.phase)
+                except ValueError:
+                    back_to = AgentPhase.IDLE
+                self.fc.release_after_turn(agent_id, next_phase=back_to)
+                raise
             with owner._lock:
                 slot.busy = True
                 object.__setattr__(slot, "phase", AgentPhase.ACTING.value)
@@ -1026,6 +1266,7 @@ class FCSandboxRuntime:
                     res = self._guest.call(slot, self._guest.init_request(slot), timeout_s=60.0)
                     if not res.get("ok"):
                         raise RuntimeError(f"Sandbox INIT failed: {res}")
+                    self._check_guest_pad(agent_id, res)
                 except Exception:
                     self.release(agent_id, AgentPhase.IDLE.value)
                     raise
@@ -1038,6 +1279,24 @@ class FCSandboxRuntime:
             # What the agent waited for its VM since its last command, outside this call.
             owed_ms = self._owed_wake_ms.pop(agent_id, 0.0)
         return slot, (time.monotonic() - t0) * 1000.0 + owed_ms
+
+    def _check_guest_pad(self, agent_id: str, init_answer: dict[str, Any]) -> None:
+        """End the run when a real guest did not take the padding that was asked for.
+
+        A guest whose daemon is of before the field ignores it and pads in the
+        shared way, and its answer has no pad_mode. Such a run would be a cell
+        of the other padding under this one's name.
+        """
+        if self.mock or self.guest_pad == "shared" or init_answer.get("pad_mode") == self.guest_pad:
+            return
+        line = (
+            f"{GUEST_PAD_ENV}={self.guest_pad}: the guest of {agent_id} answered INIT with pad_mode "
+            f"{init_answer.get('pad_mode')!r}. The daemon of its root file system does not know this "
+            "padding, so the run stops."
+        )
+        with self.owner._lock:
+            self._guest_pad_error = self._guest_pad_error or line
+        raise SandboxRuntimeUnavailable(line)
 
     def _hold_wake(self, slot: FCSandboxSlot, budget_s: float) -> None:
         """Reserve what a VM's first wake will add, and hold the wake while there is no room.
@@ -1132,6 +1391,7 @@ class FCSandboxRuntime:
             self._finish_turn_end(agent_id)
             with owner._lock:
                 self._readbacks.discard(agent_id)
+                self._readback_waits.pop(agent_id, None)
                 self._idle_vms.discard(agent_id)
             self._remove_vm_cgroup(agent_id)
             self._bridge.remove(agent_id)
@@ -1181,14 +1441,50 @@ class FCSandboxRuntime:
 
         return subprocess.Popen(cmd, stdout=stdout, stderr=stderr, preexec_fn=_preexec)
 
-    def _finish_readback(self, agent_id: str) -> None:
-        """Wait for the rest of the VM's read-back, if one is in flight."""
-        self._finish_turn_end(agent_id)
+    def _finish_readback(self, agent_id: str, deadline: float | None = None) -> None:
+        """Wait for the rest of the VM's read-back, if one is in flight.
+
+        `deadline` is a time.monotonic() value: the end of the caller's wake
+        limit. Past it the wait ends with TimeoutError. The swap class's own
+        wait has no limit, so with a deadline it runs on a thread of its own,
+        and this call waits for that thread. A read-back that the caller gave
+        up stays in flight: it ends by itself, and a later wake of the VM
+        waits for the same thread. With no deadline the class is called on
+        the caller's thread, as before the limit existed. An error that the
+        class's wait raises reaches the caller in both cases: the thread
+        keeps it, and the wake that finds the thread ended raises it.
+
+        shortcut: after a wait that timed out, the class's wait_ms of that
+        read-back is the time to its end, not the time the caller waited.
+        Upgrade when the swap class takes a limit itself.
+        """
+        self._finish_turn_end(agent_id, deadline)
         with self.owner._lock:
             in_flight = agent_id in self._readbacks
-            self._readbacks.discard(agent_id)
-        if in_flight and self.swap is not None:
+            waiter = self._readback_waits.get(agent_id)
+            direct = deadline is None and waiter is None
+            if direct:
+                self._readbacks.discard(agent_id)
+        if self.swap is None or not (in_flight or waiter is not None):
+            return
+        if direct:
             self.swap.finish_wake(agent_id)
+            return
+        if waiter is None:
+            waiter = _ReadbackWait(self.swap.finish_wake, agent_id)
+            with self.owner._lock:
+                # Two wakes of one VM never overlap: the VM manager serialises them.
+                self._readback_waits[agent_id] = waiter
+            waiter.start()
+        waiter.join(None if deadline is None else max(0.0, deadline - time.monotonic()))
+        if waiter.is_alive():
+            raise TimeoutError(f"wake of {agent_id}: its read-back from swap did not end within the wake limit")
+        with self.owner._lock:
+            self._readbacks.discard(agent_id)
+            self._readback_waits.pop(agent_id, None)
+        if waiter.error is not None:
+            # What the class's wait raised reaches the caller, as it does with no limit.
+            raise waiter.error
 
     # The idle signals. A harness tells the coordinator each idle period of an
     # agent's sandbox: the LLM call (llm_submitted), a pause of the fleet file
@@ -1237,20 +1533,28 @@ class FCSandboxRuntime:
             self._idle_vms.add(agent_id)
         thread.start()
 
-    def _finish_turn_end(self, agent_id: str) -> float:
-        """Wait for the VM's turn-end call, if it still runs. Returns the wait in ms."""
+    def _finish_turn_end(self, agent_id: str, deadline: float | None = None) -> float:
+        """Wait for the VM's turn-end call, if it still runs. Returns the wait in ms.
+
+        Past `deadline` (a time.monotonic() value) the wait ends with
+        TimeoutError, and the call stays known, so that a later wait finds it.
+        """
         with self.owner._lock:
             thread = self._turn_ends.pop(agent_id, None)
         if thread is None:
             return 0.0
         t0 = time.monotonic()
-        thread.join()
+        thread.join(None if deadline is None else max(0.0, deadline - t0))
+        if thread.is_alive():
+            with self.owner._lock:
+                self._turn_ends.setdefault(agent_id, thread)
+            raise TimeoutError(f"wake of {agent_id}: its turn-end reclaim did not end within the wake limit")
         return (time.monotonic() - t0) * 1000.0
 
-    def _start_readback(self, agent_id: str) -> float:
+    def _start_readback(self, agent_id: str, deadline: float | None = None) -> float:
         """Start the VM's read-back; it does not wait for it. Returns the wait for the turn-end call in ms."""
         assert self.swap is not None
-        waited_ms = self._finish_turn_end(agent_id)
+        waited_ms = self._finish_turn_end(agent_id, deadline)
         with self.owner._lock:
             self._idle_vms.discard(agent_id)
             self._readbacks.add(agent_id)
@@ -1276,15 +1580,19 @@ class FCSandboxRuntime:
             self._turn_end_wait_ms += waited_ms
             self._owed_wake_ms[agent_id] = self._owed_wake_ms.get(agent_id, 0.0) + waited_ms
 
-    def _wake_for_command(self, agent_id: str) -> None:
-        """A command needs the VM: start its read-back if the VM is idle and none is in flight, then wait for it."""
+    def _wake_for_command(self, agent_id: str, deadline: float | None = None) -> None:
+        """A command needs the VM: start its read-back if the VM is idle and none is in flight, then wait for it.
+
+        `deadline` is the end of the caller's wake limit, as a time.monotonic()
+        value, or None for no limit. Past it the wait ends with TimeoutError.
+        """
         if self.swap is None:
             return
         with self.owner._lock:
             idle = agent_id in self._idle_vms and agent_id not in self._readbacks
         if idle:
-            self._start_readback(agent_id)
-        self._finish_readback(agent_id)
+            self._start_readback(agent_id, deadline)
+        self._finish_readback(agent_id, deadline)
 
     def _remove_child_cgroups(self) -> int:
         """Remove the cgroup of each VM that is left, and `aux`. Returns how many stayed."""

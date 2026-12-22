@@ -69,12 +69,45 @@
 #   COPACK_IO_GATE          1 (default) or 0. 0 is for replay only: the real-agent harness
 #                           has no option that turns the gate off
 #   COPACK_HARNESS_EXTRA    more harness options, words with a space between them
+#   COPACK_KV_GC            on or off, for replay only: the fleet harness's collector of KV
+#                           files (--kv-gc), which deletes the oldest KV files when the drive
+#                           is over 70% full. Unset (default): the harness's own rule, as
+#                           before this switch (on with every COPACK_EVICT but none)
 #   COPACK_RUN_TAG          the tag in every file name of this run, default the start time
 #   COPACK_VERDICT          1 (default) ends with the pathfinder's verdict, 0 without it
 #   COPACK_CHECKS_ONLY      1 runs part 1 (every check) and ends. It makes nothing
 #   COPACK_PRINT_ONLY       1 prints every cgroup write and every command of parts 2
 #                           and 3 with the cell's switches, and does none of them. No
 #                           check runs, nothing starts. Not with COPACK_DRY_RUN=1
+# Switches of a cell of E1 (scripts/run_one_host.py --plan e1). Each needs COPACK_E1=1:
+#   COPACK_E1               1 makes the cell an E1 cell, with COPACK_HARNESS=replay and
+#                           COPACK_SCHED=fcfs (arrival order in the server's queue). The
+#                           parent gets three children: `sandboxes` with memory.max
+#                           COPACK_SB_CAP_MB, the parent of the harness's own cgroup;
+#                           `server` with memory.max COPACK_SERVER_MAX_MB, the server's;
+#                           and `driver`, with no limit, for the harness and the stand-in.
+#                           When the fleet file has more sessions than COPACK_REAL_AGENTS,
+#                           the stand-in of the LLM server (benchmarks.fleet_llm_standin)
+#                           answers the others. After the server's start its own memory
+#                           goes to server_memory_<tag>_n<N>.txt. Before the fleet the
+#                           page cache of the files that every VM reads is dropped; after
+#                           the clean-up the free space of the drive is discarded (fstrim)
+#   COPACK_SERVER_MAX_MB    memory.max of the group `server` in MiB, or max (default)
+#   COPACK_REAL_AGENTS      the sessions that talk to the real server, default 48; 0: none, the
+#                           stand-in answers every session (the 16-VM check)
+#   COPACK_STANDIN_PORT     the stand-in's port, default 8001
+#   COPACK_DROP_CACHE_FILES the files whose page cache is dropped, with ':' between them.
+#                           Default: the guest image and the kernel of the firecracker runtime
+#   COPACK_DISCARD          1 (default) discards the drive's free space after the cell, 0 not
+#   COPACK_E1_GUEST_PAD     unique for the one cell whose guests pad their state uniquely for
+#                           each agent; it reaches the harness's process. Unset in every
+#                           other cell. No cell builds a guest image
+#   COPACK_E1_BUILD_GUEST   1 in the first call of a run: before the server, the lane builds
+#                           the guest image from this tree (scripts/build_agent_rootfs.sh) and
+#                           writes guest_image_<tag>.txt: the tree's commit, the SHA-256 of the
+#                           daemon and of the image, and the packages that the build took from
+#                           the network. Every cell of the run reads that one image
+# The switches after COPACK_E1 are read and checked only with COPACK_E1=1.
 # Rows go to results/runs/<COPACK_EXPERIMENT_ID>/. The server log, the console
 # output and the run record go to <COPACK_RAW_DIR>/runs/<COPACK_EXPERIMENT_ID>/.
 # Beside them, for each fleet size: fleet_<tag>_n<N>.start and .stop (the fleet's
@@ -117,6 +150,15 @@ if [[ "$HARNESS_KIND" == "real" && ( "$GATE_ON" == "0" || -n "$FLEET_FILE" ) ]];
   echo "COPACK_IO_GATE=0 and COPACK_FLEET_FILE are for COPACK_HARNESS=replay: the real-agent harness has no such option" >&2
   exit 2
 fi
+KV_GC="${COPACK_KV_GC:-}"
+if [[ -n "$KV_GC" && "$KV_GC" != "on" && "$KV_GC" != "off" ]]; then
+  echo "COPACK_KV_GC must be on or off, or unset, got '$KV_GC'" >&2
+  exit 2
+fi
+if [[ -n "$KV_GC" && "$HARNESS_KIND" == "real" ]]; then
+  echo "COPACK_KV_GC is for COPACK_HARNESS=replay: the real-agent harness has no such option" >&2
+  exit 2
+fi
 DEFAULT_MODE=coloc_v24
 if [[ "$HARNESS_KIND" == "replay" ]]; then
   DEFAULT_MODE=delta
@@ -150,6 +192,59 @@ fi
 if [[ "$SCHED" != "priority" && "$SCHED" != "fcfs" ]]; then
   echo "COPACK_SCHED must be priority or fcfs, got '$SCHED'" >&2
   exit 2
+fi
+# The switches of a cell of E1.
+E1="${COPACK_E1:-0}"
+SERVER_MAX_MB="${COPACK_SERVER_MAX_MB:-max}"
+REAL_AGENTS="${COPACK_REAL_AGENTS:-48}"
+STANDIN_PORT="${COPACK_STANDIN_PORT:-8001}"
+DISCARD="${COPACK_DISCARD:-1}"
+DROP_FILES="${COPACK_DROP_CACHE_FILES-}"
+GUEST_REPOS=/mnt/nvme/repos  # the repositories of scripts/build_agent_rootfs.sh
+GUEST_ROOTFS=/mnt/nvme/coloc/assets/rootfs_agent.ext4  # the guest image that the harness uses
+if [[ -z "${COPACK_DROP_CACHE_FILES+set}" && "$RUNTIME" == "firecracker" ]]; then
+  DROP_FILES="/mnt/nvme/coloc/assets/rootfs_agent.ext4:/mnt/nvme/coloc/assets/vmlinux"
+fi
+BUILD_GUEST="${COPACK_E1_BUILD_GUEST:-0}"
+if [[ "$E1" != "0" && "$E1" != "1" ]]; then
+  echo "COPACK_E1 must be 0 or 1, got '$E1'" >&2
+  exit 2
+fi
+SERVER_MAX_BYTES=max
+# The other switches of an E1 cell are read and checked only in an E1 cell. A run without COPACK_E1
+# does not look at them: it prints and does what it did before the E1 cells existed.
+if [[ "$E1" == "1" ]]; then
+  for pair in "COPACK_DISCARD $DISCARD" "COPACK_E1_BUILD_GUEST $BUILD_GUEST"; do
+    if [[ "${pair#* }" != "0" && "${pair#* }" != "1" ]]; then
+      echo "${pair%% *} must be 0 or 1, got '${pair#* }'" >&2
+      exit 2
+    fi
+  done
+  # 0 real sessions: the stand-in answers every session of the fleet file (the 16-VM check of E1).
+  if [[ ! "$REAL_AGENTS" =~ ^(0|[1-9][0-9]*)$ ]]; then
+    echo "COPACK_REAL_AGENTS must be a whole number of 0 or more, got '$REAL_AGENTS'" >&2
+    exit 2
+  fi
+  if [[ ! "$STANDIN_PORT" =~ ^[1-9][0-9]*$ ]]; then
+    echo "COPACK_STANDIN_PORT must be a whole number of 1 or more, got '$STANDIN_PORT'" >&2
+    exit 2
+  fi
+  # max: no limit yet. The 16-VM check measures the server's own memory, and the run script sets the limit from it.
+  if [[ ! "$SERVER_MAX_MB" =~ ^([1-9][0-9]*|max)$ ]]; then
+    echo "COPACK_SERVER_MAX_MB must be a whole number of 1 or more, or max, got '$SERVER_MAX_MB'" >&2
+    exit 2
+  fi
+  if [[ "$SERVER_MAX_MB" != "max" ]]; then
+    SERVER_MAX_BYTES=$((SERVER_MAX_MB * 1048576))
+  fi
+  if [[ -n "${COPACK_E1_GUEST_PAD:-}" && "$COPACK_E1_GUEST_PAD" != "unique" ]]; then
+    echo "COPACK_E1_GUEST_PAD is unique or unset, got '$COPACK_E1_GUEST_PAD'" >&2
+    exit 2
+  fi
+  if [[ "$HARNESS_KIND" != "replay" || "$SCHED" != "fcfs" ]]; then
+    echo "COPACK_E1=1 needs COPACK_HARNESS=replay and COPACK_SCHED=fcfs (arrival order in the server's queue), got '$HARNESS_KIND' and '$SCHED'" >&2
+    exit 2
+  fi
 fi
 # The GPU KV memory: the server's flag in place of the memory share.
 GPU_MEM_ARGS="--gpu-memory-utilization 0.86"
@@ -197,6 +292,15 @@ export COPACK_PARENT_CGROUP="${COPACK_PARENT_CGROUP:-copack_colo}"
 # Raw logs are not checked against the leak rule, so they stay out of results/.
 export COPACK_RAW_DIR="${COPACK_RAW_DIR:-$(pwd)/raw}"
 
+# The harness makes its own sandbox cgroup below SB_PARENT. The server runs in SERVER_CHILD. In an
+# E1 cell the sandboxes have a child of their own, so that the parent also holds the driver.
+SB_PARENT="$COPACK_PARENT_CGROUP"
+SERVER_CHILD=llm
+if [[ "$E1" == "1" ]]; then
+  SB_PARENT="$COPACK_PARENT_CGROUP/sandboxes"
+  SERVER_CHILD=server
+fi
+
 # sudo drops the environment, so every variable goes on the command line.
 COPACK_ENV=(
   "PYTHONPATH=$(pwd)"
@@ -206,17 +310,22 @@ COPACK_ENV=(
   "COPACK_HOST_CLASS=$COPACK_HOST_CLASS"
   "COPACK_INSTANCE_TYPE=$COPACK_INSTANCE_TYPE"
   "COPACK_GPU_CLASS=$COPACK_GPU_CLASS"
-  "COPACK_PARENT_CGROUP=$COPACK_PARENT_CGROUP"
+  "COPACK_PARENT_CGROUP=$SB_PARENT"
   "COPACK_RAW_DIR=$COPACK_RAW_DIR"
 )
 # COPACK_COMMIT and COPACK_PATCH_SHA: a kit's tree has no .git, and its manifest gives the commit
 # in these two. Without them the harness under sudo finds no commit and stops in its checks.
+# COPACK_E1_GUEST_PAD: "unique" in the one E1 cell with padding that is unique for each agent; the
+# sandbox runtime sends it to the guest. Every other cell leaves it unset.
 for name in COPACK_PROVENANCE_FAKE COPACK_LEAK_PATTERNS_FILE COPACK_ACCESS_LOG COPACK_FC_CONFIG COPACK_BLOCK \
             COPACK_COMMIT COPACK_PATCH_SHA; do
   if [[ -n "${!name:-}" ]]; then
     COPACK_ENV+=("$name=${!name}")
   fi
 done
+if [[ "$E1" == "1" && -n "${COPACK_E1_GUEST_PAD:-}" ]]; then
+  COPACK_ENV+=("COPACK_E1_GUEST_PAD=$COPACK_E1_GUEST_PAD")
+fi
 
 KV_DIR=/mnt/nvme/coloc/kvcache
 WORK_DIR=/mnt/nvme/coloc_real_stress
@@ -277,6 +386,35 @@ if [[ "$HARNESS_KIND" == "replay" ]]; then
   if [[ -n "$FLEET_FILE" ]]; then
     HARNESS+=(--fleet-file "$FLEET_FILE")
   fi
+  if [[ -n "$KV_GC" ]]; then
+    HARNESS+=(--kv-gc "$KV_GC")
+  fi
+fi
+# An E1 cell: the stand-in answers every session after the first REAL_AGENTS of the fleet file
+# (the harness's options --standin-url and --real-agents). With no more sessions than that, every one is real.
+# With REAL_AGENTS 0 the stand-in answers every session; the real server still starts, and takes no request.
+USE_STANDIN=0
+if [[ "$E1" == "1" && -n "$FLEET_FILE" ]]; then
+  IFS=',' read -r -a E1_SIZES <<< "$N_LIST"
+  for n in "${E1_SIZES[@]}"; do
+    if (( n > REAL_AGENTS )); then
+      USE_STANDIN=1
+    fi
+  done
+fi
+if [[ "$USE_STANDIN" == "1" ]]; then
+  HARNESS+=(--standin-url "http://127.0.0.1:$STANDIN_PORT" --real-agents "$REAL_AGENTS")
+fi
+# An E1 cell: the harness (and every VM, which inherits it) and the stand-in run with a limit of
+# 65,536 open files, soft and hard, the paper's setting. Firecracker sizes its descriptor table from
+# the limit, so a higher one raises the kernel memory of every VM: the limit is never higher.
+E1_NOFILE=65536
+NOFILE_WRAP=()
+if [[ "$E1" == "1" ]]; then
+  NOFILE_WRAP=(prlimit "--nofile=$E1_NOFILE:$E1_NOFILE" --)
+  # The wrap goes after `sudo env <variables>`, so that it sets the limit of the harness itself.
+  k=$((2 + ${#COPACK_ENV[@]}))
+  HARNESS=("${HARNESS[@]:0:$k}" "${NOFILE_WRAP[@]}" "${HARNESS[@]:$k}")
 fi
 # The words of COPACK_HARNESS_EXTRA are options of the harness, one word each.
 read -r -a EXTRA_WORDS <<< "$HARNESS_EXTRA"
@@ -335,6 +473,32 @@ fi
 # The harness's own checks: on-off variables, experiment id and pattern file,
 # overlay, socket path length, the folders, the pytest program, header of the
 # results file, commit, host labels.
+# An E1 cell: the stand-in's port is free, the discard can run, and the files of the cache drop exist.
+if [[ "$E1" == "1" ]]; then
+  if [[ "$USE_STANDIN" == "1" ]] && curl -sf "http://127.0.0.1:$STANDIN_PORT/health" >/dev/null 2>&1; then
+    echo "A server already answers at the stand-in's port $STANDIN_PORT. It is not this run's stand-in. Stopping." >&2
+    exit 1
+  fi
+  if ! command -v prlimit >/dev/null 2>&1; then
+    echo "prlimit is missing, and an E1 cell sets the open-files limit of the harness with it. Stopping." >&2
+    exit 1
+  fi
+  if [[ "$DISCARD" == "1" ]] && ! command -v fstrim >/dev/null 2>&1; then
+    echo "fstrim is missing, and an E1 cell discards the drive's free space after its clean-up (COPACK_DISCARD=0 turns it off). Stopping." >&2
+    exit 1
+  fi
+  IFS=':' read -r -a DROP_LIST <<< "$DROP_FILES"
+  for f in ${DROP_LIST[@]+"${DROP_LIST[@]}"}; do
+    [[ -f "$f" ]] || { echo "The file $f of COPACK_DROP_CACHE_FILES is missing. Stopping." >&2; exit 1; }
+  done
+  # The first call of a run builds the guest image from this tree (COPACK_E1_BUILD_GUEST=1). No cell
+  # builds one: every cell of the run reads the same image. The cell with unique padding only asks
+  # for the padding, and the runtime stops the run at INIT if the image's daemon does not know it.
+  if [[ "$BUILD_GUEST" == "1" && "$RUNTIME" == "firecracker" && ! -d "$GUEST_REPOS" ]]; then
+    echo "The guest image is built in this call, and its repositories $GUEST_REPOS are missing. Stopping." >&2
+    exit 1
+  fi
+fi
 # The fleet harness of the replay has the same option: its labels, its results file, its
 # fleet file, the VM runtime, the overlay and its sandbox mode. It makes nothing.
 "${HARNESS[@]}" --n-list "$N_LIST" --preflight
@@ -409,6 +573,204 @@ mkdir -p "$KV_DIR" "$OUT_DIR" "$RAW_DIR"
 exec > >(tee -a "$RAW_DIR/console_fc_pathfinder_${RUNTIME}_${STAMP}.log") 2>&1
 fi
 
+# --- The steps of an E1 cell (COPACK_E1=1). In a dry run each prints itself and does nothing. ---
+# They stand before the clean-up's functions and before its trap, which call some of them.
+STANDIN_PID=""
+STANDIN_RC=""
+# Drops the clean pages of one file from the page cache. The next reader inside a group pays for them.
+DROP_PY='import os, sys
+fd = os.open(sys.argv[1], os.O_RDONLY)
+os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+os.close(fd)'
+# After the guard has removed `sandboxes`: the driver's group, then the server's group and the parent,
+# by the guard's own functions. Through its own groups only, as everything else this run removes.
+E1_REMOVE_PY='import sys
+from pathlib import Path
+from benchmarks.fc_host_guard import CGROUP_ROOT, remove_cgroup, remove_parent
+parent = sys.argv[1]
+problems = [p for p in [remove_cgroup(Path(CGROUP_ROOT) / parent / "driver")] if p]
+problems += remove_parent(parent, server_child="server")
+for p in problems:
+    print("CLEANUP: " + p, file=sys.stderr)
+sys.exit(1 if problems else 0)'
+GUARD_E1=(sudo env "${COPACK_ENV[@]}" "$PY" -c "$E1_REMOVE_PY")
+e1_groups() {
+  # The two children beside the server's: the sandboxes with the cell's limit, and the driver.
+  if [[ "$PRINT" == "1" ]]; then
+    echo "DRY cgroup write: $SERVER_MAX_BYTES > $CG/$SERVER_CHILD/memory.max"
+    show sudo mkdir "$CG/sandboxes"
+    echo "DRY cgroup write: $((SB_CAP_MB * 1048576)) > $CG/sandboxes/memory.max"
+    echo "DRY cgroup write: +memory > $CG/sandboxes/cgroup.subtree_control"
+    show sudo mkdir "$CG/driver"
+    return 0
+  fi
+  echo "$SERVER_MAX_BYTES" | sudo tee "$CG/$SERVER_CHILD/memory.max" >/dev/null
+  sudo mkdir "$CG/sandboxes"
+  echo "$((SB_CAP_MB * 1048576))" | sudo tee "$CG/sandboxes/memory.max" >/dev/null
+  echo "+memory" | sudo tee "$CG/sandboxes/cgroup.subtree_control" >/dev/null
+  sudo mkdir "$CG/driver"
+}
+join_group() {
+  # The calling process (a subshell) moves itself into the child $1 of the parent. Its id is taken
+  # before the pipeline: inside a pipeline, $BASHPID is the id of the child that runs `echo`, which
+  # ends at once, and then no process of the cell would be in its group.
+  local pid="$BASHPID"
+  echo "$pid" | sudo tee "$CG/$1/cgroup.procs" >/dev/null
+}
+run_in_driver() {
+  # The process moves itself into the group `driver` and then becomes the command.
+  join_group driver
+  exec "$@"
+}
+e1_server_memory() {
+  # The server's own memory at its start: memory.current and the shmem of its group (the CPU tier is shmem).
+  local out="$RAW_DIR/server_memory_${STAMP}_n${N}.txt" cur shm
+  if [[ "$PRINT" == "1" ]]; then
+    echo "DRY read: memory.current and the line shmem of memory.stat of $CG/$SERVER_CHILD go to $out, in KiB"
+    echo "DRY the server's process id goes to $RAW_DIR/server_pid_${STAMP}_n${N}.txt, for the run script's samplers"
+    return 0
+  fi
+  # The run script samples read_bytes of the processes below this one.
+  echo "$VLLM_PID" > "$RAW_DIR/server_pid_${STAMP}_n${N}.txt"
+  cur="$(cat "$CG/$SERVER_CHILD/memory.current")"
+  shm="$(awk '$1 == "shmem" {print $2}' "$CG/$SERVER_CHILD/memory.stat")"
+  # In whole KiB: a size in bytes can have the 12 digits that the leak rule reads as an account number.
+  echo "$((cur / 1024)) $((${shm:-0} / 1024))" > "$out"
+  echo "The server's group at its start: memory.current $((cur / 1024)) KiB, shmem $((${shm:-0} / 1024)) KiB."
+}
+e1_drop_cache() {
+  local f
+  IFS=':' read -r -a DROP_LIST <<< "$DROP_FILES"
+  for f in ${DROP_LIST[@]+"${DROP_LIST[@]}"}; do
+    if [[ "$PRINT" == "1" ]]; then
+      show sudo "$PY" -c "$DROP_PY" "$f"
+    else
+      sudo "$PY" -c "$DROP_PY" "$f"
+    fi
+  done
+}
+e1_start_standin() {
+  # The stand-in answers the LLM calls of every session after the first $REAL_AGENTS, in the group `driver`.
+  STANDIN_RC="$RAW_DIR/llm_standin_${STAMP}_n${N}.rc"
+  local out="$RAW_DIR/llm_standin_${STAMP}_n${N}.out"
+  local cmd=("${NOFILE_WRAP[@]}" "$PY" -m benchmarks.fleet_llm_standin --fleet-file "$FLEET_FILE" --port "$STANDIN_PORT"
+    --model "$MODEL" --log-file "$RAW_DIR/llm_standin_${STAMP}_n${N}.jsonl")
+  if [[ "$PRINT" == "1" ]]; then
+    show "${cmd[@]}"
+    echo "DRY   in the group $CG/driver; its output goes to $out; then up to 60 s for http://127.0.0.1:$STANDIN_PORT/health"
+    return 0
+  fi
+  run_in_driver "${cmd[@]}" > "$out" 2>&1 &
+  STANDIN_PID=$!
+  local until=$((SECONDS + 60))
+  while ! curl -sf "http://127.0.0.1:$STANDIN_PORT/health" >/dev/null 2>&1; do
+    kill -0 "$STANDIN_PID" 2>/dev/null || { echo "The stand-in ended. Its output: $out" >&2; STANDIN_PID=""; exit 1; }
+    if (( SECONDS >= until )); then
+      echo "The stand-in did not answer within 60 s. Stopping. Its output: $out" >&2
+      exit 1
+    fi
+    sleep 0.5
+  done
+  echo "The stand-in answers at port $STANDIN_PORT."
+}
+e1_stop_standin() {
+  # TERM to this run's own stand-in, by its process id. Its exit code (0 clean, 3 not clean) goes to a file.
+  [[ -n "$STANDIN_PID" ]] || return 0
+  kill -TERM "$STANDIN_PID" 2>/dev/null || true
+  local rc=0
+  wait "$STANDIN_PID" || rc=$?
+  echo "$rc" > "$STANDIN_RC"
+  STANDIN_PID=""
+}
+guest_packages() {
+  # What the build took from the network, read back from the image: the Alpine release, each apk
+  # package with its version, and each pip package (the name of its dist-info folder).
+  # An image that cannot be read (no debugfs, or no Alpine release in it) gives no line: packages=0.
+  local img="$1" pydir release
+  release="$(sudo debugfs -R 'cat /etc/alpine-release' "$img" 2>/dev/null | head -n 1 || true)"
+  [[ -n "$release" ]] || return 0
+  echo "alpine $release"
+  sudo debugfs -R 'cat /lib/apk/db/installed' "$img" 2>/dev/null \
+    | awk '/^P:/ {p = substr($0, 3)} /^V:/ {print "apk " p " " substr($0, 3)}'
+  pydir="$(sudo debugfs -R 'ls -p /usr/lib' "$img" 2>/dev/null | awk -F/ '$6 ~ /^python3\./ {print $6}' | head -n 1)"
+  if [[ -n "$pydir" ]]; then
+    sudo debugfs -R "ls -p /usr/lib/$pydir/site-packages" "$img" 2>/dev/null \
+      | awk -F/ '$6 ~ /\.dist-info$/ {sub(/\.dist-info$/, "", $6); print "pip " $6}'
+  fi
+}
+e1_build_guest() {
+  # The first call of a run (COPACK_E1_BUILD_GUEST=1): the guest image, from this tree, before the
+  # server and any VM. Every cell of the run then reads this one image. The first line of the record
+  # says which tree, daemon and image the run has, and the lines after it list the packages that the
+  # build took from the network. The run script copies the first line into every row.
+  local log="$RAW_DIR/guest_image_build_${STAMP}.log" rec="$RAW_DIR/guest_image_${STAMP}.txt"
+  local commit="${COPACK_COMMIT:-}" daemon packages
+  if [[ "$PRINT" == "1" ]]; then
+    show sudo scripts/build_agent_rootfs.sh "$GUEST_REPOS" "$GUEST_ROOTFS"
+    echo "DRY   its output goes to $log; the tree's commit, the daemon's sha256, the image's sha256 and the packages of the image go to $rec"
+    return 0
+  fi
+  [[ -n "$commit" ]] || commit="$(git rev-parse HEAD 2>/dev/null || echo unknown)"
+  daemon="$(sha256sum benchmarks/real_coding_sandbox_daemon.py | awk '{print $1}')"
+  if [[ "$RUNTIME" != "firecracker" ]]; then
+    echo "built=0 runtime=$RUNTIME commit=$commit daemon_sha256=$daemon image=none packages=0" > "$rec"
+    echo "The guest image is not built: the $RUNTIME runtime has no guest image."
+    return 0
+  fi
+  echo "Building the guest image from this tree, once for the run (log: $log)."
+  sudo scripts/build_agent_rootfs.sh "$GUEST_REPOS" "$GUEST_ROOTFS" > "$log" 2>&1
+  packages="$(guest_packages "$GUEST_ROOTFS")"
+  {
+    echo "built=1 runtime=$RUNTIME commit=$commit daemon_sha256=$daemon image_sha256=$(sudo sha256sum "$GUEST_ROOTFS" | awk '{print $1}') packages=$(printf '%s' "$packages" | grep -c . || true) packages_sha256=$(printf '%s\n' "$packages" | sha256sum | awk '{print $1}')"
+    [[ -z "$packages" ]] || printf '%s\n' "$packages"
+  } > "$rec"
+}
+e1_record_open_files() {
+  # The limit that the cell asked for, and the soft limit that the harness's process and the stand-in
+  # have, read from /proc a second after the harness's start. The run script copies the line into the row.
+  local out="$RAW_DIR/open_files_${STAMP}_n${N}.txt" child harness_soft=none standin_soft=none
+  if [[ "$PRINT" == "1" ]]; then
+    echo "DRY read: the open-files limit of the harness's process and of the stand-in go to $out"
+    return 0
+  fi
+  sleep 1
+  # The harness itself, not sudo or a monitor process of sudo: the first process below this one
+  # whose own name is a python. The harness's row has its own reading (nofile_soft, nofile_hard).
+  local p="$HARNESS_PID" c
+  child=""
+  for _ in 1 2 3 4; do
+    c="$(pgrep -P "$p" | head -n 1 || true)"
+    [[ -n "$c" ]] || break
+    p="$c"
+    if tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null | grep -q '^[^ ]*python'; then
+      child="$p"
+      break
+    fi
+  done
+  if [[ -n "$child" ]]; then
+    harness_soft="$(awk '/^Max open files/ {print $4}' "/proc/$child/limits" 2>/dev/null || echo none)"
+  fi
+  if [[ -n "$STANDIN_PID" ]]; then
+    standin_soft="$(awk '/^Max open files/ {print $4}' "/proc/$STANDIN_PID/limits" 2>/dev/null || echo none)"
+  fi
+  echo "asked=$E1_NOFILE harness=$harness_soft standin=$standin_soft" > "$out"
+}
+e1_discard() {
+  # After the cell's files are gone: the drive's free space, so that the next cell meets the same drive.
+  [[ "$DISCARD" == "1" ]] || return 0
+  if [[ "$PRINT" == "1" ]]; then
+    show sudo fstrim /mnt/nvme
+    return 0
+  fi
+  DISCARD_DUE=0  # one discard for each cell: the loop's, or the clean-up's when the cell ends there
+  # No -v: its count of bytes has 12 digits for a trim of 93 to 931 GiB, which the leak rule refuses.
+  # The file holds fstrim's own error text, if any, and its exit code.
+  local rc=0
+  sudo fstrim /mnt/nvme > "$RAW_DIR/discard_${STAMP}_n${N}.txt" 2>&1 || rc=$?
+  echo "fstrim exit code $rc" >> "$RAW_DIR/discard_${STAMP}_n${N}.txt"
+  return "$rc"
+}
+
 # The gate's numbers: read-only samples of the gate file during each fleet.
 GATE_SAMPLER=(sudo env "${COPACK_ENV[@]}" "$PY" -m copack_agents.io_gate sample --path "$IO_GATE")
 GATE_PID=""
@@ -431,7 +793,13 @@ remove_this_size() {
   # it) and the parent.
   local rc=0
   if [[ "$PARENT_MADE" == "1" ]]; then
-    "${GUARD[@]}" cleanup --record "$RUN_RECORD" --parent "$COPACK_PARENT_CGROUP" --work-root "$WORK_DIR" || rc=1
+    if [[ "${E1:-0}" == "1" ]]; then
+      # The guard removes what the record names below `sandboxes`, and `sandboxes`; then the rest.
+      "${GUARD[@]}" cleanup --record "$RUN_RECORD" --parent "$SB_PARENT" --work-root "$WORK_DIR" || rc=1
+      "${GUARD_E1[@]}" "$COPACK_PARENT_CGROUP" || rc=1
+    else
+      "${GUARD[@]}" cleanup --record "$RUN_RECORD" --parent "$COPACK_PARENT_CGROUP" --work-root "$WORK_DIR" || rc=1
+    fi
     PARENT_MADE=0
   fi
   # The server's own files of this lane.
@@ -445,7 +813,17 @@ cleanup() {
   if [[ -n "$GATE_PID" && -n "$FLEET_STOP" ]]; then
     touch "$FLEET_STOP" 2>/dev/null || true
   fi
+  if [[ "${E1:-0}" == "1" ]]; then
+    e1_stop_standin || true
+  fi
   remove_this_size || echo "CLEANUP FAILED: see the lines above. Do not start the next run before it is clean." >&2
+  # An E1 cell that ends here (a cut for time, a server that ended, a failed check after the
+  # server's start) discards the drive too, so that the next cell meets the same drive.
+  # A discard that fails ends the lane with exit code 1, so that the run script makes the cell void.
+  if [[ "${E1:-0}" == "1" && "${DISCARD_DUE:-0}" == "1" ]] && ! e1_discard; then
+    echo "The discard of the drive's free space failed in the clean-up (see $RAW_DIR/discard_${STAMP}_n${N}.txt). The cell is void." >&2
+    exit 1
+  fi
 }
 on_signal() {
   # Pass the signal on, so that the harness ends through its own cleanup first.
@@ -494,6 +872,11 @@ server_facts() {
   fi
 }
 
+# The first call of an E1 run builds the guest image, before any server and any VM.
+if [[ "$E1" == "1" && "$BUILD_GUEST" == "1" ]]; then
+  e1_build_guest
+fi
+
 # --- 2. One fleet size at a time, each in a new parent cgroup. ---
 IFS=',' read -r -a SIZES <<< "$N_LIST"
 [[ "$PRINT" == "1" ]] || : > "$VM_PROCS"
@@ -509,8 +892,11 @@ for N in "${SIZES[@]}"; do
     echo "DRY cgroup write: +memory > /sys/fs/cgroup/cgroup.subtree_control"
     show sudo mkdir "$CG"
     echo "DRY cgroup write: +memory > $CG/cgroup.subtree_control"
-    show sudo mkdir "$CG/llm"
-    echo "DRY cgroup write: <pid of the server's shell> > $CG/llm/cgroup.procs"
+    show sudo mkdir "$CG/$SERVER_CHILD"
+    if [[ "$E1" == "1" ]]; then
+      e1_groups
+    fi
+    echo "DRY cgroup write: <pid of the server's shell> > $CG/$SERVER_CHILD/cgroup.procs"
     echo "DRY environment of the server: COLOC_PHASE_MAP_PATH=$PHASE_MAP COLOC_PHASE_SHM_PATH=$PHASE_SHM COLOC_POLICY_MODE=$EVICT COLOC_POLICY_STATS_OUT=$STATS_OUT COPACK_KV_CHUNK_BYTES=$KV_CHUNK${COPACK_ACCESS_LOG:+ COPACK_ACCESS_LOG=$COPACK_ACCESS_LOG}"
     show vllm serve "$MODEL" "${SERVER_ARGS[@]}" $EAGER_FLAG
     echo "DRY   the server's output goes to $SERVER_LOG"
@@ -518,17 +904,41 @@ for N in "${SIZES[@]}"; do
     if [[ -n "$KV_MEM" ]]; then
       echo "DRY check: the server's log line 'Available KV cache memory' must be $KV_MEM bytes within 1%; its GiB go to $KV_MEM_OUT"
     fi
-    show "${GUARD[@]}" server-check --pid "<pid of the server>" --cgroup "$COPACK_PARENT_CGROUP/llm"
+    show "${GUARD[@]}" server-check --pid "<pid of the server>" --cgroup "$COPACK_PARENT_CGROUP/$SERVER_CHILD"
+    if [[ "$E1" == "1" ]]; then
+      e1_server_memory
+      e1_drop_cache
+      if [[ "$USE_STANDIN" == "1" ]]; then
+        e1_start_standin
+      fi
+    fi
     show touch "$FLEET_START"
     show "${GATE_SAMPLER[@]}" --out "$GATE_OUT" --stop-file "$FLEET_STOP"
     echo "DRY command: one count of firecracker processes each second, to $VM_PROCS"
     SERVER_STARTED_UTC="<UTC time of the server's start>"
     server_facts
+    if [[ "$E1" == "1" ]]; then
+      echo "DRY the harness runs in the group $CG/driver:"
+    fi
     show "${HARNESS[@]}" --n-list "$N"
+    if [[ "$E1" == "1" ]]; then
+      e1_record_open_files
+    fi
+    if [[ "$USE_STANDIN" == "1" ]]; then
+      echo "DRY command: kill -TERM <pid of this run's stand-in>; its exit code goes to $RAW_DIR/llm_standin_${STAMP}_n${N}.rc"
+    fi
     show touch "$FLEET_STOP"
-    show "${GUARD[@]}" cleanup --record "$RUN_RECORD" --parent "$COPACK_PARENT_CGROUP" --work-root "$WORK_DIR"
+    if [[ "$E1" == "1" ]]; then
+      show "${GUARD[@]}" cleanup --record "$RUN_RECORD" --parent "$SB_PARENT" --work-root "$WORK_DIR"
+      show "${GUARD_E1[@]}" "$COPACK_PARENT_CGROUP"
+    else
+      show "${GUARD[@]}" cleanup --record "$RUN_RECORD" --parent "$COPACK_PARENT_CGROUP" --work-root "$WORK_DIR"
+    fi
     echo "DRY command: sudo rm -f /dev/shm/vllm_offload_*.mmap*   (this run's own offload files)"
     echo "DRY command: rm -rf $KV_DIR/*   (this run's own KV files)"
+    if [[ "$E1" == "1" ]]; then
+      e1_discard
+    fi
     echo "DRY rule: a larger fleet runs only if this row's end_cause is target_reached and the harness's exit code is 0"
     continue
   fi
@@ -536,10 +946,14 @@ for N in "${SIZES[@]}"; do
   echo "+memory" | sudo tee /sys/fs/cgroup/cgroup.subtree_control >/dev/null || true
   sudo mkdir "$CG"
   PARENT_MADE=1
+  DISCARD_DUE=1  # from here on, the end of this cell discards the drive, also an end through the clean-up
   echo "+memory" | sudo tee "$CG/cgroup.subtree_control" >/dev/null
-  sudo mkdir "$CG/llm"
+  sudo mkdir "$CG/$SERVER_CHILD"
+  if [[ "$E1" == "1" ]]; then
+    e1_groups
+  fi
 
-  echo "=== N=$N: starting LIVE vLLM inside $COPACK_PARENT_CGROUP/llm (runtime=$RUNTIME, seed=$SEED, enforce_eager=$COPACK_ENFORCE_EAGER, mode=$MODE, evict=$EVICT, sandbox budget $SB_CAP_MB MiB, CPU tier $CPU_TIER bytes) ==="
+  echo "=== N=$N: starting LIVE vLLM inside $COPACK_PARENT_CGROUP/$SERVER_CHILD (runtime=$RUNTIME, seed=$SEED, enforce_eager=$COPACK_ENFORCE_EAGER, mode=$MODE, evict=$EVICT, sandbox budget $SB_CAP_MB MiB, CPU tier $CPU_TIER bytes) ==="
   # The shell below moves itself into the server's cgroup and then becomes the
   # server. So the server is inside from its first process on.
   # $EAGER_FLAG is unquoted on purpose: an empty value adds no argument.
@@ -548,7 +962,11 @@ for N in "${SIZES[@]}"; do
   SERVER_STARTED_UTC="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
   (
     self="$BASHPID"
-    echo "$self" | sudo tee "$CG/llm/cgroup.procs" >/dev/null
+    if [[ "$E1" == "1" ]]; then
+      join_group "$SERVER_CHILD"
+    else
+      echo "$self" | sudo tee "$CG/llm/cgroup.procs" >/dev/null
+    fi
     export COLOC_PHASE_MAP_PATH="$PHASE_MAP" COLOC_PHASE_SHM_PATH="$PHASE_SHM"
     export COLOC_POLICY_MODE="$EVICT" COLOC_POLICY_STATS_OUT="$STATS_OUT"
     export COPACK_KV_CHUNK_BYTES="$KV_CHUNK"
@@ -593,7 +1011,15 @@ for N in "${SIZES[@]}"; do
   fi
   # End of the KV memory check.
   # Every process of the server must be inside its cgroup, or the rows count less than the server.
-  "${GUARD[@]}" server-check --pid "$VLLM_PID" --cgroup "$COPACK_PARENT_CGROUP/llm"
+  "${GUARD[@]}" server-check --pid "$VLLM_PID" --cgroup "$COPACK_PARENT_CGROUP/$SERVER_CHILD"
+  # An E1 cell: the server's own memory at its start, the cache drop, and the stand-in.
+  if [[ "$E1" == "1" ]]; then
+    e1_server_memory
+    e1_drop_cache
+    if [[ "$USE_STANDIN" == "1" ]]; then
+      e1_start_standin
+    fi
+  fi
 
   # The fleet, with one count of firecracker processes each second as a second witness,
   # and read-only samples of the gate. The two fleet files are the fleet's time window.
@@ -603,10 +1029,18 @@ for N in "${SIZES[@]}"; do
   ( while true; do pgrep -c -x firecracker || true; sleep 1; done ) >> "$VM_PROCS" &
   SAMPLER_PID=$!
   server_facts
-  "${HARNESS[@]}" --n-list "$N" &
+  if [[ "$E1" == "1" ]]; then
+    run_in_driver "${HARNESS[@]}" --n-list "$N" &
+  else
+    "${HARNESS[@]}" --n-list "$N" &
+  fi
   HARNESS_PID=$!
+  if [[ "$E1" == "1" ]]; then
+    e1_record_open_files
+  fi
   wait "$HARNESS_PID" || HARNESS_RC=$?
   HARNESS_PID=""
+  e1_stop_standin
   kill "$SAMPLER_PID" 2>/dev/null || true
   SAMPLER_PID=""
   touch "$FLEET_STOP"
@@ -618,6 +1052,10 @@ for N in "${SIZES[@]}"; do
   # End this size: the next one gets a new parent, and so a new peak.
   if ! remove_this_size; then
     echo "The parent cgroup of N=$N cannot be removed, so the next fleet size would get its peak. Stopping." >&2
+    exit 1
+  fi
+  if [[ "$E1" == "1" ]] && ! e1_discard; then
+    echo "The discard of the drive's free space failed (see $RAW_DIR/discard_${STAMP}_n${N}.txt). The next cell would meet another drive. Stopping." >&2
     exit 1
   fi
   # One rule for the ramp: it stops at the first fleet whose end is not target_reached.

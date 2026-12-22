@@ -489,6 +489,9 @@ def run_density_mode(
             "golden_cache": ctx.golden_cache,
             **cell_flags,
             **ctx.shape.cell_extra(),  # only what differs from the default shape
+            # --merge-gate-budget-ms, in the name of a scheduled cell that has a budget only.
+            **({"merge_gate_budget_ms": ctx.merge_gate_budget_ms}
+               if ctx.merge_gate_budget_ms and mode.startswith("V2_") else {}),
         },
     }
     if ctx.runs.enabled:
@@ -597,6 +600,7 @@ def run_density_mode(
             guest_mem_mb=guest_mem_mb,
             smart_mode=smart,
             paths=paths,
+            merge_gate_budget_ms=ctx.merge_gate_budget_ms,  # --merge-gate-budget-ms; 0 (off) by default
         )
         style = mem_modes.snapshot_style(mode)
         coord = mem_modes.HarnessCoordinator(
@@ -1163,7 +1167,33 @@ def run_density_mode(
         # A mode with hooks: its calls, its errors and its own totals. None for the other modes.
         contract_row.update({k: v for k, v in hooks.columns().items() if k not in contract_row})
         ctx.runs.append_or_rescue("density.jsonl", contract_row)
+        # One line for each freeze that ended a real VM (FCCoordinator.freeze_entries): its
+        # stamps and the helper's split. After the run's row, so that a record cannot cost
+        # the row. The stand-in runtime, a live baseline and a coordinator without the
+        # function have no record, and then no file is made.
+        entries = getattr(coord, "freeze_entries", list)()
+        if entries:
+            # Here and not at the top: the import puts that mode into the registry.
+            from benchmarks import mode_copack_loss
+            for entry in entries:
+                ctx.runs.append_or_rescue(
+                    mode_copack_loss.FREEZES_FILE,
+                    {"schema": mode_copack_loss.FREEZES_SCHEMA, "run_id": run_id, **stamps_in_ms(entry)},
+                )
     return final_row
+
+
+def stamps_in_ms(entry: dict[str, Any]) -> dict[str, Any]:
+    """A freeze record as its line holds it: each stamp `<name>_mono_ns` becomes
+    `<name>_mono_ms` in its place, in ms with 6 decimal places. A results file holds
+    a time in seconds or milliseconds only (the leak rule's own text): a stamp in ns
+    has 12 digits while the host has been up for 100 to 1,000 s, and the rule refuses
+    12 digits. A stamp of 0 ("no stamp") stays 0. The record itself stays in ns."""
+    return {
+        (key[: -len("_ns")] + "_ms" if key.endswith("_mono_ns") else key):
+            (round(val / 1_000_000, 6) if key.endswith("_mono_ns") and val else val)
+        for key, val in entry.items()
+    }
 
 
 def build_arg_parser() -> argparse.ArgumentParser:
@@ -1256,6 +1286,11 @@ def build_arg_parser() -> argparse.ArgumentParser:
         "--stall-s", type=float, default=120.0,
         help="the stall rule: end the ramp as step_timeout when no new VM was launched for this "
              "many seconds while the sandbox cgroup sat at memory.max (99%%) or memory.high",
+    )
+    ap.add_argument(
+        "--merge-gate-budget-ms", type=int, default=0,
+        help="scheduled modes: the coordinator's merge_gate_budget_ms, the ms that one merge may wait at "
+             "the I/O gate in all before it goes on without waiting; 0 => off (the merge waits as it did)",
     )
     ap.add_argument(
         "--stale-cgroups", choices=("refuse", "clean"), default="refuse",
@@ -1423,6 +1458,8 @@ def _run(args: argparse.Namespace, console: mh.ConsoleTee) -> int:
     # --- end of the shape checks
     mh.check_fd_limit(args.fd_limit)
     mh.check_fc_fd_limit(shape.fc_fd_limit, mock)
+    if not 0 <= args.merge_gate_budget_ms <= 2147483647:  # the coordinator's own range
+        raise ValueError(f"--merge-gate-budget-ms must be 0 (off) to 2147483647, got {args.merge_gate_budget_ms}")
     mh.provenance_is_fake()  # the two on-off switches of the environment take 0 or 1 only
     mh.env_switch("COPACK_ENFORCE_EAGER", "1")
     experiment_id = os.environ.get("COPACK_EXPERIMENT_ID", "DRY")
@@ -1482,6 +1519,7 @@ def _run(args: argparse.Namespace, console: mh.ConsoleTee) -> int:
 
     ctx = mh.RunContext(
         seed=args.seed, fd_limit=args.fd_limit, runtime=args.runtime,
+        merge_gate_budget_ms=args.merge_gate_budget_ms,
         verify_sweep=args.verify_sweep,
         memory_high_pct=args.memory_high_pct, zswap_max_mb=args.zswap_max_mb,
         reclaim=args.proactive_reclaim,

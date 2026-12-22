@@ -8,6 +8,7 @@ Holds real coding-agent in-memory state (parsed ASTs, symbol table, inverted
 code-search index, and workspace digests — ~120-180 MiB live RSS) and executes
 real developer tools:
   - INIT <agent_id> <repo_dir>: parses entire repo into live AST/symbol/search index
+    (optional pad_mode "shared" or "unique", see PAD_MODES; the reply then names it)
   - ANALYZE <query>: searches inverted index & returns real code excerpts for LLM prompt
   - PATCH_AND_TEST <turn_idx>: mutates a real Python test/module, runs real `pytest`
     and `git diff`, updates AST index & SHA-256 digests, returns real tool output JSON
@@ -33,6 +34,25 @@ try:
     from copack_agents.io_gate import NVMeIOGate
 except Exception:
     NVMeIOGate = None  # type: ignore[misc,assignment]
+
+
+# How INIT pads the memory of an agent up to its target.
+#   shared: each chunk is the repository's AST text under a header. The chunks
+#           are equal for every agent of one repository, and they compress.
+#   unique: each chunk is pseudo-random bytes made from the agent id and the
+#           chunk's index. No two agents share a chunk, and none compresses.
+PAD_MODES = ("shared", "unique")
+
+
+def pad_mode_error(pad_mode: Any, golden_base_path: str = "") -> str:
+    """Why INIT cannot run with this padding mode, or "" when it can."""
+    if pad_mode not in PAD_MODES:
+        return f"unknown pad_mode {pad_mode!r}: the modes are {', '.join(PAD_MODES)}"
+    if pad_mode == "unique" and golden_base_path:
+        # The base file is written once for a repository and read back by each
+        # of its agents, so it would hand the padding of one agent to them all.
+        return "pad_mode unique cannot run with golden_base_path"
+    return ""
 
 
 class RealCodingAgentState:
@@ -65,7 +85,11 @@ class RealCodingAgentState:
         repo_dir: str,
         target_rss_mb: float = 140.0,
         golden_base_path: str = "",
+        pad_mode: str = "shared",
     ) -> dict[str, Any]:
+        err = pad_mode_error(pad_mode, golden_base_path)
+        if err:
+            raise ValueError(err)
         t0 = time.monotonic()
         self.agent_id = agent_id
         self.repo_dir = Path(repo_dir)
@@ -111,11 +135,17 @@ class RealCodingAgentState:
         pad_idx = 0
         max_pad_chunks = max(140, int(target_rss_mb) + 64)
         while self.rss_mib() < target_rss_mb and pad_idx < max_pad_chunks:
-            hdr = f"REPO={self.repo_name}:IDX={pad_idx}:".encode("ascii")
-            chunk = (hdr + hashlib.sha256(hdr).digest() + all_ast_bytes)[: 1024 * 1024]
-            if len(chunk) < 1024 * 1024:
-                rep = (1024 * 1024) // max(1, len(chunk)) + 1
-                chunk = (chunk * rep)[: 1024 * 1024]
+            if pad_mode == "unique":
+                # SHAKE256 as a byte stream: the same agent id and index give
+                # the same bytes in every run, and no other pair gives them.
+                seed = f"PAD=unique:AGENT={agent_id}:IDX={pad_idx}:".encode("utf-8")
+                chunk = hashlib.shake_256(seed).digest(1024 * 1024)
+            else:
+                hdr = f"REPO={self.repo_name}:IDX={pad_idx}:".encode("ascii")
+                chunk = (hdr + hashlib.sha256(hdr).digest() + all_ast_bytes)[: 1024 * 1024]
+                if len(chunk) < 1024 * 1024:
+                    rep = (1024 * 1024) // max(1, len(chunk)) + 1
+                    chunk = (chunk * rep)[: 1024 * 1024]
             k = f"lsp_cache:{pad_idx}"
             self.context_blobs[k] = chunk
             self.digests[k] = hashlib.sha256(chunk).hexdigest()
@@ -485,12 +515,23 @@ def handle_request(
     if op == "PING":
         return {"ok": True, "pong": True, "rss_mb": round(state.rss_mib(), 1)}
     if op == "INIT":
-        return state.init_repo(
+        golden_base_path = str(req.get("golden_base_path", ""))
+        pad_mode = req.get("pad_mode", "shared")
+        err = pad_mode_error(pad_mode, golden_base_path)
+        if err:
+            return {"ok": False, "error": err}
+        resp = state.init_repo(
             req["agent_id"],
             req["repo_dir"],
             float(req.get("target_rss_mb", 140.0)),
-            golden_base_path=str(req.get("golden_base_path", "")),
+            golden_base_path=golden_base_path,
+            pad_mode=pad_mode,
         )
+        if "pad_mode" in req:
+            # Only a request that named a mode gets it back, so a reply to a
+            # request of before has the keys of before.
+            resp["pad_mode"] = pad_mode
+        return resp
     if op == "ANALYZE":
         return state.analyze(req.get("query", ""), int(req.get("max_chars", 8000)))
     if op == "PATCH_AND_TEST":

@@ -162,7 +162,7 @@ class TestScreeningRowsUnderTheSameId(K1):
     """S1: nine settings, once, seed 42, written under E02. The entry E02s builds them, and E02 does not."""
 
     MODES = ("tuned_zswap", "tuned_zswap_cap", "tuned_memhigh", "tuned_zswap_memhigh", "tuned_noreadahead",
-             "tuned_swappiness100", "tuned_ksm", "tuned_nomglru", "tuned_swapdrive")
+             "tuned_swappiness100", "tuned_ksm", "tuned_nomglru", "tuned_swapdrive", "tuned_all8")
 
     def fill(self) -> None:
         five = [density_row("E02", s, mode=mode, gb=96, n_ok=1900) for s in SEEDS
@@ -191,12 +191,12 @@ class TestScreeningRowsUnderTheSameId(K1):
         new = loaders.load_new(self.results)
         self.assertEqual(new.experiments(), ["E02"])
         routed = new_numbers._route_cells(new, new_numbers.load_config(self.config_path()))
-        self.assertEqual({exp: len(cells) for exp, cells in routed.items()}, {"E02": 3, "E02b": 2, "E02c": 2, "E02s": 9})
+        self.assertEqual({exp: len(cells) for exp, cells in routed.items()}, {"E02": 3, "E02b": 2, "E02c": 2, "E02s": 10})
 
     def test_without_the_screening_launch_its_cells_are_listed(self) -> None:
         self.put("E02", [density_row("E02", s, mode="tuned_all", gb=96) for s in SEEDS])
         res = self.run_build()
-        self.assertEqual(len([m for m in res.missing_cells if m.startswith("E02s")]), 9)
+        self.assertEqual(len([m for m in res.missing_cells if m.startswith("E02s")]), 10)
 
 
 class TestHuskLaunch(K1):
