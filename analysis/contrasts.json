@@ -16,9 +16,9 @@
     "E02s": {"area": "Den", "token": "Screen", "cell_seeds": true, "factors": ["x_mode"], "failure": "density", "density_metric": "n_ok",
       "metrics": {"n_ok": {"scale": "linear", "better": "higher", "spread": "range"}, "wake_p50_ms": {"scale": "log", "better": "lower", "unit": "Ms", "no_event": "wake_max_ms"}, "wake_p95_ms": {"scale": "log", "better": "lower", "unit": "Ms", "no_event": "wake_max_ms"}, "swap_peak_mb": {"scale": "linear"}, "kernel_mb": {"scale": "linear"}},
       "replicates": {"seeds": [42], "unit": "launch"},
-      "cells_from": [{"from": "E02", "moved": true, "cells": [{"x_mode": "tuned_zswap"}, {"x_mode": "tuned_zswap_cap"}, {"x_mode": "tuned_memhigh"}, {"x_mode": "tuned_zswap_memhigh"}, {"x_mode": "tuned_noreadahead"}, {"x_mode": "tuned_swappiness100"}, {"x_mode": "tuned_ksm"}, {"x_mode": "tuned_nomglru"}, {"x_mode": "tuned_swapdrive"}]}],
-      "cells": [{"x_mode": "tuned_zswap"}, {"x_mode": "tuned_zswap_cap"}, {"x_mode": "tuned_memhigh"}, {"x_mode": "tuned_zswap_memhigh"}, {"x_mode": "tuned_noreadahead"}, {"x_mode": "tuned_swappiness100"}, {"x_mode": "tuned_ksm"}, {"x_mode": "tuned_nomglru"}, {"x_mode": "tuned_swapdrive"}],
-      "pending": "This entry has no rows of its own id: it builds the nine screening cells of the S1 launch, which are written under E02. One host, seed 42, one run for each setting, so every number is one value with no spread, and the launch has no untuned control: the nine rows compare with each other only. A tuned_ksm run in which KSM merged nothing is named in the report."},
+      "cells_from": [{"from": "E02", "moved": true, "cells": [{"x_mode": "tuned_zswap"}, {"x_mode": "tuned_zswap_cap"}, {"x_mode": "tuned_memhigh"}, {"x_mode": "tuned_zswap_memhigh"}, {"x_mode": "tuned_noreadahead"}, {"x_mode": "tuned_swappiness100"}, {"x_mode": "tuned_ksm"}, {"x_mode": "tuned_nomglru"}, {"x_mode": "tuned_swapdrive"}, {"x_mode": "tuned_all8"}]}],
+      "cells": [{"x_mode": "tuned_zswap"}, {"x_mode": "tuned_zswap_cap"}, {"x_mode": "tuned_memhigh"}, {"x_mode": "tuned_zswap_memhigh"}, {"x_mode": "tuned_noreadahead"}, {"x_mode": "tuned_swappiness100"}, {"x_mode": "tuned_ksm"}, {"x_mode": "tuned_nomglru"}, {"x_mode": "tuned_swapdrive"}, {"x_mode": "tuned_all8"}],
+      "pending": "This entry has no rows of its own id: it builds the screening cells of the S1 launch (the nine settings, and all eight same-drive settings at once as tuned_all8 for E1), which are written under E02. One host, seed 42, one run for each setting, so every number is one value with no spread, and the launch has no untuned control: the nine rows compare with each other only. A tuned_ksm run in which KSM merged nothing is named in the report."},
     "E02b": {"area": "Den", "token": "Psi", "cell_seeds": true, "factors": ["x_mode"], "failure": "density", "density_metric": "n_ok",
       "metrics": {"n_ok": {"scale": "linear", "better": "higher", "spread": "range"}, "wake_p50_ms": {"scale": "log", "better": "lower", "unit": "Ms", "no_event": "wake_max_ms"}, "wake_p95_ms": {"scale": "log", "better": "lower", "unit": "Ms", "no_event": "wake_max_ms"}, "swap_peak_mb": {"scale": "linear"}, "kernel_mb": {"scale": "linear"}},
       "replicates": {"seeds": [42, 43, 44, 45, 46], "unit": "launch"},
@@ -265,5 +265,108 @@
       "metrics": {"makespan_s": "gain", "ttft_p95_ms": "gain"}},
     {"experiment": "E21", "treatment": {"x_cell": "C"}, "baseline": {"x_cell": "J"},
       "metrics": {"makespan_s": "gain", "ttft_p95_ms": "gain"}}
-  ]
+  ],
+  "returns": {
+    "about": "E1, returning agents on one GPU host. Read by python3 -m analysis.e1_returns and by nothing else: the main build skips this entry, because E1's values come from the harness's command and request rows and not from result rows under results/runs. Every rule here was written before any launch. Levels are named by their share of the predicted floor of retained sessions; real is the level at which every session uses the real server. Set-up 3A is set-up 3 a second time at the deciding level (the A/A cell), and 4C is set-up 4 as coded, with no wait budget. The rows of E1 carry the experiment ids E61 (the repeats), E61s (the smoke launch, with the cell C0) and E61t (the screen). The precondition of the decision rule is read from the cell C0 alone. The numbers 30 and 10 of real_sessions_rule and the 59 of least_for_a_p95 are this analysis's own floors: below 29 values the largest is not a 95% upper bound of a p90, and below 59 it is not one of a p95. Every percentile is the nearest rank (percentile_rule): the smallest value with at least that share of the values at or below it, so that a printed value is one that a command or a request had. A screen candidate needs least_for_a_p95 commands; the wait-budget rule needs min_merges merges. The decision rule's version 6 is version 5 with one change: a cell whose result row has the end cause disk_full is void and is not read, so the rule does not count it. Nothing else of the rule changed.",
+    "plan": "E1",
+    "repeats": [42, 43, 44],
+    "after_idle_ms": 30000,
+    "command_timeout_ms": 60000,
+    "ttft_timeout_ms": 120000,
+    "print_rule": {"quantile": 0.95, "pooled": 300, "each_repeat": 100},
+    "real_sessions_rule": {"quantile": 0.9, "pooled": 30, "each_repeat": 10},
+    "least_for_a_p95": 59,
+    "hollow_above_pct": 1,
+    "line_ends_at_pct": 5,
+    "levels": [
+      {"name": "real", "token": "Real", "all_real": true},
+      {"name": "0.12", "token": "Eighth"},
+      {"name": "0.25", "token": "Quarter"},
+      {"name": "0.50", "token": "Half"},
+      {"name": "0.75", "token": "ThreeQuarters"},
+      {"name": "1.10", "token": "Above"}
+    ],
+    "setups": [
+      {"id": "1", "token": "SwapTuned", "label": "tuned swap, stock vLLM", "legend": "Swap, tuned", "line": true,
+        "levels": ["real", "0.12", "0.25", "0.50", "0.75", "1.10"], "bursts": [8, 32]},
+      {"id": "2", "token": "StockSnap", "label": "stock snapshot, exit, restore", "legend": "Stock snapshot", "line": true,
+        "levels": ["real", "0.12", "0.25", "0.50", "0.75", "1.10"], "bursts": [8, 32]},
+      {"id": "3", "token": "CopackOff", "label": "CoPack, coordination off", "legend": "CoPack, coordination off", "line": true,
+        "levels": ["real", "0.12", "0.25", "0.50", "0.75", "1.10"], "bursts": [8, 32]},
+      {"id": "4", "token": "CopackOn", "label": "CoPack, coordination on, with the wait budget", "legend": "CoPack, coordination on",
+        "line": true, "levels": ["real", "0.12", "0.25", "0.50", "0.75", "1.10"], "bursts": [8, 32]},
+      {"id": "5", "token": "SwapPhase", "label": "swap that follows the agent's phase", "legend": "Swap by phase", "line": true,
+        "levels": ["0.12", "0.25", "0.50", "0.75", "1.10"], "bursts": [8, 32]},
+      {"id": "4G", "token": "GateOnly", "label": "the gate only, with the wait budget", "legend": "Gate only", "arm": true,
+        "levels": ["0.50", "0.75"], "bursts": [32]},
+      {"id": "4E", "token": "OrderOnly", "label": "the eviction order only", "legend": "Eviction order only", "arm": true,
+        "levels": ["0.50", "0.75"], "bursts": [32]},
+      {"id": "3A", "token": "CopackOffAgain", "label": "CoPack, coordination off, a second time (A/A)", "levels": ["0.50"]},
+      {"id": "4C", "token": "CopackOnAsCoded", "label": "CoPack, coordination on, as coded (no wait budget)", "levels": ["0.50"]},
+      {"id": "3U", "token": "CopackOffUnique", "label": "CoPack, coordination off, with a guest state that is unique for each agent", "levels": ["0.50"]}
+    ],
+    "bursts": {"level": "0.50", "sizes": [8, 32], "within_ms": 100},
+    "idle_bins_ms": [30000, 60000, 300000, 900000],
+    "overlap_window_ms": 500,
+    "percentile_rule": "nearest rank",
+    "decision": {"version": 6, "level": "0.50", "precondition_cells": ["C0"], "min_kv_read_s": 30, "min_overlap_pct": 10,
+      "min_ttft_ratio": 1.2, "min_group_requests": 30, "command_p95_margin_pct": 10, "failed_margin_points": 0.5, "arm_share": 0.5,
+      "baseline": "3", "baseline_again": "3A", "treatment": "4", "as_coded": "4C", "gate_arm": "4G", "order_arm": "4E"},
+    "wait_budget": {"budget_ms": 250, "chunk_wait_ms": 100, "limit_s": 30, "min_merges": 30}
+  },
+  "recovery": {
+    "about": "E3, what a crash in the middle of a snapshot commit costs. Read by python3 -m analysis.e3_recovery only; the main build skips this entry. Written before any run. window: the cells of the load plan (scripts/e3/cells.json: the same ids, budgets and runs; a test compares them), and the rules of the window table. A median and a 95th percentile are the nearest rank, so each is the window of one freeze: with least_for_a_median values the median is the 3rd in their order, and with least_for_a_p95 values the 95th percentile is the 57th, with two freezes above it; below 20 values the nearest rank of the 95th percentile is the longest window itself. Both least counts are choices and carry no claim of coverage. In a label of a row, Coord. is the coordinator, and gap, before, at and after say where the freeze was interrupted: after the VM's exit and before the helper's start, in the helper before the commit, at the commit's sync, and after the commit. outcomes: the name tokens of a crash cell and the rows that the paper's table prints; every cell that has rows gets macros, in the table or not. sentences: when a count of a result sentence prints.",
+    "window": {
+      "idle_cell": "C0",
+      "min_idle_runs": 2,
+      "min_committed_pct": 95,
+      "least_for_a_median": 6,
+      "least_for_a_p95": 59,
+      "cells": [
+        {"id": "C0", "token": "Idle", "label": "None", "load": "none", "budget_ms": 250, "runs": 3},
+        {"id": "C1", "token": "Reads", "label": "Reads, the gate not used", "load": "kv_reader", "budget_ms": 250, "runs": 1},
+        {"id": "C2", "token": "SyncWrites", "label": "Writes with a sync after each", "load": "fio", "budget_ms": 250, "runs": 3},
+        {"id": "C3", "token": "GateAround", "label": "Reads, the gate held around them", "load": "kv_reader", "budget_ms": 250, "runs": 3},
+        {"id": "C3-coded", "token": "GateAroundCoded", "label": "The same, no wait budget", "load": "kv_reader", "budget_ms": 0, "runs": 1},
+        {"id": "C4", "token": "GateAlways", "label": "Reads, the gate held all the time", "load": "kv_reader", "budget_ms": 250, "runs": 1},
+        {"id": "C4-coded", "token": "GateAlwaysCoded", "label": "The same, no wait budget", "load": "kv_reader", "budget_ms": 0, "runs": 1},
+        {"id": "C0-dense", "token": "IdleDense", "label": "None, the dirty set in one piece", "load": "none", "budget_ms": 250, "runs": 1}
+      ]
+    },
+    "outcomes": {
+      "tokens": {
+        "kinds": {"none": "Control", "K1": "HelperKill", "K2": "CoordKill", "K3": "StackKill", "K4": "Reset", "K5": "Reboot"},
+        "hooks": {"P1": "Gap", "P2": "BeforeCommit", "PC": "AtCommit", "P3": "AfterCommit"},
+        "variants": {"cont": "Cont", "kill": "Kill"},
+        "policies": {"adopt": "Adopt", "default": "Default"},
+        "marks": "Marks"
+      },
+      "rows": [
+        {"cell": "none", "marks": false, "label": "No interruption"},
+        {"cell": "K1.P2", "marks": false, "label": "Helper kill, before"},
+        {"cell": "K2.P1.adopt", "marks": false, "label": "Coord. kill, gap; adopt"},
+        {"cell": "K2.P2.cont.adopt", "marks": false, "label": "Coord. kill, before, helper goes on; adopt"},
+        {"cell": "K2.P2.kill.adopt", "marks": false, "label": "Coord. and helper kill, before; adopt"},
+        {"cell": "K3.P1.adopt", "marks": false, "label": "Stack kill, gap; adopt"},
+        {"cell": "K3.P2.adopt", "marks": false, "label": "Stack kill, before; adopt"},
+        {"cell": "K3.PC.adopt", "marks": false, "label": "Stack kill, at; adopt"},
+        {"cell": "K3.P3.adopt", "marks": false, "label": "Stack kill, after; adopt"},
+        {"cell": "K3.P2.adopt", "marks": true, "label": "Stack kill, before; adopt, reports on"},
+        {"cell": "K2.P2.kill.default", "marks": false, "label": "Coord. and helper kill, before; default"},
+        {"cell": "K3.P2.default", "marks": false, "label": "Stack kill, before; default"},
+        {"cell": "K4.P1.adopt", "marks": false, "label": "Host reset, gap; adopt"},
+        {"cell": "K4.P2.adopt", "marks": false, "label": "Host reset, before; adopt"},
+        {"cell": "K4.PC.adopt", "marks": false, "label": "Host reset, at; adopt"},
+        {"cell": "K4.P3.adopt", "marks": false, "label": "Host reset, after; adopt"},
+        {"cell": "K4.P2.adopt", "marks": true, "label": "Host reset, before; adopt, reports on"},
+        {"cell": "K5.P2.adopt", "marks": false, "label": "Clean reboot, before; adopt"}
+      ]
+    },
+    "sentences": {
+      "least_count": 3,
+      "least_count_why": "A proposal. The unit of a result sentence is the interruption (the trial): it prints as 'k of n' interruptions and never as a share, with the agents behind it in a second macro. The agents of one trial share one restart, so they are not tries of their own. A sentence prints when its n is at least this count, and an n of 0 never prints. Below 3 interruptions a count cannot tell one event from a repeat. The plan's smallest cell behind a sentence is its 4 resets of the host, so a higher limit would print nothing about resets; the text then says 'in all 4 resets' and no rate. The same count holds for the share of a window cell's freezes that did not commit. A bound on a rate is another kind of claim and has its own limit, least_trials_for_a_bound: it prints for one kind of interruption, when every cell of the kind is ok, every control passed, and that many trials of the kind have a target that was served; with fewer than 30 trials and no event the 95% bound on the rate is above 9.5% and says little.",
+      "least_trials_for_a_bound": 30,
+      "bound_level_pct": 95
+    }
+  }
 }

@@ -76,6 +76,7 @@ from .active_set import AdmissionTimeoutError
 from .cgroup import CgroupV2Controller, read_proc_vmrss_bytes
 from .config import CoordinatorConfig, ensure_private_dir
 from .io_gate import NVMeIOGate
+from .leak_check import sanitize_error
 from .phase_shm import PhaseMapSHM
 
 
@@ -254,6 +255,11 @@ class FreezeRolledBackError(RuntimeError):
     """A freeze failed before its commit point. The agent keeps its last good snapshot."""
 
 
+class FreezeOfDestroyedAgentError(RuntimeError):
+    """destroy_agent ran while the freeze of the agent was under way. The agent's state was
+    given up: the freeze reports no loss and leaves the record as the destroy left it."""
+
+
 # --- Snapshot generation record (<target>.gen), shared with csrc/merge_diff.c ---
 #
 # A snapshot generation is {target pages, dirty bitmap, vmstate}. merge_diff
@@ -382,6 +388,22 @@ class AgentRecord:
     freeze_durable_exact: bool = False   # the stamp is merge_diff's own, taken after the commit's sync
     freeze_slot_bytes_at_kill: int = 0     # bytes that the diff slot held at the kill
     freeze_slot_bytes_at_durable: int = 0  # and when the commit was durable
+    freeze_exit_ns: int = 0              # both processes of the VM were gone (0 = no stamp)
+    freeze_helper_runs: int = 0          # runs of merge_diff in that freeze (2 = it was tried again)
+    freeze_chosen_ns: int = 0            # the reaper chose this VM; taken by the next freeze (0 = none)
+    freeze_under_way: bool = False       # the reaper's trim or freeze holds the busy mark: destroy_agent leaves it
+    # Lost live periods across a restart (lost_period_marks). Set on the record of the
+    # agent's first wake by this coordinator, cleared at its next wake.
+    restart_loss: str | None = None      # "live_period", "all_state" or None
+    restart_loss_gen: int | None = None  # the generation that the agent came back to (0 = golden)
+    restart_mark_gen: int | None = None  # gen of the live.mark found at registration, not settled yet
+    #                                      (-1: a mark that cannot be read, of unknown start)
+    restart_set_aside: bool = False      # the first cold fork set a committed snapshot aside
+    restart_pending: tuple[str, int] | None = None  # the loss found, for the wake to report
+    restart_check: bool = False          # the first restore or fork after registration is still to come
+    live_mark_seq: int = 0               # writes of live.mark by this coordinator, counted under its lock
+    live_mark_over_none: bool = False    # the last write found no mark (nor anything else) at live.mark
+    unreaped_kills: int = 0              # VM processes that a kill could not show as gone
     # Admission reserve (see FCCoordinator._reserve_admission)
     reserve_expect_bytes: int = 0    # size this VM is expected to reach; 0 = reached, frozen or not admitted
     reserve_margin_bytes: int = 0    # tool-burst margin, held while the VM is busy
@@ -437,6 +459,7 @@ class CoordinatorStats:
     snapshots_recovered: int = 0         # committed journals rolled forward
     snapshots_adopted: int = 0           # committed snapshots found on disk at a cold fork
     snapshots_set_aside: int = 0
+    restart_losses: int = 0              # first wakes after a restart that reported a lost period or state
 
 
 class FCCoordinator:
@@ -458,12 +481,20 @@ class FCCoordinator:
         admission_burst_mb: float | None = None,
         launch_timeout_s: float = 10.0,
         fresh_vm_mb: float | None = None,
+        lost_period_marks: bool | None = None,
     ) -> None:
         self.cfg = cfg
         self.cfg.apply_smart_defaults()
         self.cfg.validate()
         self.mock_runtime = mock_runtime
         self.phase_shm = phase_shm
+        # lost_period_marks: a synced live.mark for each live period (see
+        # _write_live_mark). A keyword wins over the config's field.
+        if lost_period_marks is None:
+            lost_period_marks = bool(getattr(cfg, "lost_period_marks", False))
+        if not isinstance(lost_period_marks, bool):
+            raise ValueError(f"lost_period_marks must be true or false: {lost_period_marks!r}")
+        self.lost_period_marks = lost_period_marks
 
         # Crash-safety settings (keyword defaults here, not in config.py).
         #   existing_snapshot_policy: what a cold fork does when the agent's
@@ -576,6 +607,7 @@ class FCCoordinator:
         # One entry for each freeze that killed a real VM (see _freeze_timing_start).
         # The newest 65,536 are kept.
         self.freeze_timings: collections.deque[dict[str, Any]] = collections.deque(maxlen=65536)
+        self._freeze_seq: int = 0               # entries started so far: the `seq` of the newest one
         self._stop_event = threading.Event()
         self._reaper_thread: threading.Thread | None = None
 
@@ -684,9 +716,19 @@ class FCCoordinator:
                             proc.wait(timeout=0.4)
                         except subprocess.TimeoutExpired:
                             proc.kill()
-                            proc.wait(timeout=1.0)
+                            try:
+                                proc.wait(timeout=1.0)
+                            except subprocess.TimeoutExpired:
+                                # SIGKILL is sent, so the process runs no more code of
+                                # its own, but the kernel has not ended it yet (it is in
+                                # an uninterruptible wait). It is not waited for again:
+                                # the record lets it go, as for a process that ended, so
+                                # that a freeze goes on to its ERROR state and its merge.
+                                log.warning("agent %s: process %d had SIGKILL and was not gone after 1 s",
+                                            rec.agent_id, pid)
+                                rec.unreaped_kills += 1
                 except OSError:
-                    pass
+                    rec.unreaped_kills += 1
                 setattr(rec, proc_attr, None)
             if pid > 0:
                 self._tracked_pids.discard(pid)
@@ -823,11 +865,21 @@ class FCCoordinator:
     # --- Agent registration & lifecycle operations ---
 
     def register_agent(
-        self, agent_id: str, numeric_id: int, tier_mb: int | None = None, *, fresh_vm_mb: float | None = None
+        self, agent_id: str, numeric_id: int, tier_mb: int | None = None, *, fresh_vm_mb: float | None = None,
+        timeout_s: float = 60.0,
     ) -> AgentRecord:
-        """fresh_vm_mb: the size a fresh VM of this agent reaches in its first turn, if the caller knows it."""
+        """fresh_vm_mb: the size a fresh VM of this agent reaches in its first turn, if the caller knows it.
+
+        An id that is registered already gets a new record in place of its old one. While the
+        reaper's trim or freeze of the old record is under way, this call waits for its end,
+        so that the new record's fork never lays out its files beside that freeze. The wait
+        ends after timeout_s with AdmissionTimeoutError (a TimeoutError), as a wake's does,
+        and at stop(); the old record then stays registered.
+        """
         if fresh_vm_mb is not None and not (math.isfinite(fresh_vm_mb) and fresh_vm_mb >= 0):
             raise ValueError(f"fresh_vm_mb must be a finite number of 0 or more: {fresh_vm_mb}")
+        if not math.isfinite(timeout_s):
+            raise ValueError(f"timeout_s must be a finite number: {timeout_s}")
         tmb = tier_mb or self.cfg.guest_mem_mb
         snap_dir = ensure_private_dir(Path(self.paths.snapshots_dir) / agent_id, 0o700)
         sock_dir = ensure_private_dir(Path(self.paths.sockets_dir) / agent_id, 0o700)
@@ -857,9 +909,191 @@ class FCCoordinator:
                 fsync_dir(snap_dir.parent)
             except OSError:
                 pass
-        with self._lock:
+        if self.lost_period_marks:
+            # A mark of an earlier coordinator: that one ended in a live period of
+            # this agent. The first wake decides whether the period was lost.
+            rec.restart_mark_gen = self._read_live_mark(rec)
+            rec.restart_check = True
+        deadline = time.monotonic() + timeout_s
+        with self._admit_cond:
+            # The check and the replacement are under one hold of the lock: the reaper
+            # cannot choose the old record between them.
+            while (old := self._agents.get(agent_id)) is not None and old.freeze_under_way:
+                self._raise_if_stopped(f"agent {agent_id} waited to be registered again")
+                rem = deadline - time.monotonic()
+                if rem <= 0:
+                    raise AdmissionTimeoutError(
+                        f"Agent {agent_id} was not registered again: the trim or freeze of its "
+                        f"earlier record did not end within {timeout_s}s"
+                    )
+                self._admit_cond.wait(timeout=min(0.02, rem))
             self._agents[agent_id] = rec
         return rec
+
+    # --- Lost live periods across a restart (lost_period_marks) ---
+    #
+    # <agent folder>/live.mark holds one JSON line while the agent is in a live
+    # period: {"schema": "copack-live-mark/1", "agent": <id>, "gen": <the committed
+    # generation that the period started from; 0 for golden>}. It is written
+    # durably before the VM runs, and removed after the durable commit of the
+    # period's next freeze, at a destroy, or by a wake that wrote it and failed
+    # (see _failed_wake_mark_unlocked). A coordinator that registers an agent
+    # whose folder holds a mark knows that the coordinator before it ended in
+    # that period. The mark of a live VM is never removed.
+
+    LIVE_MARK = "live.mark"
+    LIVE_MARK_SCHEMA = "copack-live-mark/1"
+    UNREADABLE_MARK = -1  # restart_mark_gen of a mark that is there and cannot be read
+
+    def _write_live_mark(self, rec: AgentRecord, gen: int) -> None:
+        """Make the mark of a live period durable: a new file, fsync, rename, fsync of the folder.
+
+        live_mark_seq counts the write before the rename, under the lock, so that a removal
+        that checks the count under the lock (see _remove_live_mark) never takes this mark.
+        """
+        path = rec.snap_dir / self.LIVE_MARK
+        tmp = rec.snap_dir / (self.LIVE_MARK + ".tmp")
+        line = json.dumps({"schema": self.LIVE_MARK_SCHEMA, "agent": rec.agent_id, "gen": int(gen)}) + "\n"
+        fd = os.open(str(tmp), os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_NOFOLLOW", 0), 0o600)
+        try:
+            data, off = line.encode("utf-8"), 0
+            while off < len(data):
+                off += os.pwrite(fd, data[off:], off)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        with self._lock:
+            rec.live_mark_seq += 1
+            rec.live_mark_over_none = not os.path.lexists(path)
+        os.replace(tmp, path)
+        fsync_dir(rec.snap_dir)
+
+    def _remove_live_mark(self, rec: AgentRecord, seq: int | None = None, *, sync: bool = True) -> bool:
+        """The mark goes, and its removal is durable. True when a mark was unlinked.
+
+        With seq: only while live_mark_seq is still seq, that is, while no later live period
+        wrote its mark. The check and the unlink are under the lock; the folder's sync is not.
+        With sync false the caller syncs the folder, after it gave up the lock.
+        Only for the record that is registered for the id now: the mark is found by the id's
+        folder, and after a new registration of the id it is the new record's.
+        """
+        path = rec.snap_dir / self.LIVE_MARK
+        with self._lock:
+            if self._agents.get(rec.agent_id) is not rec:
+                return False
+            if seq is not None and rec.live_mark_seq != seq:
+                return False
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                return False
+        if sync:
+            fsync_dir(rec.snap_dir)
+        return True
+
+    def _end_live_period(self, rec: AgentRecord, seq: int) -> None:
+        """After the durable commit of a freeze, whose VM ended when live_mark_seq was seq.
+
+        A mark that is left behind (the removal failed) is of an older generation than the
+        commit, which a restart reads as no loss. A failure here never changes the freeze's
+        outcome: it is logged.
+        """
+        try:
+            self._remove_live_mark(rec, seq)
+        except Exception as exc:
+            log.warning("agent %s: the live mark was not removed after its commit (%s)",
+                        rec.agent_id, sanitize_error(str(exc)))
+
+    def _read_live_mark(self, rec: AgentRecord) -> int | None:
+        """The gen of the agent's mark, None without one, UNREADABLE_MARK for a mark that is there
+        and cannot be read: a live period was under way, of unknown start. Never raises.
+
+        A link is not followed, and the open does not wait for the writer of a FIFO: a link,
+        a FIFO, a folder or any other thing that is not a file counts as a mark that cannot
+        be read.
+        """
+        path = rec.snap_dir / self.LIVE_MARK
+        try:
+            fd = os.open(str(path), os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
+            try:
+                if not stat.S_ISREG(os.fstat(fd).st_mode):
+                    raise ValueError("not a regular file")
+                raw = b""
+                while chunk := os.read(fd, 65536):
+                    raw += chunk
+            finally:
+                os.close(fd)
+            data = json.loads(raw.decode("utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+            if data.get("schema") != self.LIVE_MARK_SCHEMA or data.get("agent") != rec.agent_id:
+                raise ValueError("not this agent's mark")
+            gen = data.get("gen")
+            if isinstance(gen, bool) or not isinstance(gen, int) or gen < 0:
+                raise ValueError("bad gen")
+            return gen
+        except FileNotFoundError:
+            return None
+        except Exception as exc:  # a folder, bytes that are not UTF-8, any damage
+            log.warning("agent %s: its live mark cannot be read (%s); counted as a live period of unknown start",
+                        rec.agent_id, sanitize_error(f"{type(exc).__name__}: {exc}"))
+            return self.UNREADABLE_MARK
+
+    def _settle_restart_mark(self, rec: AgentRecord, restored_gen: int) -> None:
+        """At the first wake after registration: was the live period of the mark lost?
+
+        restored_gen is the generation that this wake restores, after any
+        journal recovery (0 for a fork from golden). A snapshot that the first
+        cold fork set aside means, under every policy, that the agent lost all
+        its state. Under "set_aside", a mark means the same. Under "adopt", a
+        loss is a mark of that same generation (or a newer one, which the
+        snapshot can only show after a damage), or a mark that cannot be read;
+        a mark of an older generation is a crash after the commit and before
+        the removal of the mark: nothing is lost.
+        """
+        if not rec.restart_check:
+            return
+        mark_gen, set_aside = rec.restart_mark_gen, rec.restart_set_aside
+        rec.restart_mark_gen, rec.restart_set_aside, rec.restart_check = None, False, False
+        loss: tuple[str, int] | None = None
+        if set_aside or (mark_gen is not None and self.existing_snapshot_policy == "set_aside"):
+            loss = ("all_state", 0)
+        elif mark_gen is not None and (mark_gen == self.UNREADABLE_MARK or mark_gen >= restored_gen):
+            loss = ("live_period", restored_gen)
+        with self._lock:
+            rec.restart_pending = loss
+
+    def _report_restart_loss(self, rec: AgentRecord) -> None:
+        """At the end of a wake that succeeded: put a pending loss on the record, once."""
+        with self._lock:
+            pending, rec.restart_pending = rec.restart_pending, None
+            if pending is None:
+                return
+            # The first wake after a restart: the coordinator before this one
+            # ended in a live period of this agent, and that period is lost.
+            rec.restart_loss, rec.restart_loss_gen = pending
+            self.stats.restart_losses += 1
+        log.warning("agent %s: the restart lost %s; back on generation %d", rec.agent_id,
+                    "its last live period" if pending[0] == "live_period" else "all its state", pending[1])
+
+    def _failed_wake_mark_unlocked(self, rec: AgentRecord, before: tuple[int, int]) -> int | None:
+        """A wake failed after its VM was ended. The live_mark_seq of the mark that it may
+        remove, or None: the mark stays.
+
+        before is (live_mark_seq, unreaped_kills) at the start of the wake. The mark goes
+        only when this wake wrote it (the count moved), over no mark, with no loss pending
+        for the agent, and with each process of the VM shown as gone. A mark that was there
+        before the wake belongs to a period that may be lost; when in doubt the mark stays.
+        Under self._lock.
+        """
+        seq_before, kills_before = before
+        if rec.live_mark_seq == seq_before or not rec.live_mark_over_none:
+            return None
+        if rec.state_lost_pending or rec.restart_pending is not None:
+            return None
+        if rec.unreaped_kills != kills_before or rec.fc_proc is not None or rec.uffd_proc is not None:
+            return None
+        return rec.live_mark_seq
 
     def _emit_phase_shm(self, agent_id: str, phase: AgentPhase, expected_tool_s: float = 3.0) -> None:
         if self.phase_shm is not None:
@@ -886,6 +1120,7 @@ class FCCoordinator:
 
     def destroy_agent(self, agent_id: str) -> None:
         """Terminate an agent's sandbox and emit authoritative PHASE_CLOSED to phase_shm."""
+        sync_mark = False
         with self._admit_cond:
             rec = self._agents.get(agent_id)
             if rec is not None:
@@ -900,15 +1135,36 @@ class FCCoordinator:
                 # This call does not wait for a busy VM. A wake of this agent
                 # that is under way sees the count and ends its own VM. The
                 # busy mark is that wake's, and it clears the mark when it
-                # ends: a second wake of the agent must not run next to it.
+                # ends: a second wake of the agent must not run next to it. The
+                # same holds for the reaper's freeze of this agent: it sees the
+                # count, commits nothing more, and clears the mark when it ends,
+                # so no fork of the id lays out its files beside that freeze.
                 rec.destroy_count += 1
-                if not rec.wake_under_way:
+                if not rec.wake_under_way and not rec.freeze_under_way:
                     rec.busy = False
                 rec.last_state_change_ts = time.monotonic()
                 if self.mock_runtime:
                     self._mock_vm_rss_bytes.pop(agent_id, None)
                     self._sync_mock_cgroup()
+                if self.lost_period_marks and not self.mock_runtime:
+                    # The agent's state is given up: no later coordinator may count it as
+                    # lost. The unlink is under the lock, so that a wake of this id that
+                    # starts after the destroy writes its own mark after this removal,
+                    # never before it. The folder's sync is not: see below.
+                    try:
+                        sync_mark = self._remove_live_mark(rec, sync=False)
+                    except OSError as exc:
+                        log.warning("agent %s: the live mark was not removed at its destroy (%s)",
+                                    agent_id, sanitize_error(str(exc)))
                 self._admit_cond.notify_all()
+        if sync_mark:
+            # After the lock, so that the sync adds nothing to the freeze or the wake of
+            # another agent. A host reset before it can bring the mark back.
+            try:
+                fsync_dir(rec.snap_dir)
+            except OSError as exc:
+                log.warning("agent %s: the removal of its live mark at its destroy was not synced (%s)",
+                            agent_id, sanitize_error(str(exc)))
         self._emit_phase_shm(agent_id, AgentPhase.CLOSED)
 
     def acquire_hot(self, agent_id: str, timeout_s: float = 60.0) -> tuple[AgentRecord, float]:
@@ -935,6 +1191,8 @@ class FCCoordinator:
             # second wake of the agent waits for this one to end.
             rec.wake_under_way = True
             rec.woke_from_rollback = False
+            if self.lost_period_marks:
+                rec.restart_loss, rec.restart_loss_gen = None, None
             state = rec.state
             merge_ev = rec.merge_done
             # Counts of destroy_agent and stop() at the start: if one of them
@@ -1045,6 +1303,8 @@ class FCCoordinator:
             raise
         finally:
             self._admit_tl.rec = None
+        # What a failed wake needs to tell whether it wrote the mark and ended its VM.
+        marks_before = (rec.live_mark_seq, rec.unreaped_kills) if self.lost_period_marks else None
         try:
             if state == VMState.COLD:
                 with self._lock:
@@ -1076,11 +1336,16 @@ class FCCoordinator:
                 if live > self.stats.peak_live_vms:
                     self.stats.peak_live_vms = live
             self._update_rss_ewma(rec)
+            if self.lost_period_marks:
+                # Last, after every step of the wake that can fail: a report that is set
+                # is not lost, and one that is not set yet stays pending for the next wake.
+                self._report_restart_loss(rec)
             return rec, wake_ms
         except BaseException as exc:
             # Every way out of a wake that did not succeed, KeyboardInterrupt
             # and SystemExit included: the agent is not busy, no VM of this
             # wake stays, and its reservation goes back.
+            drop_mark = None
             with self._admit_cond:
                 rec.busy = False
                 if isinstance(exc, Exception):
@@ -1089,7 +1354,15 @@ class FCCoordinator:
                 self._discard_vm_unlocked(rec)
                 if rec.state in (VMState.HOT, VMState.TRIMMED):
                     rec.state = state  # what it was before this wake
+                if marks_before is not None and not self.mock_runtime:
+                    drop_mark = self._failed_wake_mark_unlocked(rec, marks_before)
                 self._admit_cond.notify_all()
+            if drop_mark is not None:
+                try:
+                    self._remove_live_mark(rec, drop_mark)
+                except Exception as mark_exc:
+                    log.warning("agent %s: the mark of a failed wake was not removed (%s)",
+                                agent_id, sanitize_error(str(mark_exc)))
             raise
         finally:
             with self._lock:
@@ -1531,6 +1804,9 @@ class FCCoordinator:
         """Select cheapest non-busy victim. Returns (record, action='trim'|'freeze')."""
         now = time.monotonic()
         candidates: list[tuple[float, AgentRecord, str]] = []
+        # The simple order (cfg.reaper_order "oldest_idle"): the VM with the longest
+        # time since its last use, and none of smart_mode's two rules.
+        smart = self.cfg.smart_mode and self.cfg.reaper_order != "oldest_idle"
 
         for rec in self._agents.values():
             if rec.busy or rec.state not in (VMState.HOT, VMState.TRIMMED):
@@ -1539,7 +1815,7 @@ class FCCoordinator:
             age = now - rec.last_active_ts
             # Honor cooldown + exponential backoff on repeated freezes within thrash window
             eff_cooldown = self.cfg.cooldown_s
-            if self.cfg.smart_mode and rec.recent_freeze_count >= 2:
+            if smart and rec.recent_freeze_count >= 2:
                 if (now - rec.last_freeze_ts) < self.cfg.thrash_window_s:
                     eff_cooldown = min(4.0, self.cfg.cooldown_s * (2 ** min(3, rec.recent_freeze_count - 1)))
             if not emergency and age < eff_cooldown:
@@ -1553,13 +1829,18 @@ class FCCoordinator:
 
             # Break-even skip on smart_mode when expected wait < save+restore (~0.25s)
             if (
-                self.cfg.smart_mode
+                smart
                 and not emergency
                 and action == "freeze"
                 and rec.phase == AgentPhase.THINKING
                 and rec.expected_idle_s < 0.35
             ):
                 self.stats.breakeven_skips += 1
+                continue
+
+            if self.cfg.reaper_order == "oldest_idle":
+                # Lowest first, so the oldest last use. Equal times keep the agents' order.
+                candidates.append((rec.last_active_ts, rec, action))
                 continue
 
             # Lower score = better victim (IDLE first, lowest dirty / expected_idle ratio)
@@ -1585,6 +1866,15 @@ class FCCoordinator:
                 return False
             # Lock victim BUSY during trim or freeze so no wake races with it
             rec.busy = True
+            # The reaper's choice: a freeze's wait for the slot starts here.
+            rec.freeze_chosen_ns = time.monotonic_ns() if action == "freeze" else 0
+            # The busy mark stays this trim's or freeze's until it ends, also
+            # through a destroy_agent: a wake of the id that comes after the
+            # destroy waits, and so does a new registration of the id. So no
+            # fork of the id starts beside a freeze of its older VM, and no
+            # wake takes the state that a trim sets for a VM that is gone.
+            rec.freeze_under_way = True
+            destroys = rec.destroy_count
 
         # The steps of the admission reserve are here, around the calls, and not
         # only inside _trim_vm and _freeze_vm: a subclass that replaces one of
@@ -1606,6 +1896,10 @@ class FCCoordinator:
                     with self._lock:
                         self._reserved_dirty = True  # the VM changed size: count again
                 with self._lock:
+                    if rec.destroy_count != destroys:
+                        # Destroyed since the choice: there is no VM to call trimmed.
+                        # The state stays as destroy_agent left it, and no trim counts.
+                        return False
                     rec.state = VMState.TRIMMED
                     rec.last_state_change_ts = time.monotonic()
                     self.stats.trims += 1
@@ -1616,6 +1910,9 @@ class FCCoordinator:
                 self._freeze_vm(rec)
                 now = time.monotonic()
                 with self._lock:
+                    if rec.destroy_count != destroys:
+                        # Destroyed since the choice: the agent is not frozen, it is gone.
+                        raise FreezeOfDestroyedAgentError(f"agent {rec.agent_id} was destroyed during its freeze")
                     # The VM's memory is gone or parked: so is what admission counted for it.
                     self._drop_reservation_unlocked(rec)
                     if (now - rec.last_freeze_ts) < self.cfg.thrash_window_s:
@@ -1635,6 +1932,7 @@ class FCCoordinator:
         finally:
             with self._lock:
                 rec.busy = False
+                rec.freeze_under_way = False
                 self._admit_cond.notify_all()
 
     # --- Concrete Fork / Restore / Trim / Freeze operations ---
@@ -1662,6 +1960,10 @@ class FCCoordinator:
             return
 
         rec.has_snapshot = True
+        if self.lost_period_marks:
+            # A live period from golden starts here.
+            self._settle_restart_mark(rec, 0)
+            self._write_live_mark(rec, 0)
         self._launch_and_load_snapshot(rec, g_mem)
         with self._lock:
             self.stats.forks += 1
@@ -1712,6 +2014,11 @@ class FCCoordinator:
         # the vmstate belong to the committed generation. Raises
         # SnapshotIntegrityError (naming the agent) instead of serving a mix.
         self._prepare_restore(rec)
+        if self.lost_period_marks:
+            # A live period starts from the generation that was just checked
+            # (rec.snapshot_gen, after any journal recovery), before the VM runs.
+            self._settle_restart_mark(rec, rec.snapshot_gen)
+            self._write_live_mark(rec, rec.snapshot_gen)
         if resume_vm:
             self._launch_and_load_snapshot(rec, g_mem)
         else:
@@ -1951,11 +2258,13 @@ class FCCoordinator:
                         f"agent {rec.agent_id}: a committed snapshot (generation {gen['gen']}) "
                         f"already exists in {rec.snap_dir}; refusing to fork over it"
                     )
-                self._set_aside_snapshot(
+                aside = self._set_aside_snapshot(
                     rec,
                     "committed snapshot set aside by policy" if same_base
                     else "committed snapshot belongs to another golden image",
                 )
+                if self.lost_period_marks and aside is not None:
+                    rec.restart_set_aside = True
             elif gen is None and (target.exists() or unreadable):
                 # No readable record: this may be a snapshot from before the
                 # generation record existed, or a damaged one. Keep it.
@@ -1964,7 +2273,9 @@ class FCCoordinator:
                         f"agent {rec.agent_id}: {rec.snap_dir} holds snapshot files without a readable "
                         f"generation record; refusing to fork over them"
                     )
-                self._set_aside_snapshot(rec, "snapshot files without a readable generation record")
+                aside = self._set_aside_snapshot(rec, "snapshot files without a readable generation record")
+                if self.lost_period_marks and aside is not None:
+                    rec.restart_set_aside = True
             # else: generation 0 (a fork that was never frozen) holds no state.
 
         # Copy tiny vmstate (~20 KiB) per agent
@@ -2188,6 +2499,13 @@ class FCCoordinator:
     def _freeze_vm(self, rec: AgentRecord) -> None:
         if self.cfg.share_golden_file:
             raise RuntimeError("Cannot freeze a VM when share_golden_file=True (read-only shared base)")
+        budget = self.cfg.merge_gate_budget_ms
+        if isinstance(budget, bool) or not isinstance(budget, int) or not 0 <= budget <= 2147483647:
+            # A value set on the config after the start. Refused before the pause, so
+            # the VM goes on as it is and nothing is lost; the helper would refuse it
+            # after the kill, and the freeze would roll back.
+            raise ValueError(f"agent {rec.agent_id}: no freeze: merge_gate_budget_ms must be a whole "
+                             f"number of ms from 0 (off) to 2147483647: {budget!r}")
         if self.admission_reserve:
             # What the VM holds now is what its next thaw is expected to grow back to.
             with self._lock:
@@ -2203,8 +2521,18 @@ class FCCoordinator:
 
         vmstate_new = rec.snap_dir / "vmstate.new"
         diff_slot = Path(self.paths.diff_ring_path)
+        # The wait for the one slot runs from the reaper's choice of this VM. A
+        # caller that is not the reaper made no choice: the wait starts here.
+        with self._lock:
+            chosen_ns, rec.freeze_chosen_ns = rec.freeze_chosen_ns or time.monotonic_ns(), 0
+            # Before the pause. A destroy_agent after this point moves the count:
+            # the freeze then commits nothing more and changes nothing on the
+            # record. The mark that this freeze may remove is the one that is
+            # there now, the mark of the period that it ends.
+            destroys, live_seq = rec.destroy_count, rec.live_mark_seq
 
         with self._diff_slot_lock:
+            slot_locked_ns = time.monotonic_ns()
             if diff_slot.is_symlink() or diff_slot.exists():
                 diff_slot.unlink()
             if vmstate_new.exists():
@@ -2228,14 +2556,21 @@ class FCCoordinator:
             except Exception as exc:
                 # The VM is paused and nothing was committed. Do not leave a
                 # paused VM that still counts as HOT: the next command to it
-                # would wait for its whole timeout.
-                self._unpause_or_stop(rec, exc)
+                # would wait for its whole timeout. A destroy ended the VM
+                # itself, and left nothing to resume, to stop or to bring back.
+                destroyed = self._destroyed_since(rec, destroys)
+                if not destroyed:
+                    self._unpause_or_stop(rec, exc)
                 for tmp_p in (diff_slot, vmstate_new):
                     try:
                         if tmp_p.is_symlink() or tmp_p.exists():
                             tmp_p.unlink()
                     except OSError:
                         pass
+                if destroyed:
+                    raise FreezeOfDestroyedAgentError(
+                        f"agent {rec.agent_id} was destroyed during the snapshot of its freeze; nothing was committed"
+                    ) from exc
                 raise
 
             # 2. Immediately exit Firecracker & uffd_daemon so VM RAM drops to 0 MiB NOW!
@@ -2247,45 +2582,76 @@ class FCCoordinator:
             # and its new state becomes durable only when the merge commits.
             # Between the two stamps the state is in the diff slot alone.
             timing = self._freeze_timing_start(rec, diff_slot, gen_before + 1)
+            timing.update(chosen_mono_ns=chosen_ns, slot_locked_mono_ns=slot_locked_ns,
+                          slot_wait_ms=max(0, slot_locked_ns - chosen_ns) / 1e6)
+            rollbacks_before = rec.rollbacks
             with self._lock:
-                self._terminate_rec_procs_unlocked(rec)
-                # Procs are now dead: mark ERROR until the merge commits or rolls
-                # back, so a failed merge never leaves a dead VM falsely marked HOT.
-                rec.state = VMState.ERROR
-                # From here on the VM's state exists only in the diff slot. Name
-                # the generation this freeze is writing, so that whatever goes
-                # wrong before the commit, the next wake can tell a loss.
-                rec.freeze_target_gen = gen_before + 1
+                # A destroy since the start ended the VM itself. The processes
+                # on the record, if any, are then of a later fork of the id.
+                if rec.destroy_count == destroys:
+                    vm_procs = [p for p in (rec.fc_proc, rec.uffd_proc) if p is not None]
+                    self._terminate_rec_procs_unlocked(rec)
+                    self._freeze_timing_exit(rec, timing, vm_procs)
+                    # Procs are now dead: mark ERROR until the merge commits or rolls
+                    # back, so a failed merge never leaves a dead VM falsely marked HOT.
+                    rec.state = VMState.ERROR
+                    # From here on the VM's state exists only in the diff slot. Name
+                    # the generation this freeze is writing, so that whatever goes
+                    # wrong before the commit, the next wake can tell a loss.
+                    rec.freeze_target_gen = gen_before + 1
 
             # 3. Merge into mem.delta (UFFD) or mem.full (File). merge_diff commits
             #    pages, bitmap and vmstate together with one journal rename, so a
             #    kill or a power loss leaves the old or the new generation, whole.
             try:
+                # The diff of a destroyed agent is not merged: its files may by
+                # now be those of a later fork of the id.
+                self._raise_if_destroyed(rec, destroys, "before its merge; nothing was committed")
                 self._collect_uffd_stats(rec)
                 info = self._merge_and_commit(rec, diff_slot, vmstate_new)
-                self._freeze_timing_durable(rec, timing, info, diff_slot)
+                self._freeze_committed(rec, timing, info, diff_slot, live_seq)
+                # The helper cannot be called back once it runs. Its commit is then of
+                # the destroyed agent's own files, and the next fork of the id drops it.
+                self._raise_if_destroyed(rec, destroys, "while its merge ran; the commit is given up with the agent")
+            except FreezeOfDestroyedAgentError:
+                raise
             except FreezeRolledBackError as exc:
                 # The last good snapshot is intact and verified: the agent can
                 # be restored from it. Only this freeze's changes are lost.
                 with self._lock:
+                    self._raise_if_destroyed(rec, destroys, "and its merge rolled back", exc)
                     rec.state = VMState.FROZEN
                     rec.needs_verify = True
                     rec.last_state_change_ts = time.monotonic()
-                self._note_state_lost(rec, str(exc))
+                    self._note_state_lost(rec, str(exc))
                 raise
             except Exception as exc:
+                self._raise_if_destroyed(rec, destroys, "and the freeze failed", exc)
                 # Any other error after the stop. The agent stays in ERROR, and
                 # its next wake brings the snapshot back. Find out now whether
                 # the freeze reached the disk, and count a loss if it did not.
                 if self._settle_failed_freeze(rec, exc):
                     # The commit is on disk after all. Nobody took its stamp,
                     # so this one is late and marked as not exact.
-                    self._freeze_timing_durable(rec, timing, {}, diff_slot)
+                    self._freeze_committed(rec, timing, {}, diff_slot, live_seq)
                 raise
             finally:
                 # Every freeze that killed its VM leaves one entry, also when
                 # it did not commit: that one has no durable stamp.
                 with self._lock:
+                    try:
+                        self._freeze_timing_end(rec, timing, rollbacks_before)
+                    except Exception as exc:
+                        # A timing call never changes the freeze's outcome.
+                        log.warning("agent %s: the end stamp of a freeze failed (%s)",
+                                    rec.agent_id, sanitize_error(str(exc)))
+                    if rec.destroy_count != destroys:
+                        # Whatever this freeze found after the destroy is no loss to
+                        # report: the record is as destroy_agent left it.
+                        timing["destroyed"] = True
+                        rec.state_lost_pending, rec.freeze_target_gen = False, 0
+                    self._freeze_seq += 1
+                    timing["seq"] = self._freeze_seq
                     self.freeze_timings.append(timing)
                 # 4. Always free tmpfs shmem slot and the vmstate.new input
                 for tmp_p in (diff_slot, vmstate_new):
@@ -2327,6 +2693,41 @@ class FCCoordinator:
     #   slot_bytes_at_kill        allocated bytes of the diff slot at the kill
     #   slot_bytes_at_durable     and when the commit was durable
     #   committed                 the new generation is on disk
+    # and, after these, what `freeze_entries` adds for a line of its own:
+    #   seq                       the count of this coordinator's entries, from 1
+    #   chosen_mono_ns            the reaper chose this VM (for a freeze that the reaper
+    #                             did not choose: the start of the freeze)
+    #   slot_locked_mono_ns       the freeze held the one diff slot; the VM is paused next
+    #   slot_wait_ms              locked minus chosen, in ms: the wait for the slot
+    #   exit_mono_ns              both processes of the VM were gone (0 = no stamp). The
+    #                             VM process itself ended between the kill and this stamp
+    #   exit_exact                true: both processes were seen gone at the stamp
+    #   exit_window_ms            durable minus exit, in ms (None without a commit or a stamp)
+    #   helper_runs               runs of merge_diff in this freeze (2 = it was tried again)
+    #   helper_start_mono_ns      the start of the run that committed (0 = not known)
+    #   scan_ms, prepare_sync_ms, commit_ms
+    #                             that run's own split of the time from its start to the
+    #                             durable stamp; the waits at the gate are in scan_ms
+    #   apply_ms                  its time after the commit, which is not in the window
+    #   io_gate_yields, extents, chunks, merged_mb, journal_mb
+    #                             its waits at the gate (2.5 ms each), the runs of data in
+    #                             the diff, its pieces of at most 2 MiB (the gate is asked
+    #                             before each), and the MiB it wrote in all and through the
+    #                             journal
+    #   end_mono_ns               the freeze ended, committed or not
+    #   freeze_wall_ms            end minus chosen, in ms: the freeze's whole time
+    #   rolled_back               true: the agent is back on its last committed generation
+    #                             and the loss is counted; false: the freeze committed;
+    #                             None: not known at the end (the next wake decides)
+    #   gate_budget_ms            the setting merge_gate_budget_ms at this freeze (0 = off)
+    #   gate_budget_spent         the run that committed stopped waiting at the gate because
+    #                             its budget was spent. False when the budget is off; None
+    #                             when it is on and no run committed with an exact stamp
+    # The split is None when no run of merge_diff gave an exact stamp.
+
+    # What merge_diff reports of its own run, copied into the entry as it is.
+    _HELPER_SPLIT = ("scan_ms", "prepare_sync_ms", "commit_ms", "apply_ms",
+                     "io_gate_yields", "extents", "chunks", "merged_mb", "journal_mb")
 
     @staticmethod
     def _slot_bytes(diff_slot: Path) -> int:
@@ -2342,11 +2743,71 @@ class FCCoordinator:
         with self._lock:
             rec.freeze_kill_ns, rec.freeze_slot_bytes_at_kill = now, slot
             rec.freeze_durable_ns, rec.freeze_slot_bytes_at_durable, rec.freeze_durable_exact = 0, 0, False
+            rec.freeze_exit_ns, rec.freeze_helper_runs = 0, 0
+        seq = 0  # given when the freeze stores the entry at its end, so that seq has no gap
         return {
             "agent_id": rec.agent_id, "gen": gen, "order": "kill_first",
             "kill_mono_ns": now, "durable_mono_ns": 0, "durable_exact": False, "loss_window_ms": None,
             "slot_bytes_at_kill": slot, "slot_bytes_at_durable": 0, "committed": False,
+            # New keys come after the ones above, so that a reader of those sees them as before.
+            "seq": seq, "chosen_mono_ns": 0, "slot_locked_mono_ns": 0, "slot_wait_ms": None,
+            "exit_mono_ns": 0, "exit_exact": False, "exit_window_ms": None,
+            "helper_runs": 0, "helper_start_mono_ns": 0, **dict.fromkeys(self._HELPER_SPLIT),
+            "end_mono_ns": 0, "freeze_wall_ms": None, "rolled_back": None,
+            # Off: 0 and false. On: false or true from the run that committed, None without one.
+            "gate_budget_ms": self.cfg.merge_gate_budget_ms,
+            "gate_budget_spent": False if self.cfg.merge_gate_budget_ms == 0 else None,
+            # True: destroy_agent ran between the start and the end of this freeze.
+            "destroyed": False,
         }
+
+    def _freeze_timing_end(self, rec: AgentRecord, timing: dict[str, Any], rollbacks_before: int) -> None:
+        """Call when the freeze has ended, committed or not. Under self._lock."""
+        now = time.monotonic_ns()
+        timing["helper_runs"] = rec.freeze_helper_runs
+        timing["end_mono_ns"] = now
+        if timing.get("chosen_mono_ns"):
+            timing["freeze_wall_ms"] = (now - timing["chosen_mono_ns"]) / 1e6
+        if timing["committed"]:
+            timing["rolled_back"] = False
+        elif rec.rollbacks > rollbacks_before:
+            timing["rolled_back"] = True
+
+    def _freeze_timing_exit(
+        self, rec: AgentRecord, timing: dict[str, Any], vm_procs: list[subprocess.Popen[bytes]]
+    ) -> None:
+        """Call when the processes of the VM have been ended and waited for."""
+        now = time.monotonic_ns()
+        timing["exit_mono_ns"] = rec.freeze_exit_ns = now
+        timing["exit_exact"] = bool(vm_procs) and all(p.poll() is not None for p in vm_procs)
+
+    def _destroyed_since(self, rec: AgentRecord, destroys: int) -> bool:
+        """destroy_agent ran for this agent since its destroy_count was `destroys`."""
+        with self._lock:
+            return rec.destroy_count != destroys
+
+    def _raise_if_destroyed(
+        self, rec: AgentRecord, destroys: int, where: str, cause: BaseException | None = None
+    ) -> None:
+        if self._destroyed_since(rec, destroys):
+            raise FreezeOfDestroyedAgentError(
+                f"agent {rec.agent_id} was destroyed during its freeze, {where}"
+            ) from cause
+
+    def _freeze_committed(
+        self, rec: AgentRecord, timing: dict[str, Any], info: dict[str, Any], diff_slot: Path, live_seq: int
+    ) -> None:
+        """The helper's commit is on disk: stamp it, then end the live period (with the setting
+        on). Neither step changes the freeze's outcome. A stamp that fails is logged, and the
+        record still says committed."""
+        try:
+            self._freeze_timing_durable(rec, timing, info, diff_slot)
+        except Exception as exc:
+            timing["committed"] = True
+            log.warning("agent %s: the freeze committed, and its durable stamp failed (%s)",
+                        rec.agent_id, sanitize_error(str(exc)))
+        if self.lost_period_marks:
+            self._end_live_period(rec, live_seq)
 
     def _freeze_timing_durable(
         self, rec: AgentRecord, timing: dict[str, Any], info: dict[str, Any], diff_slot: Path
@@ -2361,28 +2822,54 @@ class FCCoordinator:
             durable_mono_ns=durable, durable_exact=exact, slot_bytes_at_durable=slot, committed=True,
             loss_window_ms=(durable - timing["kill_mono_ns"]) / 1e6, gen=int(info.get("gen", timing["gen"])),
         )
+        exit_ns = int(timing.get("exit_mono_ns", 0) or 0)
+        if 0 < exit_ns <= durable:
+            timing["exit_window_ms"] = (durable - exit_ns) / 1e6
+        if exact:
+            # The split is the split of the run whose stamp this is, and of no other.
+            timing["helper_start_mono_ns"] = int(info.get("start_mono_ns", 0) or 0)
+            timing.update({key: info.get(key) for key in self._HELPER_SPLIT})
+            if timing.get("gate_budget_ms"):
+                timing["gate_budget_spent"] = bool(info.get("gate_budget_spent", False))
         with self._lock:
             rec.freeze_durable_ns, rec.freeze_durable_exact = durable, exact
             rec.freeze_slot_bytes_at_durable = slot
+
+    def freeze_entries(self, after_seq: int = 0) -> list[dict[str, Any]]:
+        """One record for each freeze that ended a real VM, oldest first, as copies.
+
+        A record holds numbers, text, true, false and None only, so
+        `json.dumps(record)` is one line of a file. `seq` counts the entries of
+        this coordinator from 1. Pass the `seq` of the last record that was
+        written to get only the newer ones. The newest 65,536 are kept: a gap
+        in `seq` at the start says that older ones are gone.
+        """
+        with self._lock:
+            return [dict(e) for e in self.freeze_timings if after_seq <= 0 or int(e.get("seq", 0)) > after_seq]
 
     def loss_window_summary(self) -> dict[str, Any]:
         """The loss windows of all freezes so far, for one row of a run."""
         with self._lock:
             entries = list(self.freeze_timings)
         windows = sorted(e["loss_window_ms"] for e in entries if e["committed"])
+        # From the exit of the VM, not from the kill that was sent to it.
+        exits = sorted(e["exit_window_ms"] for e in entries if e["committed"] and e.get("exit_window_ms") is not None)
 
-        def pct(p: float) -> float | None:
-            return windows[min(len(windows) - 1, int(p * len(windows)))] if windows else None
+        def pct(vals: list[float], p: float) -> float | None:
+            return vals[min(len(vals) - 1, int(p * len(vals)))] if vals else None
 
         return {
             "freeze_order": "kill_first",
             "freezes_timed": len(entries),
             "freezes_not_committed": sum(1 for e in entries if not e["committed"]),
-            "loss_window_ms_p50": pct(0.50),
-            "loss_window_ms_p95": pct(0.95),
+            "loss_window_ms_p50": pct(windows, 0.50),
+            "loss_window_ms_p95": pct(windows, 0.95),
             "loss_window_ms_max": windows[-1] if windows else None,
             "slot_mb_at_kill_max": max((e["slot_bytes_at_kill"] for e in entries), default=0) / (1024.0 * 1024.0),
             "slot_mb_at_durable_max": max((e["slot_bytes_at_durable"] for e in entries), default=0) / (1024.0 * 1024.0),
+            "exit_window_ms_p50": pct(exits, 0.50),
+            "exit_window_ms_p95": pct(exits, 0.95),
+            "exit_window_ms_max": exits[-1] if exits else None,
         }
 
     def _note_state_lost(self, rec: AgentRecord, why: str) -> None:
@@ -2467,6 +2954,8 @@ class FCCoordinator:
             "--vmstate", str(rec.vmstate_path),
             "--gate-stale-ms", str(self.gate_stale_ms),
         ]
+        if self.cfg.merge_gate_budget_ms > 0:  # 0, the default: the command line as it always was
+            merge_cmd += ["--gate-budget-ms", str(self.cfg.merge_gate_budget_ms)]
         g_mem = self._golden_paths[rec.tier_mb][1] if rec.tier_mb in self._golden_paths else None
         if g_mem is not None:
             merge_cmd += ["--base", str(g_mem)]
@@ -2506,6 +2995,7 @@ class FCCoordinator:
         last_err = ""
         attempts = 1 + self.merge_retries
         for attempt in range(attempts):
+            rec.freeze_helper_runs = attempt + 1  # for the freeze's timing entry
             try:
                 res = subprocess.run(
                     merge_cmd, capture_output=True, text=True, check=False, timeout=self.merge_timeout_s
@@ -2706,4 +3196,6 @@ class FCCoordinator:
                 "snapshots_recovered": self.stats.snapshots_recovered,
                 "snapshots_adopted": self.stats.snapshots_adopted,
                 "snapshots_set_aside": self.stats.snapshots_set_aside,
+                # Only with lost_period_marks, so that a summary without them is as it was.
+                **({"restart_losses": self.stats.restart_losses} if self.lost_period_marks else {}),
             }

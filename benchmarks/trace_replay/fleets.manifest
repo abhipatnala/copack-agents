@@ -49,6 +49,38 @@
 # gives the count of marked calls for each line. A line without the word
 # is for a real model server, which does not use llm_ms.
 #
+# The word `cpt=1.52`: the token unit, and which lines carry it
+#
+# The prompts of a fleet file are filler text, and the replay sends
+# `cpt` characters of it for one token of the file. The model server
+# counts its own tokens: of the filler it makes one token from about 1.56
+# characters (1.53 to 1.60). With 4 characters a token, the value of a
+# line without the word, a prompt near the context limit is about 2.56
+# times the limit for the server, which refuses such a call. With 1.52
+# the server counts no more tokens than the file does, so the file's cap
+# at the context limit holds for the server too.
+#
+# The lines of returning agents carry the word: the 43 lines whose
+# experiment starts with E1, at the end of this file. Their runs send the
+# first sessions of a file to a real model server. So do the lines of
+# fleets_c8.manifest. The unit is in the id of such a file (`t1.52`), and
+# so in its checksum. No call, token count or time of a file depends on
+# it. `--chars-per-token x` rebuilds every line that has the word with
+# another value.
+#
+# Every other line keeps 4 characters a token, and so its file, its id
+# and its checksum. Runs were made on these files, and their rows name
+# the file by its id and checksum: a build from this manifest gives those
+# same files. A stand-in server counts no tokens, so the unit does not
+# matter for a run against it. A new run of one of these lines against a
+# real model server needs the word first: without it the server refuses
+# the prompts near the context limit.
+#
+# The word `short` on the lines of returning agents: their id with the
+# token unit would be above 48 characters. The short id has the window's
+# start, the horizon and the token unit in clear, and one hash of the
+# other parts: ghcp-n672-s42-0601T1400h1200t1.52q<5 hex>-mark.
+#
 # experiments n idle_factor window_start window_s horizon_s context fit seed [mark]
 
 # 48 agents, the capped replay. Ten seeds: the one-host contrasts ask for ten.
@@ -200,3 +232,129 @@ test-T 48 60 2026-06-01T14:00:00Z 120 30 28672 no 42 draw=600
 
 # The map's smoke fleet: 16 agents and a horizon of 180 s, against a stand-in server.
 E-MEM-9-smoke 16 4 2026-06-01T14:00:00Z 60 180 28672 no 42 mark
+
+# Returning agents (E1): long sessions that stay to the horizon.
+#
+# Four more words can follow the nine fields (convert.py, rules 12 to 14):
+#   sched      each tool command has sched_ms, its fixed time on the file's
+#              own clock, and idle_before_ms. A tool command after an idle
+#              time of 30 s or more runs the operation of its class. If its
+#              names have no class, it runs analyze and has the mark
+#              no_class. So every such command is a real operation.
+#   least=<s>  only sessions that last this many seconds or more in the trace
+#   pack=<s>   the starts of the whole window lie in the first seconds
+#   burst=<B>  B sessions return within 100 ms of each of three instants
+#
+# The pool is the sessions that start in three hours of Monday 2026-06-01
+# and last 1,200 s or more: 2,572 of the 7,673 sessions of the window that
+# give a call. Their starts are packed into 300 s, and nothing inside a
+# session is scaled: the idle factor is 1. `mark` writes the horizon into
+# the file, so a run ends there. The measured commands are the tool
+# commands after idle whose sched_ms is at or after 300 s. fleets.built has
+# their count for each file in the column `measured`, and the count of
+# those that run a real operation in `measured_real`.
+#
+# The fleet sizes below are levels for a run to choose from. A run takes
+# its levels from a measured value, and the build takes any size up to the
+# pool: 2,510 sessions at the horizon of 1,200 s. Three draws of one size
+# are not three fleets: by the model of the notes above they are worth
+# 2.65 separate fleets at 160 sessions, 1.94 at 672 and 1.38 at 1,472,
+# where two draws share 59% of their sessions.
+
+# 48 sessions with a horizon of 1,800 s: the level at which every session
+# can use the real model server.
+E1 48 1 2026-06-01T14:00:00Z 10800 1800 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 48 1 2026-06-01T14:00:00Z 10800 1800 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 48 1 2026-06-01T14:00:00Z 10800 1800 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+
+# The levels, with a horizon of 1,200 s.
+E1 160 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 160 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 160 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+E1 320 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 320 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 320 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+E1 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+E1 992 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 992 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 992 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+E1 1472 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 1472 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 1472 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+
+# The packing levels of E1, fixed counts above the levels' cap of 1,792 sessions
+# (scripts/run_one_host.py, E1_PACKING_LEVELS). The pool
+# holds 2,510 sessions at 1,200 s, so 2,496 is the largest multiple of 32 it holds.
+E1 1792 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 1792 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 1792 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+E1 2048 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 2048 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 2048 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+E1 2496 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 2496 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 cpt=1.52 short
+E1 2496 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 cpt=1.52 short
+
+# The counts of the packing run (scripts/run_one_host.py, E1_PACKING_C_LEVELS):
+# fixed counts between the levels' counts 160, 320 and 672, for seed 42 only.
+# The packing run is one run of seed 42.
+E1 128 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 256 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 384 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1 512 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+
+# Bursts at 672 sessions: 8 or 32 sessions return within 100 ms of each of
+# the instants 525 s, 750 s and 975 s, each with a real operation. A burst
+# file holds the sessions of the line above with the same seed, and the
+# first 48 agents are equal in both. At most 24 or 96 sessions get a later
+# or an earlier arrival. More than their arrival differs from the file
+# without the burst:
+#   - agent_id, numeric_id and repo_idx are an agent's place in the file's
+#     order, so most agents after the first 48 have other ones;
+#   - a moved agent has other calls before the horizon, because the horizon
+#     cuts it at another place.
+# So a burst file is never paired with its base file agent by agent: the
+# two are compared as whole files, or by session_ref. The column
+# `at_instants` of fleets.returns counts the commands after idle of all
+# sessions in the 100 ms of each instant, the first 48 included. The build
+# stops if an instant holds more sessions than the burst.
+E1-burst8 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 burst=8 cpt=1.52 short
+E1-burst8 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 burst=8 cpt=1.52 short
+E1-burst8 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 burst=8 cpt=1.52 short
+E1-burst32 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 42 mark sched least=1200 pack=300 burst=32 cpt=1.52 short
+E1-burst32 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 43 mark sched least=1200 pack=300 burst=32 cpt=1.52 short
+E1-burst32 672 1 2026-06-01T14:00:00Z 10800 1200 28672 no 44 mark sched least=1200 pack=300 burst=32 cpt=1.52 short
+
+# The smoke launch of E1: five short files of seed 42. Each is its own draw
+# from the pool, by the rules of the files above. A twin (`draw=`) of a
+# file above has an id of more than 48 characters, so none is one.
+#   E1-T4      48 sessions, and 24 as the fallback, for 600 s
+#   E1-LADDER  32 sessions of 300 s or more, starts packed into 30 s, for 480 s:
+#              13 of them return twice or more after an idle time of 30 s or
+#              more, so the ladder's stop rule (one session parked and woken
+#              twice) can be met. At 300 s only 3 did
+#   E1-RAMP    1,472 sessions for 300 s: the file ends when the packed
+#              starts end, so it has no measured command
+#   E1-C0      672 sessions for 600 s, with 32 sessions at each of the
+#              instants 375 s, 450 s and 525 s
+E1-T4 48 1 2026-06-01T14:00:00Z 10800 600 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1-T4 24 1 2026-06-01T14:00:00Z 10800 600 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1-LADDER 32 1 2026-06-01T14:00:00Z 10800 480 28672 no 42 mark sched least=300 pack=30 cpt=1.52 short
+E1-RAMP 1472 1 2026-06-01T14:00:00Z 10800 300 28672 no 42 mark sched least=1200 pack=300 cpt=1.52 short
+E1-C0 672 1 2026-06-01T14:00:00Z 10800 600 28672 no 42 mark sched least=1200 pack=300 burst=32 cpt=1.52 short
+
+# The 16-VM check of E1: 16 sessions of seed 42 from the window of the files
+# above, for 300 s, starts packed into 30 s. The check reads the kernel
+# memory of the 16 VMs a second time after their tools, so the file is a
+# check file (rule 15 of convert.py):
+#   quiet=60  no tool command ends after 240 s, and every session idles
+#             from its last tool's end to the horizon: 16 VMs are live in
+#             the last 60 s, and none runs a command
+#   guest=3   every session has 3 or more tools that run a guest operation
+#             before 240 s. 3 is the median of a session of the 672-session
+#             files above (seeds 42 to 44), whose mean is 4.2 to 4.6
+# Its own draw, from the 1,025 sessions of 300 s or more that have 3 such
+# tools. The pause of `end` is the rule's, not the trace's.
+E1-VM16 16 1 2026-06-01T14:00:00Z 10800 300 28672 no 42 mark sched least=300 pack=30 quiet=60 guest=3 cpt=1.52 short

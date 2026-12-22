@@ -35,6 +35,7 @@ import math
 import os
 import random
 import re
+import resource
 import shutil
 import sys
 import threading
@@ -544,6 +545,8 @@ SCHED_CHOICES = ("fcfs", "srpf", "vft") + tuple(t for t in SCHED_KEY_OF if t not
 ADMIT_CHOICES = ("fifo", "warm", "none")  # none: a VM runtime, which applies no order
 SANDBOX_RUNTIMES = ("process", "firecracker", "mock")
 SALT_SCOPES = ("agent", "repo", "none")  # none: no cache_salt is sent
+# --kv-gc: the collector that deletes the oldest KV files when the drive is over 70% full.
+KV_GC_CHOICES = ("on", "off")
 CLIENT_TIMEOUT_S = 600  # the default of stream_vllm_completion; recorded in cell_extra
 
 
@@ -572,8 +575,15 @@ def resolve_cell(
     admit_order: str | None = None,
     priority: bool = False,
     sandbox_runtime: str = "process",
+    kv_gc: str | None = None,
 ) -> CellConfig:
-    """Turn --mode and the switches into one explicit cell. Raises ValueError."""
+    """Turn --mode and the switches into one explicit cell. Raises ValueError.
+
+    `kv_gc` is --kv-gc: "on" or "off" for the collector of KV files on the
+    drive. None keeps the rule of the mode and of --evict, as before the option.
+    """
+    if kv_gc is not None and kv_gc not in KV_GC_CHOICES:
+        raise ValueError(f"unknown --kv-gc {kv_gc!r}; expected one of {KV_GC_CHOICES}")
     if mode not in MODES:
         raise ValueError(f"unknown --mode {mode!r}; expected one of {MODES}")
     if sandbox_runtime not in SANDBOX_RUNTIMES:
@@ -613,6 +623,8 @@ def resolve_cell(
         evict_label = evict
         use_phase_shm = evict in PLUGIN_EVICT_MODES
         use_kv_gc = evict != "none"
+    if kv_gc is not None:
+        use_kv_gc = kv_gc == "on"
     return CellConfig(
         mode=mode,
         coordinator_mode="coloc_v24" if mode == "delta" else mode,
@@ -928,6 +940,143 @@ REPLAY_COLUMNS = (
 
 class HorizonReached(Exception):
     """The run's clock reached the horizon in an agent's thread. Not an error."""
+
+
+class SessionLost(Exception):
+    """E1: a wake or a command of the agent failed or passed its limit. Counted, not an error."""
+
+
+class RunStopped(Exception):
+    """E1: the sandbox runtime cannot run the cell, so this agent's thread stops at its wait."""
+
+
+# The first guest command of a tool step, by the fleet file's op: the `op` of a
+# row for a step that did not run.
+FIRST_OP_OF = {"analyze": "ANALYZE", "patch_and_test": "PATCH_AND_TEST",
+               "patch_and_test+analyze": "PATCH_AND_TEST", "sleep": "SLEEP"}
+
+
+def _is_unavailable(exc: BaseException) -> bool:
+    """The sandbox runtime says that the host or the guest image cannot run the cell.
+
+    SandboxRuntimeUnavailable of benchmarks/fc_sandbox_runtime.py, by its
+    name: this module imports that one only when a VM runtime is asked for.
+    It ends the run and is never a counted loss.
+    """
+    return any(c.__name__ == "SandboxRuntimeUnavailable" for c in type(exc).__mro__)
+
+
+def _is_timeout(exc: BaseException) -> bool:
+    """A wake or a command that passed its limit, by the exception's class."""
+    return isinstance(exc, TimeoutError) or any(
+        c.__name__ == "AdmissionTimeoutError" for c in type(exc).__mro__
+    )
+
+
+# A wait that ends on its limit can return this much before it on the caller's clock.
+WAKE_LIMIT_SLACK_S = 0.05
+
+
+def _wake_cause(exc: BaseException, waited_s: float, limit_s: float | None) -> str:
+    """The cause word of a failed wake: wake_timeout only when the wake reached the wake limit.
+
+    A limit inside the wake that ends earlier (the guest's INIT has its own of
+    60 s) raises TimeoutError too. That wake did not reach --wake-limit-s, so
+    it is wake_failed, and its row's error holds the exception's text.
+    """
+    reached = limit_s is not None and waited_s >= float(limit_s) - WAKE_LIMIT_SLACK_S
+    return "wake_timeout" if _is_timeout(exc) and reached else "wake_failed"
+
+
+# E1's own bound for "idle": a pause of this length or more before a tool means
+# that the answer before it held no tool call. The same 30 s select the
+# "after idle" commands (idle_before_ms).
+E1_IDLE_GAP_MS = 30_000.0
+
+
+def tool_follows_answer(call: dict[str, Any]) -> bool:
+    """Whether the answer before `call` asked for the call's tool, as a real system knows at that answer.
+
+    True when the call has a tool, its initiator is not the user, and its
+    gap_ms is under E1_IDLE_GAP_MS. A user turn and a long pause mean that
+    the answer held no tool call.
+    """
+    return (
+        call.get("tool") is not None and call.get("initiator") != "user"
+        and float(call["gap_ms"]) < E1_IDLE_GAP_MS
+    )
+
+
+def end_pause_after_ms(agent: dict[str, Any]) -> float:
+    """The pause after the tool of `end`, in ms: end.gap_ms less the pause before that tool.
+
+    end.gap_ms of a fleet file holds both pauses. With `sched_ms` on `end`:
+    1. T_last, the file's clock at the end of the last call (not the run's
+       clock): arrival_ms plus, for each call, gap_ms, its tool's ms if it has
+       a tool, gap_after_tool_ms and llm_ms. A tool with no ms and a call
+       with no llm_ms add 0.
+    2. pre = end.sched_ms - T_last: the pause before the tool, which the wait
+       to the fixed time already holds.
+    3. The pause after the tool is max(0, end.gap_ms - pre). Rounding in the
+       file can put the difference a little below 0.
+    With no tool or no fixed time on `end`, the whole end.gap_ms is the pause, as before.
+    """
+    end = agent["end"]
+    gap_ms = float(end["gap_ms"])
+    if end.get("tool") is None or end.get("sched_ms") is None:
+        return gap_ms
+    t_last = float(agent["arrival_ms"])
+    for c in agent["calls"]:
+        tool_ms = (c.get("tool") or {}).get("ms")
+        llm_ms = c.get("llm_ms")
+        t_last += float(c["gap_ms"]) + float(tool_ms or 0.0) + float(c["gap_after_tool_ms"])
+        t_last += float(llm_ms) if isinstance(llm_ms, (int, float)) else 0.0
+    pre_ms = float(end["sched_ms"]) - t_last
+    return max(0.0, gap_ms - pre_ms)
+
+
+def nofile_limits() -> tuple[int, int]:
+    """This process's soft and hard limit of open files. -1 is "no limit" (RLIM_INFINITY)."""
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    return (-1 if soft == resource.RLIM_INFINITY else int(soft),
+            -1 if hard == resource.RLIM_INFINITY else int(hard))
+
+
+def _proc_majflt(pid: int, proc_root: str = "/proc") -> int | None:
+    """Major page faults of one process (field 12 of /proc/<pid>/stat), or None."""
+    try:
+        text = Path(proc_root, str(pid), "stat").read_text(encoding="utf-8", errors="replace")
+        return int(text.rsplit(")", 1)[1].split()[9])
+    except (OSError, IndexError, ValueError):
+        return None
+
+
+def _proc_read_bytes(pid: int, proc_root: str = "/proc") -> int | None:
+    """read_bytes of one process (/proc/<pid>/io), or None."""
+    try:
+        for line in Path(proc_root, str(pid), "io").read_text(encoding="utf-8").splitlines():
+            if line.startswith("read_bytes:"):
+                return int(line.split()[1])
+    except (OSError, IndexError, ValueError):
+        return None
+    return None
+
+
+def _vm_counters(rec: Any) -> tuple[int, int, int, int] | None:
+    """(VM pid, its major faults, pager pid, the pager's read bytes) of a VM record.
+
+    None when the VM process cannot be read (no process, or the mock). A pager
+    that cannot be read counts 0 bytes.
+    """
+    fc_pid = int(getattr(rec, "fc_pid", 0) or 0)
+    if fc_pid <= 0:
+        return None
+    maj = _proc_majflt(fc_pid)
+    if maj is None:
+        return None
+    pager_pid = int(getattr(rec, "uffd_pid", 0) or 0)
+    read_b = (_proc_read_bytes(pager_pid) or 0) if pager_pid > 0 else 0
+    return fc_pid, maj, pager_pid, read_b
 # Names of the coordinator that return extra result columns. The coordinator
 # owns the column names; this file holds none of them.
 COORDINATOR_COLUMN_SOURCES = ("parent_cgroup_columns", "runtime_columns")
@@ -967,16 +1116,18 @@ def coordinator_column_names(coordinator_class: Any) -> tuple[str, ...]:
     return tuple(names)
 
 
-def result_columns(extra: tuple[str, ...] = ()) -> tuple[str, ...]:
+def result_columns(extra: tuple[str, ...] = (), e1: bool = False) -> tuple[str, ...]:
     """The one header of the results file: common, metric, coordinator and replay columns.
 
-    It is known before a run, so it is checked before a server starts.
+    It is known before a run, so it is checked before a server starts. An E1
+    replay has the columns E1_ROW_COLUMNS after the replay columns.
     """
-    fixed = COMMON_COLUMNS + METRIC_COLUMNS + REPLAY_COLUMNS
+    tail = REPLAY_COLUMNS + (E1_ROW_COLUMNS if e1 else ())
+    fixed = COMMON_COLUMNS + METRIC_COLUMNS + tail
     for name in extra:
         if name in fixed or extra.count(name) > 1 or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
             raise ValueError(f"coordinator column {name} is a column already, or is not a column name")
-    return COMMON_COLUMNS + METRIC_COLUMNS + tuple(extra) + REPLAY_COLUMNS
+    return COMMON_COLUMNS + METRIC_COLUMNS + tuple(extra) + tail
 
 
 def check_csv_header(path: Path, fields: list[str] | tuple[str, ...]) -> bool:
@@ -1027,10 +1178,14 @@ TOOL_OPS = ("analyze", "patch_and_test", "patch_and_test+analyze", "sleep")
 _FLEET_ID_RE = re.compile(r"[A-Za-z0-9_.-]{1,32}")      # used with fullmatch
 _WORKLOAD_RE = re.compile(r"[A-Za-z0-9_.-]{1,48}")      # used with fullmatch
 # The replay starts one thread per agent, and the fleet loop has at most this
-# many threads. The largest planned replay fleet has 768 agents.
+# many threads. The largest planned replay fleet has 2,496 agents (E1's
+# packing level; the trace's pool holds 2,510 sessions of 1,200 s).
 # A fleet of hundreds starts late, so each replay row
 # gives the send lateness of these threads (SEND_LATE_COLUMNS).
-MAX_FLEET_THREADS = 1024
+MAX_FLEET_THREADS = 2496
+# Keys of a call (and of `end`) that only an E1 fleet file gives. _check_e1_keys()
+# checks them, and _run_replay_agent() acts on them.
+E1_CALL_KEYS = ("sched_ms", "idle_before_ms")
 
 
 @dataclass(frozen=True)
@@ -1066,6 +1221,9 @@ def _check_tool(tool: Any, where: str) -> None:
     else:
         _num(tool["ms"], f"{where} tool ms")
     _num(tool.get("n_calls"), f"{where} tool n_calls", 1, integer=True)
+    if "no_class" in tool and (tool["no_class"] is not True or tool["op"] != "analyze"):
+        # The mark of the E1 fleet files for a tool after idle whose names have no class.
+        raise ValueError(f"fleet file: {where} tool no_class must be true, on the op analyze")
 
 
 def validate_fleet(d: Any) -> None:
@@ -1111,10 +1269,12 @@ def validate_fleet(d: Any) -> None:
         if not isinstance(calls, list) or not calls:
             raise ValueError(f"fleet file: {aid} needs at least one call")
         prev = 0
+        last_sched = 0.0
         for k, c in enumerate(calls):
             where = f"{aid} call {k}"
             if not isinstance(c, dict) or c.get("initiator") not in ("user", "agent"):
                 raise ValueError(f"fleet file: {where} initiator must be user or agent")
+            last_sched = _check_e1_keys(c, where, last_sched, float(a["arrival_ms"]))
             _num(c.get("gap_ms"), f"{where} gap_ms")
             _num(c.get("gap_after_tool_ms"), f"{where} gap_after_tool_ms")
             _num(c.get("prompt_tokens"), f"{where} prompt_tokens", 0, integer=True)
@@ -1131,6 +1291,37 @@ def validate_fleet(d: Any) -> None:
             raise ValueError(f"fleet file: {aid} end is missing")
         _check_tool(end.get("tool"), f"{aid} end")
         _num(end.get("gap_ms"), f"{aid} end gap_ms")
+        _check_e1_keys(end, f"{aid} end", last_sched, float(a["arrival_ms"]))
+
+
+def _check_e1_keys(step: dict[str, Any], where: str, last_sched: float, arrival_ms: float = 0.0) -> float:
+    """The two optional keys of an E1 fleet file on one call or `end`. Returns the last sched_ms."""
+    for key in E1_CALL_KEYS:
+        if key not in step:
+            continue
+        if step.get("tool") is None:
+            raise ValueError(f"fleet file: {where} has {key} but no tool")
+        _num(step[key], f"{where} {key}")
+    if "sched_ms" in step:
+        if step["sched_ms"] < last_sched:
+            raise ValueError(f"fleet file: {where} sched_ms is below the sched_ms of an earlier call")
+        if step["sched_ms"] < arrival_ms:
+            # The command's clock would start before the agent exists.
+            raise ValueError(f"fleet file: {where} sched_ms is below the agent's arrival_ms")
+        return float(step["sched_ms"])
+    return last_sched
+
+
+def fleet_has_e1_keys(fleet: dict[str, Any] | None) -> bool:
+    """True if a call or an `end` of the fleet file gives sched_ms or idle_before_ms."""
+    if fleet is None:
+        return False
+    return any(
+        key in step
+        for a in fleet["agents"]
+        for step in (*a["calls"], a["end"])
+        for key in E1_CALL_KEYS
+    )
 
 
 def load_fleet_file(path: str | Path) -> tuple[dict[str, Any], str]:
@@ -1248,14 +1439,142 @@ COMMAND_COLUMNS = (
     "schema", "run_id", "agent_id", "turn", "step", "op", "arrival_s", "start_s", "end_s",
     "wake_ms", "cmd_ms", "since_arrival_ms", "ok", "error",
 )
+# An E1 replay (E1Options.active) writes schema 2: the columns of schema 1, then
+# these. _e1_values() fills them.
+COMMANDS_SCHEMA_E1 = "copack-commands/2"
+E1_COMMAND_COLUMNS = (
+    "sched_s", "idle_before_ms", "lease_wait_ms", "wake_kind", "restored_kb",
+    "submit_late_ms", "server", "lost_cause",
+)
+# One row for each LLM request of an E1 replay that asks for it (--request-log).
+REQUESTS_SCHEMA = "copack-requests/1"
+REQUESTS_FILE = "requests.csv"
+REQUEST_COLUMNS = (
+    "schema", "run_id", "agent_id", "call", "server", "submit_s", "ttft_ms", "end_s",
+    "prompt_tokens", "new_tokens", "gen_tokens", "ok", "error",
+)
+# The causes of a lost session, in the order of the row's lost_by_cause.
+LOST_CAUSES = ("wake_timeout", "wake_failed", "command_timeout", "command_failed", "verify_failed")
+# The columns that an E1 replay adds to the results row, after the replay columns.
+E1_ROW_COLUMNS = (
+    "lost_sessions", "failed_commands", "wake_timeouts", "command_timeouts", "lost_by_cause",
+    "settle_s", "settle_capped", "settle_parks_left",
+    "lost_turns", "run_start_mono_ms", "park_records",
+    "guest_pad", "nofile_soft", "nofile_hard", "t0_mono_ms", "verify_failed", "kv_gc_on",
+    "session_errors_standin", "session_errors_real",
+)
+# One JSON object on a line for each park that ended a real VM (the runtime's
+# park_records()), beside commands.csv.
+PARKS_SCHEMA = "copack-parks/1"
+PARKS_FILE = "parks.jsonl"
 
 
-def number_command_steps(raw: list[dict[str, Any]], run_id: str) -> list[dict[str, Any]]:
+def mono_ms(ns: int) -> float | int:
+    """A CLOCK_MONOTONIC stamp in ns as the files hold it: ms with at most 6 decimal places.
+
+    A stamp in ns has exactly 12 digits while a host is up 100 to 1,000 s, and
+    the leak rule refuses a number of 12 digits. round(ms * 1000000) gives the
+    ns back while the host has been up less than about 104 days (2^53 ns);
+    above that the product is off by a few ns. 0 means "no stamp" and stays 0.
+    """
+    return 0 if not ns else round(int(ns) / 1_000_000, 6)
+
+
+def park_line(record: dict[str, Any], run_id: str) -> dict[str, Any]:
+    """One park record as its line of the parks file.
+
+    A key that ends in _mono_ns is written as _mono_ms (mono_ms). A flag
+    becomes 1 or 0, and a decimal has at most 6 places. Every other value is
+    copied; the row check refuses a list or an object.
+    """
+    line: dict[str, Any] = {"schema": PARKS_SCHEMA, "run_id": run_id}
+    for key, value in record.items():
+        if key.endswith("_mono_ns") and isinstance(value, int) and not isinstance(value, bool):
+            line[key[: -len("_mono_ns")] + "_mono_ms"] = mono_ms(value)
+        elif isinstance(value, bool):
+            line[key] = int(value)
+        elif isinstance(value, float):
+            line[key] = round(value, 6)
+        else:
+            line[key] = value
+    return line
+
+
+def json_lines(lines: list[dict[str, Any]]) -> str:
+    """One JSON object on a line for each entry, as text. Raises ValueError for a line that cannot be written.
+
+    Every line passes the row check, and its JSON text is made here, so a
+    value that JSON refuses (NaN, an infinity) stops the write before any file
+    was appended to.
+    """
+    for line in lines:
+        check_row_leaks(line)
+    return "".join(json.dumps(line, allow_nan=False) + "\n" for line in lines)
+
+
+def append_json_lines(path: Path, lines: list[dict[str, Any]]) -> None:
+    """Append one JSON object on a line for each entry. The text of every line is made before the first is written."""
+    text = json_lines(lines)
+    with path.open("a", encoding="utf-8") as f:
+        f.write(text)
+SETTLE_POLL_S = 0.5    # how often the settle step asks the runtime for its parks in flight
+SETTLE_QUIET_POLLS = 4  # t0 is the first moment after this many answers of 0 in a row
+WARMUP_WORKERS = 16     # wakes of the warm-up at one time, as the registration of the sandboxes
+
+
+@dataclass(frozen=True)
+class E1Options:
+    """The inputs of an E1 replay. All unset: the replay is as at 37ce9b9."""
+
+    standin_url: str = ""
+    real_agents: int | None = None
+    wake_limit_s: float | None = None
+    command_limit_s: float | None = None
+    request_log: bool = False
+    settle_cap_s: float | None = None
+    fleet_keys: bool = False  # the fleet file gives sched_ms or idle_before_ms
+
+    @property
+    def active(self) -> bool:
+        return bool(
+            self.standin_url or self.real_agents is not None or self.wake_limit_s is not None
+            or self.command_limit_s is not None or self.request_log or self.settle_cap_s is not None
+            or self.fleet_keys
+        )
+
+
+def command_columns(e1: bool) -> tuple[str, ...]:
+    return COMMAND_COLUMNS + E1_COMMAND_COLUMNS if e1 else COMMAND_COLUMNS
+
+
+def check_e1_options(e1: E1Options, fleet: dict[str, Any] | None, sandbox_runtime: str) -> None:
+    """Refuse inputs of an E1 replay that cannot work together, before anything starts."""
+    if not e1.active:
+        return
+    if fleet is None:
+        raise ValueError("the E1 inputs (stand-in, limits, request log, settle) need --fleet-file")
+    if bool(e1.standin_url) != (e1.real_agents is not None):
+        raise ValueError("--standin-url and --real-agents go together: one names the server, the other its agents")
+    if e1.real_agents is not None and e1.real_agents < 0:
+        raise ValueError("--real-agents must be 0 or more")
+    for name, value in (("--wake-limit-s", e1.wake_limit_s), ("--command-limit-s", e1.command_limit_s),
+                        ("--settle-cap-s", e1.settle_cap_s)):
+        if value is not None and not (math.isfinite(value) and value > 0):
+            raise ValueError(f"{name} must be a number of seconds above 0")
+    if e1.settle_cap_s is not None and sandbox_runtime not in ("firecracker", "mock"):
+        raise ValueError("--settle-cap-s needs --sandbox-runtime firecracker or mock: it asks the VM runtime "
+                         "for its parks in flight")
+
+
+def number_command_steps(
+    raw: list[dict[str, Any]], run_id: str, columns: tuple[str, ...] = COMMAND_COLUMNS
+) -> list[dict[str, Any]]:
     """Rows in key order, with `step` = the command's place in its turn by start time.
 
     A command that starts with another and ends later (a sleep tool that holds
     the slot around VERIFY) comes first.
     """
+    schema = COMMANDS_SCHEMA if columns == COMMAND_COLUMNS else COMMANDS_SCHEMA_E1
     rows = sorted(raw, key=lambda r: (r["agent_id"], r["turn"], r["_t0"], -r["_t1"], r["_seq"]))
     out: list[dict[str, Any]] = []
     last: tuple[str, int] | None = None
@@ -1264,9 +1583,9 @@ def number_command_steps(raw: list[dict[str, Any]], run_id: str) -> list[dict[st
         key = (r["agent_id"], r["turn"])
         step = 0 if key != last else step + 1
         last = key
-        row = {"schema": COMMANDS_SCHEMA, "run_id": run_id, **{k: v for k, v in r.items() if not k.startswith("_")}}
+        row = {"schema": schema, "run_id": run_id, **{k: v for k, v in r.items() if not k.startswith("_")}}
         row["step"] = step
-        out.append({k: row[k] for k in COMMAND_COLUMNS})
+        out.append({k: row[k] for k in columns})
     return out
 
 
@@ -1302,10 +1621,19 @@ def run_messy_batch(
     command_log: list[dict[str, Any]] | None = None,
     trace_seed: int | None = None,
     run_record: str = "",
+    e1: E1Options | None = None,
+    request_log: list[dict[str, Any]] | None = None,
+    park_log: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     # Without `cell` the call means what it meant at df43d56: the mode's bundle.
     if cell is None:
         cell = resolve_cell(mode, priority=use_priority)
+    # The inputs of an E1 replay. With none of
+    # them the replay is as at 37ce9b9.
+    if e1 is None:
+        e1 = E1Options(fleet_keys=fleet_has_e1_keys(fleet))
+    check_e1_options(e1, fleet, cell.sandbox_runtime)
+    e1_on = e1.active
     if salt_scope not in SALT_SCOPES:
         raise ValueError(f"unknown salt scope {salt_scope!r}; expected one of {SALT_SCOPES}")
     use_priority = cell.sched != "fcfs"
@@ -1362,6 +1690,16 @@ def run_messy_batch(
         pytest_bin = shutil.which("pytest") or "pytest"
 
     uses_delta_runtime = mode in ("coloc_v23", "coloc_v24", "delta_lru_fcfs", "delta")
+    # E1: which agents send their LLM requests to the real server (--base-url).
+    # The first `real_agents` of the file, in its order; with no stand-in, all.
+    if e1.standin_url and fleet is not None:
+        real_ids = {a["agent_id"] for a in fleet["agents"][: e1.real_agents]}
+    else:
+        real_ids = {p.agent_id for p in profiles}
+    # The wake limit of every tool step: E1's one limit, or what each runtime had.
+    wake_limit_s: float | None = (
+        e1.wake_limit_s if e1.wake_limit_s is not None else (None if uses_delta_runtime else 240.0)
+    )
     io_gate: NVMeIOGate | None = None
     phase_shm: PhaseMapSHM | None = None
     kv_gc: NVMeKVGarbageCollector | None = None
@@ -1457,6 +1795,11 @@ def run_messy_batch(
     gpu_sampler = GpuTelemetrySampler(interval_s=0.5)
     gpu_sampler.start()
     t_run0 = time.monotonic()
+    # E1 only: the same moment on CLOCK_MONOTONIC in ns, for the stamps of the park
+    # records, and this process's own limit of open files as the run starts.
+    t_run0_ns = time.monotonic_ns() if e1_on else 0
+    t_fleet0_ns = 0  # set with t_fleet0, when the agents' threads start
+    nofile_soft, nofile_hard = nofile_limits() if e1_on else (0, 0)
 
     # Per-tier metrics + KV expansion verification
     lock = threading.Lock()
@@ -1508,9 +1851,25 @@ def run_messy_batch(
     def _turn_ctx(aid: str, turn: int, arrival: float, wake_ms: float) -> dict[str, Any]:
         return {"aid": aid, "turn": turn, "arrival": arrival, "wake_ms": wake_ms}
 
-    def _log_cmd(ctx: dict[str, Any], op: str, t0: float, t1: float, ok: int, err: str) -> None:
+    def _e1_values(ctx: dict[str, Any]) -> dict[str, Any]:
+        """The E1 columns of one command row, from the step's context."""
+        sched = ctx.get("sched")
+        return {
+            "sched_s": "" if sched is None else round(sched - t_run0, 4),
+            "idle_before_ms": ctx.get("idle_before_ms", ""),
+            "lease_wait_ms": round(ctx.get("lease_wait_ms", 0.0), 1),
+            "wake_kind": ctx.get("wake_kind", ""),
+            "restored_kb": ctx.get("restored_kb", ""),
+            "submit_late_ms": "" if sched is None else round((ctx["arrival"] - sched) * 1000.0, 1),
+            "server": "real" if ctx["aid"] in real_ids else "standin",
+            "lost_cause": ctx.get("lost_cause", ""),
+        }
+
+    def _log_cmd(
+        ctx: dict[str, Any], op: str, t0: float, t1: float, ok: int, err: str
+    ) -> dict[str, Any] | None:
         if command_log is None:
-            return
+            return None
         row = {
             "agent_id": ctx["aid"],
             "turn": ctx["turn"],
@@ -1527,9 +1886,14 @@ def run_messy_batch(
             "_t0": t0,
             "_t1": t1,
         }
+        if e1_on:
+            # The E1 values are read from the step's context when the fleet has
+            # ended, so a loss found later in the step reaches every row of it.
+            row["_ctx"] = ctx
         with lock:
             row["_seq"] = len(command_log)
             command_log.append(row)
+        return row
 
     def _rpc(ctx: dict[str, Any], slot: Any, payload: dict[str, Any]) -> dict[str, Any]:
         """unix_json_rpc with the same arguments, plus one timing row."""
@@ -1539,7 +1903,10 @@ def run_messy_batch(
         t0 = time.monotonic()
         ok, err = 0, ""
         try:
-            resp = unix_json_rpc(slot.sock_path, payload)
+            if e1.command_limit_s is not None:
+                resp = unix_json_rpc(slot.sock_path, payload, timeout_s=e1.command_limit_s)
+            else:
+                resp = unix_json_rpc(slot.sock_path, payload)
             ok = 1 if resp.get("ok") else 0
             if not ok:
                 err = str(resp.get("error", "not ok"))
@@ -1562,6 +1929,8 @@ def run_messy_batch(
         horizon_s = float(fleet["scaling"]["horizon_ms"]) / 1000.0
     open_turns = 0
     unstarted_turns = 0
+    lost_turns = 0  # E1: the calls of lost sessions that got no answer
+    lost_rows: dict[str, dict[str, Any]] = {}  # E1: the failed row of each lost session
 
     def _horizon_t() -> float | None:
         """The horizon on time.monotonic(), or None when the fleet file has none."""
@@ -1571,19 +1940,50 @@ def run_messy_batch(
         """Sleep `seconds`, at most to the horizon. Raises HorizonReached there."""
         t_end = _horizon_t()
         if t_end is None:
-            if seconds > 0:
+            if e1_on:
+                _wait(seconds)
+            elif seconds > 0:
                 time.sleep(seconds)
             return
-        time.sleep(max(0.0, min(seconds, t_end - time.monotonic())))
+        _wait(max(0.0, min(seconds, t_end - time.monotonic())))
         if time.monotonic() >= t_end:
             raise HorizonReached()
 
+    stop_run = threading.Event()  # E1: set when the runtime cannot run the cell
+
+    def _wait(seconds: float) -> None:
+        """Sleep `seconds`. In an E1 replay the wait ends at once, with RunStopped, when the run was stopped."""
+        if not e1_on:
+            time.sleep(seconds)
+        elif stop_run.wait(max(0.0, seconds)):
+            raise RunStopped("the run was stopped: the sandbox runtime cannot run the cell")
+
     def _run_replay_agent_to_horizon(prof: ReplayAgent) -> None:
         """_run_replay_agent, and the end of an agent that the horizon cut."""
-        nonlocal open_turns, unstarted_turns, verified_ok
+        nonlocal open_turns, unstarted_turns, verified_ok, lost_turns
         progress: dict[str, Any] = {"answered": 0, "in_flight": 0, "state": None}
         try:
             _run_replay_agent(prof, progress)
+        except SessionLost:
+            # E1: the loss is counted and its rows are written. The agent ends
+            # here, with no exception, and its sandbox is torn down.
+            try:
+                if uses_delta_runtime:
+                    coord.destroy_agent(prof.agent_id)
+                    pri_helper.set_agent_phase(prof.agent_id, PHASE_CLOSED)
+                else:
+                    pri_helper.set_agent_phase(prof.agent_id, PHASE_IDLE)
+            except Exception as exc:
+                # A teardown that fails after a loss (a guest that still runs its
+                # command) does not end the cell: its text goes to the lost row.
+                row = lost_rows.get(prof.agent_id)
+                if row is not None:
+                    row["error"] = sanitize_error(f"{row['error']}; teardown: {type(exc).__name__}: {exc}")
+            with lock:
+                # The calls that the session got no answer for: the row's turn sum adds up with them.
+                lost_turns += prof.turns - progress["answered"]
+                if progress["state"] is not None:
+                    tier_wakes[prof.tier].extend(progress["state"]["wakes"])
         except Exception as exc:
             t_end = _horizon_t()
             if not isinstance(exc, HorizonReached):
@@ -1632,20 +2032,129 @@ def run_messy_batch(
         with coord._lock:
             coord._slots[aid].phase = PHASE_IDLE
 
+    lost_counts: dict[str, int] = dict.fromkeys(LOST_CAUSES, 0)
+    lost_before: dict[str, str] = {}  # agents whose warm-up wake failed: their cause
+
+    def _lose(prof: ReplayAgent, state: dict[str, Any], ctx: dict[str, Any], cause: str,
+              steps_after: list[tuple[int, dict[str, Any]]]) -> None:
+        """E1: the session is lost. Count it, and give each later tool step one row that did not run."""
+        ctx["lost_cause"] = cause
+        state["lost"] = cause
+        with lock:
+            lost_counts[cause] += 1
+        t_end = _horizon_t()
+        for k, step in steps_after:
+            t_fixed = _fixed_time(step)
+            t_now = time.monotonic()
+            at = t_now if t_fixed is None else t_fixed
+            if t_end is not None and at >= t_end:
+                # No set-up runs a step at or after the horizon: a healthy
+                # session stops there, so a lost one has no row for it either.
+                continue
+            later = _turn_ctx(prof.agent_id, k, at, 0.0)
+            later.update(sched=t_fixed, idle_before_ms=step.get("idle_before_ms", ""), lost_cause=cause)
+            _log_cmd(later, FIRST_OP_OF.get(step["tool"]["op"], "SLEEP"), at, at, 0, "session_lost")
+
+    def _vm_rec(aid: str) -> Any:
+        """The VM manager's record of the agent's sandbox, or None (the process runtime)."""
+        return getattr(coord._slots.get(aid), "fc_rec", None)
+
+    def _vm_before(aid: str) -> tuple[str, float, tuple[int, int, int, int] | None]:
+        """What a step needs from before its wake: the VM's state, its last freeze and its counters."""
+        rec = _vm_rec(aid)
+        if rec is None:
+            return "", 0.0, None
+        state_name = str(getattr(rec.state, "value", rec.state))
+        return state_name, float(rec.last_freeze_ts), _vm_counters(rec)
+
+    def _wake_kind(aid: str, before: tuple[str, float, Any]) -> str:
+        """hot, fork or thaw, from the state before the wake and the freezes since."""
+        rec = _vm_rec(aid)
+        state_name, freeze_ts, _ = before
+        if rec is None or not state_name:
+            return ""
+        if state_name == "COLD":
+            return "fork"
+        if state_name in ("FROZEN", "ERROR") or float(rec.last_freeze_ts) != freeze_ts:
+            # shortcut: a freeze that failed between the read and the wake leaves
+            # last_freeze_ts as it was, so such a wake reads as hot. Upgrade when
+            # the VM manager returns the kind of each wake.
+            return "thaw"
+        return "hot"
+
+    def _restored_kb(aid: str, before: tuple[str, float, Any]) -> Any:
+        """KiB that the step brought back: 4 KiB for each major fault of the VM
+        process, plus what the pager read. A process that is new since `before`
+        counts from 0. "" when no VM process can be read."""
+        rec = _vm_rec(aid)
+        if rec is None:
+            return ""
+        now = _vm_counters(rec)
+        old = before[2]
+        if now is None:
+            return ""
+        fc_pid, maj, pager_pid, read_b = now
+        if old is not None and old[0] == fc_pid:
+            maj -= old[1]
+        if old is not None and old[2] == pager_pid:
+            read_b -= old[3]
+        return round(4 * max(0, maj) + max(0, read_b) / 1024.0, 1)
+
+    def _fixed_time(step: dict[str, Any]) -> float | None:
+        """The fixed time of a step's tool command on time.monotonic(), or None."""
+        sched_ms = step.get("sched_ms")
+        return None if sched_ms is None else t_fleet0 + float(sched_ms) / 1000.0
+
+    def _timed_tool(call: dict[str, Any]) -> float | None:
+        """The fixed time of a call's tool, or None when the call has no tool or no fixed time.
+
+        The one test of "a tool with a fixed time": the top of a call and the
+        answer before it both decide by it (the answer signal).
+        """
+        return _fixed_time(call) if call.get("tool") is not None else None
+
     def _replay_tool(
         prof: ReplayAgent, tool: dict[str, Any], est_prefill: int, call_idx: int,
-        analyze_chars: int, state: dict[str, Any],
+        analyze_chars: int, state: dict[str, Any], step: dict[str, Any] | None = None,
+        steps_after: list[tuple[int, dict[str, Any]]] | None = None,
     ) -> str:
-        """The tool step of one call of a fleet file. Returns the tool's text for a `repo` prompt."""
+        """The tool step of one call of a fleet file. Returns the tool's text for a `repo` prompt.
+
+        In an E1 replay a failed wake or command is a counted result: the step's
+        rows say so, the session is lost (SessionLost), and the cell goes on.
+        """
         aid = prof.agent_id
+        step = step or {}
         t_arrive = time.monotonic()
         pri_helper.set_agent_phase(aid, PHASE_ACTING, est_prefill_toks=est_prefill, expected_tool_s=None)
-        slot, wms = coord.acquire_hot(aid, timeout_s=None if uses_delta_runtime else 240.0)
+        ctx = _turn_ctx(aid, call_idx, t_arrive, 0.0)
+        before: tuple[str, float, tuple[int, int, int, int] | None] | None = None
+        if e1_on:
+            ctx.update(sched=_fixed_time(step), idle_before_ms=step.get("idle_before_ms", ""))
+            before = _vm_before(aid)
+        try:
+            slot, wms = coord.acquire_hot(aid, timeout_s=wake_limit_s)
+        except Exception as exc:
+            # A runtime that cannot run the cell ends the run: never a counted loss.
+            if _is_unavailable(exc):
+                stop_run.set()  # E1: the other agents' threads stop at their next wait
+            if not e1_on or _is_unavailable(exc):
+                raise
+            cause = _wake_cause(exc, time.monotonic() - t_arrive, wake_limit_s)
+            row = _log_cmd(ctx, "WAKE", t_arrive, time.monotonic(), 0, f"{cause}: {type(exc).__name__}: {exc}")
+            if row is not None:
+                lost_rows[aid] = row
+            _lose(prof, state, ctx, cause, steps_after or [])
+            raise SessionLost(cause) from exc
         t_hold0 = time.monotonic()
         state["wakes"].append(wms)
-        ctx = _turn_ctx(aid, call_idx, t_arrive, wms)
+        ctx["wake_ms"] = wms
+        if before is not None:
+            ctx["wake_kind"] = _wake_kind(aid, before)
         op = tool["op"]
         text = ""
+        lost = ""
+        verify_bad = False
         try:
             if op in ("analyze",):
                 an = _rpc(ctx, slot, {"op": "ANALYZE", "query": "", "max_chars": analyze_chars})
@@ -1653,7 +2162,9 @@ def run_messy_batch(
                     raise RuntimeError(f"ANALYZE failed: {an}")
                 text = an["context_text"]
             elif op in ("patch_and_test", "patch_and_test+analyze"):
+                t_lease0 = time.monotonic()
                 coord.acquire_tool_burst_lease()
+                ctx["lease_wait_ms"] = (time.monotonic() - t_lease0) * 1000.0
                 try:
                     pt = _rpc(ctx, slot, {"op": "PATCH_AND_TEST", "turn_idx": call_idx})
                     if not pt.get("ok"):
@@ -1668,12 +2179,17 @@ def run_messy_batch(
                         an2 = _rpc(ctx, slot, {"op": "ANALYZE", "query": f"t{call_idx}", "max_chars": analyze_chars})
                         if an2.get("ok"):
                             text += "\n" + an2["context_text"][:analyze_chars]
+                        elif e1_on:
+                            # E1: every command that answers not ok loses its session.
+                            raise RuntimeError(f"ANALYZE failed: {an2}")
                 finally:
                     coord.release_tool_burst_lease()
             if state["verify_at"] == call_idx:
                 # The harness's own check, not part of the file.
                 vr = _rpc(ctx, slot, {"op": "VERIFY", "agent_id": aid, "expected_turns": state["patches"]})
                 if not vr.get("ok"):
+                    # The sandbox no longer holds every patch: a loss of state, not a slow command.
+                    verify_bad = True
                     raise RuntimeError(f"VERIFY failed: {vr}")
                 state["verified"] = True
             if tool.get("ms") is not None:
@@ -1684,8 +2200,32 @@ def run_messy_batch(
                 if op == "sleep":
                     # A sleep tool is one command: the whole hold.
                     _log_cmd(ctx, "SLEEP", t_hold0, time.monotonic(), 1, "")
+        except Exception as exc:
+            # E1: a command that failed or passed its limit is a counted result.
+            # The horizon is no failure, and every error outside E1 ends the agent as before.
+            if not e1_on or isinstance(exc, HorizonReached):
+                raise
+            if verify_bad:
+                lost = "verify_failed"  # VERIFY answered not ok
+            else:
+                lost = "command_timeout" if _is_timeout(exc) else "command_failed"
+            rows = [r for r in (command_log or []) if r.get("_ctx") is ctx]
+            if rows and not rows[-1]["ok"]:
+                rows[-1]["error"] = sanitize_error(f"{lost}: {rows[-1]['error'] or exc}")
+                lost_rows[aid] = rows[-1]
+            else:
+                # The guest answered, but not ok: the answer is in the exception's text.
+                now = time.monotonic()
+                row = _log_cmd(ctx, FIRST_OP_OF.get(op, "SLEEP"), now, now, 0, f"{lost}: {exc}")
+                if row is not None:
+                    lost_rows[aid] = row
         finally:
+            if before is not None:
+                ctx["restored_kb"] = _restored_kb(aid, before)
             coord.release(aid, PHASE_THINKING)
+        if lost:
+            _lose(prof, state, ctx, lost, steps_after or [])
+            raise SessionLost(lost)
         pri_helper.observe_tool_duration(aid, time.monotonic() - t_hold0)
         return text
 
@@ -1727,16 +2267,49 @@ def run_messy_batch(
         if progress is None:
             progress = {"answered": 0, "in_flight": 0}
         progress["state"] = state
+        # E1: the tool steps of the agent, for the rows of a session that is lost.
+        steps = [(k, c) for k, c in enumerate(calls) if c.get("tool") is not None]
+        if spec["end"].get("tool") is not None:
+            steps.append((len(calls), spec["end"]))
+        if aid in lost_before:
+            # Its warm-up wake failed: every tool step gets one row that did not run.
+            ctx0 = _turn_ctx(aid, -1, time.monotonic(), 0.0)
+            _lose(prof, state, ctx0, lost_before[aid], steps)
+            raise SessionLost(lost_before[aid])
         _pause(float(spec["arrival_ms"]) / 1000.0)
         t_start = time.monotonic()
         prev_prompt = ""
         for k, c in enumerate(calls):
             new_toks = c["prompt_tokens"] - c["cached_tokens"]
             owed_s += float(c["gap_ms"]) / 1000.0
-            if c["gap_ms"] > 0:
+            t_fixed = _timed_tool(c)
+            if k > 0 and t_fixed is not None:
+                # E1, the answer signal. The answer of
+                # the call before is acted on at the file's answer time T: the later
+                # of the real answer (now) and the tool's fixed time less gap_ms.
+                # Before T nothing is sent, and the phase stays THINKING.
+                _pause(max(0.0, t_fixed - float(c["gap_ms"]) / 1000.0 - time.monotonic()))
+                if tool_follows_answer(c):
+                    # The answer asked for this tool: every set-up is told so now.
+                    _tell_coord("llm_answered", aid)
+                    pri_helper.set_agent_phase(aid, PHASE_ACTING, est_prefill_toks=new_toks, expected_tool_s=None)
+                    with coord._lock:
+                        coord._slots[aid].phase = PHASE_ACTING
+                else:
+                    # A user turn or a pause of the idle bound or more: the answer
+                    # held no tool call, so the sandbox is idle and told as such.
+                    _publish_idle(aid)
+                    _tell_coord("agent_idle", aid, "pause")
+            elif c["gap_ms"] > 0 or (t_fixed is not None and t_fixed > time.monotonic()):
+                # A pause before the call: the file's gap_ms, or (E1) a fixed time of
+                # the first call's tool that lies ahead, as for the tool of `end`.
                 _publish_idle(aid)
                 _tell_coord("agent_idle", aid, "pause")
-            _pause(float(c["gap_ms"]) / 1000.0)  # also with no pause: no step starts at the horizon
+            if t_fixed is None:
+                _pause(float(c["gap_ms"]) / 1000.0)  # also with no pause: no step starts at the horizon
+            else:
+                # E1: the tool command is offered at its fixed time, in place of the pause.
+                _pause(max(0.0, t_fixed - time.monotonic()))
             target = int(c["prompt_tokens"] * cpt)
             new_chars = max(0, target - int(c["cached_tokens"] * cpt))
             tool_text = ""
@@ -1745,7 +2318,10 @@ def run_messy_batch(
                 # daemon's default of 8000, so a `repo` call 0 keeps its dossier as at
                 # df43d56. Upgrade if a trace needs tool output above 8000 characters.
                 analyze_chars = max(512, min(new_chars, 8000))
-                tool_text = _replay_tool(prof, c["tool"], new_toks, k, analyze_chars, state)
+                tool_text = _replay_tool(
+                    prof, c["tool"], new_toks, k, analyze_chars, state,
+                    step=c, steps_after=[s for s in steps if s[0] > k],
+                )
                 anchor, owed_s = time.monotonic(), 0.0
             owed_s += float(c["gap_after_tool_ms"]) / 1000.0
             if c["gap_after_tool_ms"] > 0:
@@ -1775,6 +2351,13 @@ def run_messy_batch(
             prev_prompt = prompt
 
             pri_helper.set_agent_phase(aid, PHASE_THINKING, est_prefill_toks=new_toks)
+            if e1_on:
+                # E1: the VM manager is told THINKING at the submit too, as the phase
+                # table is, so that both readers of the phase agree while the
+                # request runs and up to the file's answer time. A real runtime knows
+                # that a request is in flight. A plain replay stays as it was.
+                with coord._lock:
+                    coord._slots[aid].phase = PHASE_THINKING
             pri: int | None = None
             if cell.sched != "fcfs":
                 # One stamp for each request, by the cell's key.
@@ -1789,18 +2372,39 @@ def run_messy_batch(
                 time.monotonic() + float(c["llm_ms"]) / 1000.0 if isinstance(c.get("llm_ms"), (int, float)) else None
             )
             service_s, served_toks = 0.0, 0
+            # E1: the agent's server, and the gate only for a request to the real one.
+            real = aid in real_ids
+            t_submit = time.monotonic()
+            req_row: dict[str, Any] | None = None
+            if request_log is not None and e1.request_log:
+                req_row = {
+                    "agent_id": aid, "call": k, "server": "real" if real else "standin",
+                    "submit_s": round(t_submit - t_run0, 4), "ttft_ms": "", "end_s": "",
+                    "prompt_tokens": c["prompt_tokens"], "new_tokens": new_toks, "gen_tokens": "",
+                    "ok": 0, "error": "",
+                }
+                with lock:
+                    request_log.append(req_row)
             try:
                 ttft_ms, total_ms, gen_toks, usage = stream_completion_with_usage(
                     deadline=_horizon_t(),
-                    base_url=base_url,
+                    base_url=base_url if real else e1.standin_url,
                     model=model,
                     prompt=prompt,
                     max_tokens=int(c["output_tokens"]),
                     priority=pri,
                     cache_salt=salt,
                     agent_id=aid,
-                    io_gate=io_gate,
+                    io_gate=io_gate if real else None,
                 )
+                if req_row is not None:
+                    # The client returns its total time in place of a first token
+                    # that never came; with no token the row has none.
+                    req_row.update(
+                        ttft_ms=round(ttft_ms, 1) if gen_toks > 0 else "",
+                        gen_tokens=gen_toks, ok=1 if gen_toks > 0 else 0,
+                        error="" if gen_toks > 0 else "no token",
+                    )
                 service_s, served_toks = (total_ms - ttft_ms) / 1000.0, gen_toks
                 anchor, owed_s = time.monotonic(), 0.0
                 progress["in_flight"] = 0
@@ -1811,20 +2415,34 @@ def run_messy_batch(
                 # under way. With no tool next, nothing uses the sandbox: it stays
                 # idle, and the next call is not sent late by a read-back.
                 nxt = calls[k + 1] if k + 1 < len(calls) else spec["end"]
-                if nxt.get("tool") is not None:
+                # E1: for a next call whose tool has a fixed time, the answer is told
+                # at the file's answer time, at the top of that call (the answer signal).
+                at_file_time = k + 1 < len(calls) and _timed_tool(nxt) is not None
+                if nxt.get("tool") is not None and not at_file_time:
                     _tell_coord("llm_answered", aid)
                 require_answer(aid, k, gen_toks)
                 progress["answered"] += 1
+            except BaseException as exc:
+                if req_row is not None:
+                    req_row["error"] = sanitize_error(f"{type(exc).__name__}: {exc}")
+                raise
             finally:
+                if req_row is not None:
+                    req_row["end_s"] = round(time.monotonic() - t_run0, 4)
                 # The attained and vtc keys count each request that ended: the time from
                 # its first token to its last, and its tokens. A request that ended in a
                 # time limit or an error is reported too, with what it got: without the
                 # report the vtc key would hold the agent as waiting for the rest of the run.
                 pri_helper.observe_service(aid, service_s, output_tokens=served_toks)
-            pri_helper.observe_ttft(aid, ttft_ms / 1000.0)
+            if real:
+                # The queue-wait average that the phase table and the priority key
+                # read is the real server's: a stand-in's answer time is the trace's.
+                pri_helper.observe_ttft(aid, ttft_ms / 1000.0)
             with lock:
                 send_late_ms.append(late_ms)
-                tier_ttfts[prof.tier].append(ttft_ms)
+                if real:
+                    # Only requests to the real server count in the first-token lists.
+                    tier_ttfts[prof.tier].append(ttft_ms)
                 total_gen_toks += gen_toks
                 total_turns_done += 1
                 if usage:
@@ -1833,17 +2451,26 @@ def run_messy_batch(
                     usage_completion_tokens += usage.get("completion_tokens", 0)
                 if len(prompt) > max_prompt_chars_seen:
                     max_prompt_chars_seen = len(prompt)
-                if prof.tier == "complex":
+                if prof.tier == "complex" and real:
                     (complex_turn0_ttfts if k == 0 else complex_warm_ttfts).append(ttft_ms)
 
         end = spec["end"]
         if end.get("tool") is not None:
-            _pause(0.0)
-            _replay_tool(prof, end["tool"], 0, len(calls), 512, state)
-        if end["gap_ms"] > 0:
+            t_fixed = _fixed_time(end)
+            if t_fixed is not None and t_fixed > time.monotonic():
+                # E1: the pause before the tool of `end` is in its fixed time. It is an
+                # idle time of the sandbox, told as the pause before a call's tool is.
+                _publish_idle(aid)
+                _tell_coord("agent_idle", aid, "pause")
+            _pause(0.0 if t_fixed is None else max(0.0, t_fixed - time.monotonic()))
+            _replay_tool(prof, end["tool"], 0, len(calls), 512, state, step=end, steps_after=[])
+        # With a fixed time on the tool of `end`, the pause before that tool was
+        # taken in the wait for it: only the rest of end.gap_ms is left.
+        end_gap_ms = end_pause_after_ms(spec)
+        if end_gap_ms > 0:
             _publish_idle(aid)
             _tell_coord("agent_idle", aid, "end")
-            _pause(float(end["gap_ms"]) / 1000.0)
+            _pause(end_gap_ms / 1000.0)
         if uses_delta_runtime:
             coord.destroy_agent(aid)
             pri_helper.set_agent_phase(aid, PHASE_CLOSED)
@@ -1882,7 +2509,7 @@ def run_messy_batch(
             )
             slot, wms = coord.acquire_hot(
                 aid,
-                timeout_s=None if uses_delta_runtime else 240.0,
+                timeout_s=wake_limit_s,
             )
             t_tool0 = time.monotonic()
             ctx = _turn_ctx(aid, t, t_arrive, wms)
@@ -2000,18 +2627,85 @@ def run_messy_batch(
         with lock:
             tier_done_s[prof.tier].append(time.monotonic() - t_start)
 
+    settle: dict[str, Any] = {}
+
+    def _warm_one(prof: ReplayAgent) -> None:
+        """E1 warm-up: the agent's first wake and the guest's first answer, then idle."""
+        aid = prof.agent_id
+        t_wake0 = time.monotonic()
+        try:
+            coord.acquire_hot(aid, timeout_s=wake_limit_s)
+        except Exception as exc:
+            if _is_unavailable(exc):
+                raise  # the host or the guest image cannot run the cell: no row
+            cause = _wake_cause(exc, time.monotonic() - t_wake0, wake_limit_s)
+            # One WAKE row with turn -1, as a failed wake of a step has one.
+            ctx = _turn_ctx(aid, -1, t_wake0, 0.0)
+            ctx["lost_cause"] = cause
+            row = _log_cmd(ctx, "WAKE", t_wake0, time.monotonic(), 0, f"{cause}: {type(exc).__name__}: {exc}")
+            with lock:
+                lost_before[aid] = cause
+                if row is not None:
+                    lost_rows[aid] = row
+            return
+        coord.release(aid, PHASE_IDLE)
+        pri_helper.set_agent_phase(aid, PHASE_IDLE)
+        # The idle signal that the agent-aware swap modes act on: at t0 a warmed
+        # VM is idle for every set-up, as CoPack's reaper has it by its phase.
+        _tell_coord("agent_idle", aid, "pause")
+
+    def _settle_fleet() -> None:
+        """E1 t0: every agent woken once, then no park in flight, or the cap."""
+        parks = getattr(getattr(coord, "_fc", None), "parks_in_flight", None)
+        if parks is None:
+            raise RuntimeError(
+                "--settle-cap-s: the sandbox runtime has no parks_in_flight(); the fleet was not started"
+            )
+        t_first = time.monotonic()
+        cap_t = t_first + float(e1.settle_cap_s or 0.0)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=WARMUP_WORKERS) as warm_pool:
+            list(warm_pool.map(_warm_one, profiles))
+        quiet, left, capped = 0, int(parks()), 0
+        while True:
+            quiet = quiet + 1 if left == 0 else 0
+            if quiet >= SETTLE_QUIET_POLLS:
+                break
+            if time.monotonic() >= cap_t:
+                capped = 1
+                break
+            time.sleep(SETTLE_POLL_S)
+            left = int(parks())
+        settle.update(settle_s=round(time.monotonic() - t_first, 2), settle_capped=capped,
+                      settle_parks_left=left)
+
+    # The session threads that ended with an error, by the session's server (the E1 row's two counts).
+    session_errors = {"standin": 0, "real": 0}
     try:
+        if e1.settle_cap_s is not None:
+            _settle_fleet()
         with concurrent.futures.ThreadPoolExecutor(max_workers=min(total_n, MAX_FLEET_THREADS)) as pool:
             agent_fn = _run_agent if fleet is None else _run_replay_agent_to_horizon
             t_fleet0 = time.monotonic()
+            # E1: the same t0 on CLOCK_MONOTONIC in ns, for the row (t0_mono_ms).
+            t_fleet0_ns = time.monotonic_ns() if e1_on else 0
             futs = [pool.submit(agent_fn, p) for p in profiles]
+            agent_of = {f: p.agent_id for f, p in zip(futs, profiles)}
+            unavailable: BaseException | None = None
             for f in concurrent.futures.as_completed(futs):
                 try:
                     f.result()
                 except Exception as exc:
+                    if unavailable is None and _is_unavailable(exc):
+                        unavailable = exc
                     with lock:
                         errors.append(str(exc)[:160])
                         error_causes.append(error_cause(exc))
+                        # A session whose thread ended with an error. A session that the set-up lost, and
+                        # one that the horizon cut, end with none: this is never a counted loss.
+                        session_errors["real" if agent_of[f] in real_ids else "standin"] += 1
+        if unavailable is not None:
+            # The host or the guest image cannot run this cell: the run ends with no row.
+            raise unavailable
 
         elapsed_s = time.monotonic() - t_run0
         tuner_stop.set()
@@ -2043,6 +2737,28 @@ def run_messy_batch(
                 # the coordinator: the columns stay empty and the row says so.
                 errors.append(f"{source}() failed: {type(exc).__name__}")
                 error_causes.append("harness_error")
+        # E1: two more facts of the VM runtime, read under the same guard. A
+        # value that could not be read stays "" and the row says so.
+        guest_pad: Any = ""
+        park_list: list[dict[str, Any]] | None = None
+        vm_runtime = getattr(coord, "_fc", None) if e1_on else None
+        if vm_runtime is not None:
+            try:
+                # The guest's padding as the VM runtime records it (its cell_extra entry
+                # guest_pad, which it has only when another padding was asked for).
+                guest_pad = str(vm_runtime.cell_extra().get("guest_pad", "shared"))
+            except Exception as exc:
+                errors.append(f"cell_extra() failed: {type(exc).__name__}")
+                error_causes.append("harness_error")
+            # One entry for each park that ended a real VM, in every sandbox mode
+            # (the runtime's park_records()). The caller writes them beside commands.csv.
+            parks_fn = getattr(vm_runtime, "park_records", None)
+            if parks_fn is not None:
+                try:
+                    park_list = list(parks_fn())
+                except Exception as exc:
+                    errors.append(f"park_records() failed: {type(exc).__name__}")
+                    error_causes.append("harness_error")
         oom_kills = cg.oom_kill_events
         if oom_kills > 0:
             end_cause = "oom_kill"
@@ -2067,6 +2783,40 @@ def run_messy_batch(
                     open_turns=open_turns,
                     unstarted_turns=unstarted_turns,
                 )
+        if e1_on:
+            # The E1 columns of each command row, read now from its step's context.
+            failed = 0
+            for r in command_log or []:
+                r.update(_e1_values(r.pop("_ctx")))
+                failed += 0 if r["ok"] else 1
+            # Each timeout loses its session, so the two counts are those of the causes.
+            replay_cols.update(
+                lost_sessions=sum(lost_counts.values()),
+                failed_commands=failed,
+                wake_timeouts=lost_counts["wake_timeout"],
+                command_timeouts=lost_counts["command_timeout"],
+                lost_by_cause=" ".join(f"{c}={lost_counts[c]}" for c in LOST_CAUSES),
+                settle_s=settle.get("settle_s", ""),
+                settle_capped=settle.get("settle_capped", ""),
+                settle_parks_left=settle.get("settle_parks_left", ""),
+                lost_turns=lost_turns,
+                run_start_mono_ms=mono_ms(t_run0_ns),
+                park_records="" if park_list is None else len(park_list),
+                guest_pad=guest_pad,
+                nofile_soft=nofile_soft,
+                nofile_hard=nofile_hard,
+                t0_mono_ms=mono_ms(t_fleet0_ns),
+                verify_failed=lost_counts["verify_failed"],
+                # Whether the collector of KV files ran in this cell (--kv-gc, or the cell's own rule).
+                kv_gc_on=int(kv_gc is not None),
+                # The sessions whose thread ended with an error that is not a counted loss: the LLM side
+                # failed or stalled, or the harness did. Their later steps have no row. By the session's
+                # server, because the end cause names one cause only, and an OOM kill comes first in it.
+                session_errors_standin=session_errors["standin"],
+                session_errors_real=session_errors["real"],
+            )
+            if park_list and park_log is not None:
+                park_log.extend(park_list)
         return {
             "mode": mode,
             "n_agents": total_n,
@@ -2249,6 +2999,11 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--evict", choices=EVICT_CHOICES, default=None,
                     help="Eviction policy the server runs. lru and arc are vLLM's own; `none` means "
                          "the server has no KV connector; the others are the plugin's modes.")
+    ap.add_argument("--kv-gc", choices=KV_GC_CHOICES, default=None,
+                    help="The collector of KV files on the drive: above 70%% of --nvme-mount in use it deletes "
+                         "the oldest files of the KV folder. Default: on with --evict other than none, and "
+                         "with no --evict on in the modes coloc_v23 and coloc_v24. An E1 replay writes what "
+                         "ran into the row's column kv_gc_on")
     ap.add_argument("--sched", choices=SCHED_CHOICES, default=None,
                     help="fcfs: no priority. vft: the deadline key. srpf: the new-token count. "
                          "aging, attained, vtc: the other keys of the priority helper.")
@@ -2274,6 +3029,23 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--run-record", default="", metavar="FILE",
                     help="A file that gets the names of what each step makes (cgroup, diff slot, work folder), "
                          "for the clean-up after a killed run. Default: none")
+    # The inputs of an E1 replay. With none of
+    # them, and no E1 key in the fleet file, the replay is as at 37ce9b9.
+    ap.add_argument("--standin-url", default="", metavar="URL",
+                    help="E1: the stand-in LLM server. Every agent but the first --real-agents of the "
+                         "fleet file sends its requests there. Needs --fleet-file")
+    ap.add_argument("--real-agents", type=int, default=None, metavar="N",
+                    help="E1: the first N agents of the fleet file send their requests to --base-url")
+    ap.add_argument("--wake-limit-s", type=float, default=None, metavar="S",
+                    help="E1: one wake limit for every sandbox mode; a wake past it is counted and loses its session")
+    ap.add_argument("--command-limit-s", type=float, default=None, metavar="S",
+                    help="E1: the limit of each guest command (default 90 s); a command past it is counted "
+                         "and loses its session")
+    ap.add_argument("--request-log", action="store_true",
+                    help=f"E1: write {REQUESTS_FILE} beside {COMMANDS_FILE}, one row for each LLM request")
+    ap.add_argument("--settle-cap-s", type=float, default=None, metavar="S",
+                    help="E1: start the fleet clock when every agent was woken once and no park is in "
+                         "flight, after at most S seconds")
     ap.add_argument("--preflight", action="store_true",
                     help="Run every check that can stop a cell, also those of the VM runtime and of its "
                          "sandbox mode, then exit: code 0, or 2 with one line. Needs no LLM server")
@@ -2291,7 +3063,7 @@ def main(argv: list[str] | None = None) -> int:
         gate_switch, gate_path = resolve_io_gate(args.io_gate, args.no_io_gate, args.io_gate_path)
         cell = resolve_cell(
             args.mode, args.evict, args.sched, gate_switch, args.admit_order, args.priority,
-            sandbox_runtime=args.sandbox_runtime,
+            sandbox_runtime=args.sandbox_runtime, kv_gc=args.kv_gc,
         )
         if cell.offload and cell.evict == "phase_eta_v1_oracle":
             # shortcut: the oracle level reads the true time to each agent's next
@@ -2346,6 +3118,21 @@ def main(argv: list[str] | None = None) -> int:
                     raise ValueError("the seed makes a workload_id of more than 48 characters")
             if args.workload_sha is not None:
                 raise ValueError("--workload-sha needs --fleet-file: it is the hash that the file must have")
+        e1 = E1Options(
+            standin_url=args.standin_url,
+            real_agents=args.real_agents,
+            wake_limit_s=args.wake_limit_s,
+            command_limit_s=args.command_limit_s,
+            request_log=args.request_log,
+            settle_cap_s=args.settle_cap_s,
+            fleet_keys=fleet_has_e1_keys(fleet),
+        )
+        check_e1_options(e1, fleet, cell.sandbox_runtime)
+        if e1.settle_cap_s is not None:
+            from .fc_sandbox_runtime import FCSandboxRuntime
+
+            if not callable(getattr(FCSandboxRuntime, "parks_in_flight", None)):
+                raise ValueError("--settle-cap-s: the sandbox runtime has no parks_in_flight()")
         experiment_id = os.environ.get("COPACK_EXPERIMENT_ID", "DRY")
         if not EXPERIMENT_ID_RE.fullmatch(experiment_id):
             raise ValueError("COPACK_EXPERIMENT_ID must be DRY, OLD or E and two digits with an optional letter")
@@ -2355,7 +3142,8 @@ def main(argv: list[str] | None = None) -> int:
             else Path("results") / "runs" / experiment_id / "messy_real_world_stress.csv"
         )
         raw_dir = raw_dir_for(out_p, experiment_id)
-        columns = result_columns(coordinator_column_names(CoLocatedSandboxCoordinator))
+        columns = result_columns(coordinator_column_names(CoLocatedSandboxCoordinator), e1=e1.active)
+        cmd_columns = command_columns(e1.active)
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
     if experiment_id in ("DRY", "OLD") and not os.environ.get("COPACK_LEAK_PATTERNS_FILE"):
@@ -2411,7 +3199,10 @@ def main(argv: list[str] | None = None) -> int:
     check_diff_leaks(git["diff"])
     check_csv_header(out_p, columns)
     commands_p = out_p.parent / COMMANDS_FILE
-    check_csv_header(commands_p, list(COMMAND_COLUMNS))
+    check_csv_header(commands_p, list(cmd_columns))
+    requests_p = out_p.parent / REQUESTS_FILE
+    if e1.request_log:
+        check_csv_header(requests_p, list(REQUEST_COLUMNS))
 
     if args.preflight:
         # Every check above, and the checks of the VM runtime and of its sandbox
@@ -2491,7 +3282,9 @@ def main(argv: list[str] | None = None) -> int:
         )
         start_utc = utc_now()
         command_log: list[dict[str, Any]] = []
-        metrics = run_messy_batch(
+        request_log: list[dict[str, Any]] = []
+        park_log: list[dict[str, Any]] = []
+        batch_args: dict[str, Any] = dict(
             total_n=n,
             mode=args.mode,
             base_url=args.base_url,
@@ -2511,7 +3304,19 @@ def main(argv: list[str] | None = None) -> int:
             command_log=command_log,
             trace_seed=args.trace_seed,
             run_record=args.run_record,
+            e1=e1,
+            request_log=request_log,
+            park_log=park_log,
         )
+        try:
+            metrics = run_messy_batch(**batch_args)
+        except Exception as exc:
+            if not _is_unavailable(exc):
+                raise
+            # The host or the guest image cannot run this cell. No row: a row would
+            # count sessions as failed or lost that no sandbox could have served.
+            # The runtime's line whole, on one line: the console is a raw log, not a row.
+            raise SystemExit(f"error: {' '.join(str(exc).split())}; the run was ended and has no row") from exc
         # The run is over. Its row must not be lost: it goes into the results
         # file, or, if that file cannot take it, into one JSON file in the raw folder.
         # What the run read back from the server's side goes into the row with the metrics.
@@ -2524,25 +3329,44 @@ def main(argv: list[str] | None = None) -> int:
             **metrics, **read_back,
         }
         commands: list[dict[str, Any]] = []
+        requests: list[dict[str, Any]] = []
         try:
             # The shared module checks the common columns when it builds them, so this is in the try.
             row = {**common(n, server_version, start_utc, server_name), **metrics, **read_back}
-            commands = [keep_free_text(c) for c in number_command_steps(command_log, str(row["run_id"]))]
+            commands = [
+                keep_free_text(c) for c in number_command_steps(command_log, str(row["run_id"]), cmd_columns)
+            ]
+            if e1.request_log:
+                requests = [
+                    keep_free_text({"schema": REQUESTS_SCHEMA, "run_id": row["run_id"], **r})
+                    for r in sorted(request_log, key=lambda r: (r["submit_s"], r["agent_id"], r["call"]))
+                ]
+            # The park records as the file holds them: stamps in ms, never in ns.
+            parks = [park_line(r, str(row["run_id"])) for r in park_log]
             # One header for every row of the file; a column that was not measured is "".
             row = keep_free_text(result_row(row, {}, columns))
             check_row_leaks(row)
-            for c in commands:
-                check_row_leaks(c)  # both files or neither
+            for c in commands + requests:
+                check_row_leaks(c)  # all files or none
+            parks_text = json_lines(parks)  # checked and made before the first append, for the same reason
             append_csv_row(out_p, row, columns)
-            append_csv_rows(commands_p, commands, COMMAND_COLUMNS)
+            append_csv_rows(commands_p, commands, cmd_columns)
+            if e1.request_log:
+                append_csv_rows(requests_p, [{k: r[k] for k in REQUEST_COLUMNS} for r in requests], REQUEST_COLUMNS)
+            if parks_text:
+                with (out_p.parent / PARKS_FILE).open("a", encoding="utf-8") as f:
+                    f.write(parks_text)
         except Exception as exc:  # whatever stops the write, the row is kept
             reason = f"{type(exc).__name__}: {exc}"
             try:
-                kept = save_refused_row(raw_dir, row, commands, reason)
+                # The park records go as park_line makes them: a kept file holds no stamp in ns either.
+                kept_parks = [park_line(r, str(row.get("run_id", ""))) for r in park_log]
+                kept = save_refused_row(raw_dir, row, commands + requests + kept_parks, reason)
                 where = f"kept in {kept.name} in the raw folder"
             except Exception:
                 # Last resort: the console, which is a raw log too.
-                print(json.dumps({"refused_row": row, "commands": commands}, default=str), file=sys.stderr, flush=True)
+                kept_lines = commands + requests + [park_line(r, str(row.get("run_id", ""))) for r in park_log]
+                print(json.dumps({"refused_row": row, "commands": kept_lines}, default=str), file=sys.stderr, flush=True)
                 where = "printed above, because the raw folder cannot be written"
             print(f"error: the row of this finished run was not written: {reason}. The row is {where}.",
                   file=sys.stderr, flush=True)

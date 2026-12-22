@@ -104,6 +104,19 @@ _KSM = (("ksm_run", "1"), ("ksm_advisor", "scan-time"), ("ksm_merge", "1"))
 _MGLRU = (("lru_gen", "0"),)
 _DRIVE = (("swap_drive", "1"),)
 
+# The eight settings that keep swap on the cell's own drive, all on at once
+# (E1, set-up 1): every setting below except swapdrive and reclaim_psi. Two
+# pairs of them write the same kernel file:
+#   zswap and zswap_cap both write memory.zswap.max, as "max" and as
+#     ZSWAP_CAP_MB. all8 takes the cap. The zswap pool is charged to the
+#     cell's cgroup, so a pool with no cap may take the cell's whole memory
+#     cap from the live guests; zswap_memhigh and all pair zswap with the cap
+#     for the same reason. zswap with no cap stays a candidate on its own.
+#   memhigh and zswap_memhigh both write memory.high, both at HIGH_PCT of the
+#     cap: one value, so there is nothing to choose.
+# So all8 is the setting "all" without the swap-drive check.
+_ALL8 = _ZSWAP_CAP + _HIGH + _READAHEAD + _SWAPPINESS + _KSM + _MGLRU
+
 SETTINGS: dict[str, tuple[tuple[str, str], ...]] = {
     "zswap": _ZSWAP,                      # zswap with no pool cap
     "zswap_cap": _ZSWAP_CAP,              # zswap with a 1,024 MiB cap
@@ -116,6 +129,7 @@ SETTINGS: dict[str, tuple[tuple[str, str], ...]] = {
     "swapdrive": _DRIVE,                  # swap on its own drive
     "all": _ZSWAP_CAP + _HIGH + _READAHEAD + _SWAPPINESS + _KSM + _MGLRU + _DRIVE,
     "reclaim_psi": (("reclaim", "psi"),),  # E-MEM-2b
+    "all8": _ALL8,                        # E1: the eight same-drive settings at once
 }
 
 
@@ -431,8 +445,13 @@ class TunedCell:
                 if got != "1":
                     raise self._refused("prctl(PR_SET_MEMORY_MERGE)", f"the kernel shows {got}")
                 self._cols["tuned_ksm_merge"] = got
-        except SettingRefused:
-            self._restore()
+        except SettingRefused as exc:
+            failed = self._restore()
+            if failed:
+                # Say what is still changed: the refusal alone names only the value it refused.
+                raise SettingRefused(
+                    f"{exc}; then could not restore {', '.join(failed)}; the old values are in {self.journal}"
+                ) from exc
             raise
         self._cols.update(self._read_all())
         self._cols["tuned_applied"] = 1

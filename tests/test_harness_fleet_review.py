@@ -604,12 +604,14 @@ class TestBadFleetFile(unittest.TestCase):
             fleet["agents"] = [{**copy.deepcopy(one), "agent_id": f"a{i:04d}", "numeric_id": i + 1} for i in range(n)]
             return fleet
 
-        self.assertEqual(messy.MAX_FLEET_THREADS, 1024)
-        messy.validate_fleet(sized(1024))
-        for n in (1025, 1040, 4095):
+        # E1 raised the limit from 1,024 to 2,048, and its
+        # packing level to 2,496.
+        self.assertEqual(messy.MAX_FLEET_THREADS, 2496)
+        messy.validate_fleet(sized(2496))
+        for n in (2497, 2528, 4095):
             with self.assertRaises(ValueError) as ctx:
                 messy.validate_fleet(sized(n))
-            self.assertIn("starts at most 1024 on time", str(ctx.exception))
+            self.assertIn("starts at most 2496 on time", str(ctx.exception))
 
     def test_agent_text_is_built_before_the_arrival_clock_starts(self) -> None:
         real = messy._build_unique_repo_dossier
