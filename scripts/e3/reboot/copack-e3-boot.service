@@ -1,0 +1,30 @@
+# E3: after every boot of the experiment's machine, go on with the plan at the step after
+# the reboot. boot.sh sets the shutdown timer once more and then starts the flow.
+#
+# A template: the launch kit replaces __E3_REPO_DIR__ with the value of E3_REPO_DIR in
+# /etc/copack-e3/reboot.env (a folder on the root volume), copies this file and
+# copack-e3-timer.service to /etc/systemd/system/, and enables both, after it wrote the
+# settings and /etc/copack-e3/host.marker. `reboot_flow.py verify` checks the two ExecStart
+# lines against the settings. Nothing in this folder installs, enables or starts a unit,
+# and boot.sh does nothing on a machine without the marker.
+#
+# There is no mount unit and no fstab line for the experiment's drive: the flow mounts it
+# itself (by UUID, nofail), so a drive that does not come back cannot hold the boot.
+
+[Unit]
+Description=CoPack E3: host setup, drive and plan after a reboot
+Requires=copack-e3-timer.service
+After=copack-e3-timer.service local-fs.target network-online.target systemd-logind.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/bin/bash __E3_REPO_DIR__/scripts/e3/reboot/boot.sh
+Restart=no
+TasksMax=infinity
+LimitNOFILE=1048576
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

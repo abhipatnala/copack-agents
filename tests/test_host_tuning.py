@@ -64,7 +64,10 @@ CHANGES = {
     "swapdrive": {},
     "all": ALL_ON,
     "reclaim_psi": {},
+    "all8": ALL_ON,  # the same files as "all": the swap-drive check writes none
 }
+# The eight settings that all8 turns on.
+EIGHT = ("zswap", "zswap_cap", "memhigh", "zswap_memhigh", "noreadahead", "swappiness100", "ksm", "nomglru")
 
 
 class Tree:
@@ -194,6 +197,107 @@ class ApplyAndRestoreTest(unittest.TestCase):
                         self.assertEqual(cols[name], changed.get(rel, before[rel]))
                 self.assertEqual(tree.values(), before)
                 self.assertFalse(tree.journal.exists())
+
+    def test_all8_is_the_union_of_the_eight_with_the_zswap_cap(self) -> None:
+        union: dict[str, set[str]] = {}
+        for setting in EIGHT:
+            for name, value in ht.SETTINGS[setting]:
+                union.setdefault(name, set()).add(value)
+        all8 = dict(ht.SETTINGS["all8"])
+        self.assertEqual(len(all8), len(ht.SETTINGS["all8"]))  # no part twice
+        self.assertEqual(set(all8), set(union))
+        # Only memory.zswap.max has two values among the eight; all8 takes the cap.
+        self.assertEqual({n: v for n, v in union.items() if len(v) > 1},
+                         {"zswap_max": {"max", str(ht.ZSWAP_CAP_MB * MIB)}})
+        self.assertEqual(all8["zswap_max"], str(ht.ZSWAP_CAP_MB * MIB))
+        for name, values in union.items():
+            if name != "zswap_max":
+                self.assertEqual({all8[name]}, values, name)
+        # It is "all" without the swap-drive check.
+        self.assertEqual(ht.SETTINGS["all8"], tuple(p for p in ht.SETTINGS["all"] if p[0] != "swap_drive"))
+        self.assertNotIn("swap_drive", all8)
+        self.assertNotIn("reclaim", all8)
+
+    def test_all8_is_applied_read_back_and_restored(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tree = Tree(td)
+            before = tree.values()
+            cell = tree.cell("all8")
+            cols = cell.set_up()
+            self.assertEqual(tree.values(), {**before, **ALL_ON})
+            self.assertEqual(
+                {k: v for k, v in cols.items() if k.startswith("tuned_") and not k.startswith("tuned_reclaim")},
+                {"tuned_setting": "all8", "tuned_applied": 1, "tuned_restored": 0,
+                 "tuned_zswap_enabled": "Y", "tuned_zswap_max": str(1024 * MIB),
+                 "tuned_memory_high": str(4864 * MIB), "tuned_page_cluster": "0",
+                 "tuned_swappiness": "100", "tuned_ksm_run": "1", "tuned_ksm_advisor": "scan-time",
+                 "tuned_lru_gen": "0", "tuned_ksm_merge": "1", "tuned_ksm_sharing_max": 0,
+                 "tuned_swap_disk": "", "tuned_data_disk": ""},  # no drive check
+            )
+            saved = json.loads(tree.journal.read_text(encoding="utf-8"))
+            self.assertEqual(saved["was"], {
+                "zswap_enabled": "N", "page_cluster": "3", "swappiness": "60",
+                "ksm_run": "0", "ksm_advisor": "none", "lru_gen": "0x0007",
+            })
+            end = cell.tear_down()
+            self.assertEqual(tree.values(), before)
+            self.assertFalse(tree.journal.exists())
+            self.assertEqual(end["tuned_restored"], 1)
+            self.assertEqual(tree.merge_calls, [True, False])
+
+    def test_all8_runs_with_swap_on_the_data_drive(self) -> None:
+        # Unlike "all", all8 keeps swap on the cell's own drive.
+        with tempfile.TemporaryDirectory() as td:
+            tree = Tree(td, swap_on_data_drive=True)
+            before = tree.values()
+            with tree.cell("all8"):
+                self.assertEqual(tree.values(), {**before, **ALL_ON})
+            self.assertEqual(tree.values(), before)
+
+    def test_all8_refused_halfway_puts_every_value_back(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            tree = Tree(td)
+            before = tree.values()
+            real_put = ht._put
+
+            def deaf_kernel(path: Path, text: str) -> None:
+                if path.name != "enabled" or "lru_gen" not in str(path):  # the last file of all8
+                    real_put(path, text)
+
+            with mock.patch.object(ht, "_put", side_effect=deaf_kernel):
+                with self.assertRaises(ht.SettingRefused) as caught:
+                    tree.cell("all8").set_up()
+            self.assertIn("lru_gen", str(caught.exception))
+            self.assertEqual(tree.values(), before)  # the seven files written before it are back
+            self.assertFalse(tree.journal.exists())
+            self.assertEqual(tree.merge_calls, [])  # the process flag comes after the files
+
+    def test_a_refusal_whose_restore_fails_names_what_is_left_changed(self) -> None:
+        # Two failures at once: the kernel keeps its old lru_gen (the refusal), and
+        # then the old swappiness cannot be written back.
+        for setting in ("all", "all8"):
+            with self.subTest(setting=setting), tempfile.TemporaryDirectory() as td:
+                tree = Tree(td)
+                before = tree.values()
+                real_put = ht._put
+
+                def two_failures(path: Path, text: str) -> None:
+                    if "lru_gen" in str(path):
+                        return
+                    if path.name == "swappiness" and text == "60":
+                        raise OSError(errno.EACCES, os.strerror(errno.EACCES))
+                    real_put(path, text)
+
+                with mock.patch.object(ht, "_put", side_effect=two_failures):
+                    with self.assertRaises(ht.SettingRefused) as caught:
+                        tree.cell(setting).set_up()
+                line = str(caught.exception)
+                self.assertNotIn("\n", line)
+                self.assertIn("lru_gen", line)
+                self.assertIn("then could not restore swappiness", line)
+                self.assertIn(str(tree.journal), line)
+                self.assertTrue(tree.journal.exists())  # kept for the restore command
+                self.assertEqual(tree.values(), {**before, "proc/sys/vm/swappiness": "100"})
 
     def test_the_kernel_text_forms_are_read(self) -> None:
         with tempfile.TemporaryDirectory() as td:

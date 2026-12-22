@@ -608,12 +608,17 @@ def _no_repeated_key(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return out
 
 
+TOP_LEVEL_KEYS = ("about", "experiments", "contrasts", "returns", "recovery")
+
+
 def load_config(path: Path | str | None) -> Config:
     """Read the config. No path means an empty config. An unknown key is an error."""
     if path is None:
         return Config()
     doc = json.loads(Path(path).read_text(encoding="utf-8"), object_pairs_hook=_no_repeated_key)
-    extra_top = set(doc) - {"about", "experiments", "contrasts"}
+    # "returns" is the entry of E1 and "recovery" that of E3. Each has its own reader (analysis/e1_returns.py for
+    # returns, analysis/e3_recovery.py for recovery), which checks it, and this build skips both.
+    extra_top = set(doc) - set(TOP_LEVEL_KEYS)
     if extra_top:
         raise ConfigError(f"config: unknown top-level key(s) {sorted(extra_top)}")
     experiments = doc.get("experiments", {})

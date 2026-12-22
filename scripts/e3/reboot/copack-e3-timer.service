@@ -1,0 +1,21 @@
+# E3: the node's shutdown timer, set again early in every boot of the experiment's machine.
+# It waits for the root file system and for systemd-logind (which keeps a scheduled
+# shutdown) and for nothing else: not for the network, so a boot that hangs there still has
+# its timer. copack-e3-boot.service starts after this unit and only when it succeeded.
+#
+# A template: the launch kit replaces __E3_REPO_DIR__ as in copack-e3-boot.service.
+
+[Unit]
+Description=CoPack E3: the shutdown timer after a reboot
+After=local-fs.target systemd-logind.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/bash __E3_REPO_DIR__/scripts/e3/reboot/boot.sh timer
+Restart=no
+StandardOutput=journal+console
+StandardError=journal+console
+
+[Install]
+WantedBy=multi-user.target

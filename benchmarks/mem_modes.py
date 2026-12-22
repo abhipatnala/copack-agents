@@ -26,7 +26,7 @@ from typing import Any, Callable
 from benchmarks import mem_harness as mh
 from copack_agents.cgroup import CgroupV2Controller
 from copack_agents.config import CoordinatorConfig
-from copack_agents.fc_coordinator import AgentRecord, FCCoordinator, drop_file_page_cache
+from copack_agents.fc_coordinator import AgentPhase, AgentRecord, FCCoordinator, drop_file_page_cache
 
 PAGE = 4096
 # shortcut: the mock heap is 32 MiB and a TOUCH writes 1/64 of the pages a real
@@ -352,11 +352,35 @@ class HarnessCoordinator(FCCoordinator):
             self.on_parked(rec.agent_id, rec.fc_pid)
 
     def _pick_victim_unlocked(self, emergency: bool) -> tuple[AgentRecord | None, str]:
-        rec, action = super()._pick_victim_unlocked(emergency)
-        if action == "trim" and self.style != "copack":
-            # The File backend's CoPack trim step is not part of the other styles.
-            action = "freeze"
-        return rec, action
+        if self.style != "fullsnap":
+            rec, action = super()._pick_victim_unlocked(emergency)
+            if action == "trim" and self.style != "copack":
+                # The File backend's CoPack trim step is not part of the other styles.
+                action = "freeze"
+            return rec, action
+        # The stock snapshot is chosen as CoPack's freeze is. Its park is a
+        # freeze too, but the coordinator offers it as a trim (the File
+        # backend), and it tests its break-even skip for a freeze only. So the
+        # skip is tested here: a VM that thinks for a short time is not parked.
+        passed_over: list[AgentRecord] = []
+        try:
+            while True:
+                rec, action = super()._pick_victim_unlocked(emergency)
+                if rec is None or action != "trim":
+                    return rec, action
+                if not (
+                    self.cfg.smart_mode and self.cfg.reaper_order != "oldest_idle" and not emergency
+                    and rec.phase == AgentPhase.THINKING and rec.expected_idle_s < 0.35
+                ):
+                    return rec, "freeze"
+                self.stats.breakeven_skips += 1
+                # The next choice must not offer this VM again. The caller holds
+                # the coordinator's lock, so nobody else reads the mark.
+                rec.busy = True
+                passed_over.append(rec)
+        finally:
+            for skipped in passed_over:
+                skipped.busy = False
 
     # --- the styles on the mock runtime ---
 
@@ -387,6 +411,9 @@ class HarnessCoordinator(FCCoordinator):
             self._mock_vm_rss_bytes.pop(rec.agent_id, None)
             self._sync_mock_cgroup()
             with self._lock:
+                # The VM's memory is gone: so is what admission counted for it, as
+                # in the coordinator's own mock freeze and at the kill of a real VM.
+                self._drop_reservation_unlocked(rec)
                 self.stats.diffs_merged += 1
                 self.stats.diff_bytes_merged += rec.tier_mb * 1024 * 1024
             return
@@ -435,13 +462,26 @@ class HarnessCoordinator(FCCoordinator):
                 rec.state = rec.state.ERROR
 
     def _freeze_full(self, rec: AgentRecord) -> None:
-        """Stock Full snapshot: write all guest memory to a new file, exit, commit."""
+        """Stock Full snapshot: write all guest memory to a new file, exit, commit.
+
+        Each snapshot that ended its VM leaves one entry in `freeze_timings`,
+        also when it did not commit. It has the keys of the coordinator's own
+        entries (the order is kill first here too: the process ends before the
+        files are synced, and a Full snapshot has no generation, so gen is 0)
+        and four more, so that the write can be set against other I/O on the
+        same clock (CLOCK_MONOTONIC, ns):
+          snapshot_type     "Full"
+          create_mono_ns    the create call was sent: Firecracker starts to write
+          synced_mono_ns    the memory file and the state file were synced (0 = not reached)
+          snapshot_bytes    allocated bytes of the memory file (0 = not committed)
+        """
         vmstate_new = rec.snap_dir / "vmstate.new"
         mem_new = rec.snap_dir / "mem.full.new"
         mem_final = rec.snap_dir / "mem.full"
         for p in (vmstate_new, mem_new):
             p.unlink(missing_ok=True)
         self._fc_ok(rec.api_sock_path, "PATCH", "/vm", {"state": "Paused"})
+        create_ns = time.monotonic_ns()
         try:
             self._fc_ok(
                 rec.api_sock_path, "PUT", "/snapshot/create",
@@ -452,14 +492,32 @@ class HarnessCoordinator(FCCoordinator):
                 p.unlink(missing_ok=True)
             self._resume_or_kill(rec)
             raise
-        with self._lock:
-            self._terminate_rec_procs_unlocked(rec)
-            rec.state = rec.state.ERROR  # until the new snapshot is committed
-        _fsync_path(mem_new)
-        _fsync_path(vmstate_new)
-        os.replace(mem_new, mem_final)
-        os.replace(vmstate_new, rec.vmstate_path)
-        _fsync_path(rec.snap_dir, directory=True)
+        timing: dict[str, Any] = {
+            "agent_id": rec.agent_id, "gen": 0, "order": "kill_first",
+            "kill_mono_ns": time.monotonic_ns(), "durable_mono_ns": 0, "durable_exact": False,
+            "loss_window_ms": None, "slot_bytes_at_kill": 0, "slot_bytes_at_durable": 0,
+            "committed": False, "snapshot_type": "Full",
+            "create_mono_ns": create_ns, "synced_mono_ns": 0, "snapshot_bytes": 0,
+        }
+        try:
+            with self._lock:
+                self._terminate_rec_procs_unlocked(rec)
+                rec.state = rec.state.ERROR  # until the new snapshot is committed
+            _fsync_path(mem_new)
+            _fsync_path(vmstate_new)
+            timing["synced_mono_ns"] = time.monotonic_ns()
+            os.replace(mem_new, mem_final)
+            os.replace(vmstate_new, rec.vmstate_path)
+            _fsync_path(rec.snap_dir, directory=True)
+            durable_ns = time.monotonic_ns()
+            timing.update(
+                durable_mono_ns=durable_ns, durable_exact=True, committed=True,
+                loss_window_ms=(durable_ns - timing["kill_mono_ns"]) / 1e6,
+                snapshot_bytes=mem_final.stat().st_blocks * 512,
+            )
+        finally:
+            with self._lock:
+                self.freeze_timings.append(timing)
         rec.mem_full_path = mem_final
         # Firecracker wrote the file through the page cache, and that cache is charged
         # to the sandbox cgroup. The pages are clean after the fsync, so drop them:
@@ -471,7 +529,7 @@ class HarnessCoordinator(FCCoordinator):
             drop_file_page_cache(mem_final)
         except OSError:
             dropped = 0
-        written = mem_final.stat().st_blocks * 512
+        written = int(timing["snapshot_bytes"])
         with self._lock:
             self.cache_drop_failures += 1 - dropped
             self.stats.shadow_drops += dropped

@@ -55,7 +55,7 @@ class ModesTest(unittest.TestCase):
     def test_each_setting_is_a_mode_in_its_own_file(self) -> None:
         tuned = {name: cls for name, cls in mh.MODE_HOOKS.items() if name.startswith("tuned_")}
         self.assertEqual(sorted(tuned), sorted(MODES))
-        self.assertEqual(len(MODES), 11)
+        self.assertEqual(len(MODES), 12)
         for name, cls in tuned.items():
             self.assertEqual((cls.setting, cls.base), (MODES[name], "S1_swap_96g_golden"))  # type: ignore[attr-defined]
             self.assertEqual(cls.__module__, f"benchmarks.mode_{name}")

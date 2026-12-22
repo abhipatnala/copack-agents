@@ -1,0 +1,24 @@
+% e3-window-table.tex: from the VM's exit to the durable commit, for each cell of the load plan.
+% Made by `python3 -m analysis.e3_recovery --paper paper`. Do not edit. Names only, no value.
+% Needs e3-slots.tex and, for values, numbers_e3.tex. A cell with no macro prints --.
+% Median, 95th percentile and longest are in ms. Timed: the freezes behind them.
+% For a table* of the paper's class: a test builds it there and holds its width under 7.0 inches.
+\providecommand{\recv}[2]{\ifcsname\kname{#1}{#2}\endcsname\csname\kname{#1}{#2}\endcsname\else--\fi}
+\providecommand{\recifhas}[3]{\ifcsname\kname{#1}{#2}\endcsname#3\fi}
+{\footnotesize\setlength{\tabcolsep}{3pt}%
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\hline
+Load beside the freezes & Runs & Freezes & Timed & Not committed & Median & 95th pct. & Longest & Runs above idle\\
+\hline
+None & \recv{RecWinIdle}{Runs} & \recv{RecWinIdle}{Freezes} & \recv{RecWinIdle}{Timed} & \recv{RecWinIdle}{NotCommitted} & \recv{RecWinIdle}{MedianMs} & \recv{RecWinIdle}{PNineFiveMs} & \recv{RecWinIdle}{MaxMs} & \recv{RecWinIdle}{RunsAbove}\\
+Reads, the gate not used & \recv{RecWinReads}{Runs} & \recv{RecWinReads}{Freezes} & \recv{RecWinReads}{Timed} & \recv{RecWinReads}{NotCommitted} & \recv{RecWinReads}{MedianMs} & \recv{RecWinReads}{PNineFiveMs} & \recv{RecWinReads}{MaxMs} & \recv{RecWinReads}{RunsAbove}\\
+Writes with a sync after each & \recv{RecWinSyncWrites}{Runs} & \recv{RecWinSyncWrites}{Freezes} & \recv{RecWinSyncWrites}{Timed} & \recv{RecWinSyncWrites}{NotCommitted} & \recv{RecWinSyncWrites}{MedianMs} & \recv{RecWinSyncWrites}{PNineFiveMs} & \recv{RecWinSyncWrites}{MaxMs} & \recv{RecWinSyncWrites}{RunsAbove}\\
+Reads, the gate held around them & \recv{RecWinGateAround}{Runs} & \recv{RecWinGateAround}{Freezes} & \recv{RecWinGateAround}{Timed} & \recv{RecWinGateAround}{NotCommitted} & \recv{RecWinGateAround}{MedianMs} & \recv{RecWinGateAround}{PNineFiveMs} & \recv{RecWinGateAround}{MaxMs} & \recv{RecWinGateAround}{RunsAbove}\\
+The same, no wait budget & \recv{RecWinGateAroundCoded}{Runs} & \recv{RecWinGateAroundCoded}{Freezes} & \recv{RecWinGateAroundCoded}{Timed} & \recv{RecWinGateAroundCoded}{NotCommitted} & \recv{RecWinGateAroundCoded}{MedianMs} & \recv{RecWinGateAroundCoded}{PNineFiveMs} & \recv{RecWinGateAroundCoded}{MaxMs} & \recv{RecWinGateAroundCoded}{RunsAbove}\\
+Reads, the gate held all the time & \recv{RecWinGateAlways}{Runs} & \recv{RecWinGateAlways}{Freezes} & \recv{RecWinGateAlways}{Timed} & \recv{RecWinGateAlways}{NotCommitted} & \recv{RecWinGateAlways}{MedianMs} & \recv{RecWinGateAlways}{PNineFiveMs} & \recv{RecWinGateAlways}{MaxMs} & \recv{RecWinGateAlways}{RunsAbove}\\
+The same, no wait budget & \recv{RecWinGateAlwaysCoded}{Runs} & \recv{RecWinGateAlwaysCoded}{Freezes} & \recv{RecWinGateAlwaysCoded}{Timed} & \recv{RecWinGateAlwaysCoded}{NotCommitted} & \recv{RecWinGateAlwaysCoded}{MedianMs} & \recv{RecWinGateAlwaysCoded}{PNineFiveMs} & \recv{RecWinGateAlwaysCoded}{MaxMs} & \recv{RecWinGateAlwaysCoded}{RunsAbove}\\
+None, the dirty set in one piece & \recv{RecWinIdleDense}{Runs} & \recv{RecWinIdleDense}{Freezes} & \recv{RecWinIdleDense}{Timed} & \recv{RecWinIdleDense}{NotCommitted} & \recv{RecWinIdleDense}{MedianMs} & \recv{RecWinIdleDense}{PNineFiveMs} & \recv{RecWinIdleDense}{MaxMs} & \recv{RecWinIdleDense}{RunsAbove}\\
+\hline
+\end{tabular}
+\recifhas{RecWinTable}{TableStop}{\par\smallskip The table is stopped, and no cell has a window: \recv{RecWinTable}{TableStopFreezes} freeze(s) of a run with no load did not commit, and \recv{RecWinTable}{TableStopEmptyRuns} such run(s) have no freeze. The idle runs are no baseline.}
+}

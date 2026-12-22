@@ -211,6 +211,179 @@ scaled by the idle factor. A stand-in for the model server can answer after
 that time. The trace has no time to the first token, so `llm_ttft_ms` is
 never written. A file without these keys is valid.
 
+### Returning agents: fixed command times, long sessions, packed starts, bursts
+
+Four more options of `convert` make a file for a replay that measures the
+first tool command after an idle time (rules 12 to 14 at the top of
+[convert.py](convert.py)). The manifest words are in brackets.
+
+- `--sched` (`sched`). Each tool command gets `sched_ms`, its fixed time on
+  the fleet clock (the clock of `arrival_ms`), from the file's own times:
+  the agent's steps one after the other, a pause its `gap_ms`, a tool its
+  `ms`, a call its `llm_ms`. It also gets `idle_before_ms`, the time since
+  the end of the agent's tool before it, or since its arrival. A command is
+  "after idle" when `idle_before_ms` is 30,000 or more. Such a command
+  always runs a real operation: the operation of its class, also when the
+  trace's tool took under 2,000 ms, and `analyze` with `"no_class": true`
+  in the tool object when its names have no class (most are file edits).
+  Every other tool is as without the option. No time and no token count
+  changes.
+- `--min-session-s L` (`least=<L>`). Only sessions that last L seconds or
+  more in the trace.
+- `--pack-starts-s P` (`pack=<P>`). The starts of the whole window lie in
+  the first P seconds, in the trace's order. Nothing inside a session is
+  scaled.
+- `--burst B` (`burst=<B>`). B sessions return within 100 ms of each of
+  three instants, at 1/4, 1/2 and 3/4 of the time from P to the horizon.
+  The file holds the sessions of the file without the option, and the
+  first 48 agents are equal in both. The moved sessions get another
+  arrival, and more than that differs: `agent_id`, `numeric_id` and
+  `repo_idx` are an agent's place in the file's order, so most agents
+  after the first 48 have other ones, and the horizon cuts a moved agent
+  at another call. So a burst file is not paired with its base file agent
+  by agent. The build stops if an instant holds more than B sessions, the
+  first 48 included.
+
+Two times of the trace are on the clock of a `--sched` file that the file
+without the option leaves out. The time of an LLM call that is not
+replayed (no prompt token count) is a pause in front of the next step, so
+`gap_ms`, `gap_after_tool_ms` or `end.gap_ms` is longer by it. And the
+`sched_ms` of the tool of `end` holds the pause in front of that tool.
+`end.gap_ms` is as without the option: the pauses before and after that
+tool together. The pause before it is its `sched_ms` minus the end of the
+last call on the file's clock.
+
+Limits of these files, for the method of a paper (counts over the 24 E1
+files of the manifest, from a check of every `sched_ms` against the
+trace's own times):
+
+- **Merged batches (rule 3).** When a call has several tool batches in
+  front of it, the file's one tool starts after the idle time between
+  them, later than the first batch did. 117 of the 298,315 tool commands
+  are more than 30 s later than in the trace for this reason, and for 101
+  of the 22,744 measured commands the file and the trace's times do not
+  agree on whether the command is measured.
+- **Overlapping events.** The clock runs one step after the other. Where
+  the trace's events overlap, a later command is later in the file than in
+  the trace: 100 commands by more than 30 s, 5 of them measured ones. No
+  command is more than 30 s earlier than in the trace.
+- **The 48-session files thin out.** They draw sessions of 1,200 s or more
+  and run to 1,800 s, so fewer sessions are still active in the last
+  600 s. Of the 261 measured commands of the three files, 177 lie in 300
+  to 1,200 s (a mean of 29.5 for each 150 s) and 84 in 1,200 to 1,800 s
+  (21.0 for each 150 s).
+- **Capped prompts.** The files keep the context limit of 28,672 tokens,
+  as every capped file does: 911 of the 1,356 calls of the 48-session file
+  of seed 42 are capped. So "the token counts are the trace's"
+  holds against the file without `--sched`, not against the trace.
+
+`fleet_check` refuses a file that breaks the rules of the two keys: either
+key on a call with no tool, a value that is negative or not finite, a
+`sched_ms` below that of an earlier call of the agent, or a `sched_ms`
+below the agent's `arrival_ms`. The harness reads
+the keys as optional. The id of such a file has `r<5 hex>` after the
+horizon.
+
+The build prints, for each such file, the offered commands after idle from
+P to the horizon (the measured ones) and how many of them run a real
+operation, and the share of the window's sessions that last L seconds or
+more. It writes the same counts to `OUT/fleets.returns`, and
+[fleets.returns](fleets.returns) is the tracked copy. `fleets.built` keeps
+19 columns on every line. The E1 lines of the manifest draw sessions of
+1,200 s or more from the starts of 14:00 to 17:00 UTC of 2026-06-01:
+2,572 of 7,673 sessions, 33.5%. Like every fleet file, the built files stay
+outside the repository. Five short files of seed 42 are for a smoke
+launch (`E1-T4`, `E1-LADDER`, `E1-RAMP`, `E1-C0`): each is its own draw
+from the pool, not a cut of a longer file.
+
+### The check file: a quiet time before the horizon
+
+Two more options make a file for a check that reads the sandboxes' memory
+after their tools, while every sandbox is live and runs no command (rule
+15 at the top of [convert.py](convert.py)). Both need `--sched`.
+
+- `--quiet-s Q` (`quiet=<Q>`). No tool command ends in the last Q seconds
+  before the horizon. A session keeps its calls up to the call whose tool
+  is its last one that ends by the horizon minus Q on the file's clock,
+  where a tool that runs a guest operation counts as 2,000 ms or longer.
+  Every later call and tool is cut, and so is a tool of `end`. A session
+  with no tool in time is not a candidate. `end` has no tool, and
+  `end.gap_ms` is the time from the last tool's end to the horizon. This
+  pause is the rule's, not the trace's: a real model server answers the
+  last call faster than the trace did, and a pause counted from the
+  trace's answer would let the session end, and its sandbox go, before
+  the horizon. No kept step changes its `op` or a time.
+- `--min-guest-commands K` (`guest=<K>`). Only sessions with K or more
+  tools that run a guest operation (not a sleep) in the file.
+
+The manifest has one such file, `E1-VM16`, for the 16-VM check of E1: 16
+sessions of seed 42 for 300 s with `quiet=60 guest=3`, drawn from the
+1,025 sessions of 300 s or more that have 3 such tools before 240 s. Its
+sessions run 3 to 10 guest operations each (68 together, a mean of 4.25)
+in 7 to 36 tool commands (274 together, a mean of 17.1). A session of
+the 672-session files runs a mean of 4.2 to 4.6 guest operations (a
+median of 3) in a mean of 19.1 to 20.0 tool commands, in 1,200 s. The
+last tool command of the file ends at 237.9 s on the file's clock.
+
+### The token unit
+
+The prompts of a fleet file are filler text. The replay sends
+`scaling.chars_per_token` characters of it for one token of the file. The
+model server counts its own tokens, and of the filler (`tok` and six hex
+digits a word) it makes one token from about 1.56 characters (1.53 to
+1.60 over 240 texts). With 4 characters a token, a prompt near the
+context limit of 28,672 tokens would be about 2.56 times that limit for
+the server, and the server refuses such a call.
+
+So the lines whose runs send sessions to a real model server have the
+manifest word `cpt=1.52` (rule 17 of [convert.py](convert.py)): the 43
+lines of returning agents in `fleets.manifest` (the experiments whose
+name starts with `E1`) and the lines of `fleets_c8.manifest`. With it the
+server counts no more tokens than the file does, and the file's cap at
+the context limit holds for the server too. The unit is in the id in
+clear (`t1.52`), so a file of 4 characters a token and a file of 1.52
+never share an id. No call, token count, time or session of a file
+depends on the unit: a file of 1.52 differs from the file of 4 in
+`workload_id` and `scaling.chars_per_token`, and in nothing else.
+`--chars-per-token X` on the build command replaces the value on every
+line with the word, so one command rebuilds those files with another
+unit.
+
+The other 99 lines of `fleets.manifest` keep 4 characters a token. Runs
+were made on their files, and the rows of those runs name a file by its
+id and checksum, so a build gives those same files. A new run of one of
+these lines against a real model server needs the word first.
+
+### The eight-server experiment (C8): draws apart, a short id
+
+The lines of the eight-server experiment are in their own manifest,
+`fleets_c8.manifest`, with their own tables `fleets_c8.built` and
+`fleets_c8.returns`: their seeds (2000 to 2003) do not start at 42 as
+every group of `fleets.manifest` does. The pool is the sessions that
+start on 2026-06-02 from 14:00 to 17:00 UTC and last 1,200 s or more,
+with the other rules of the files of returning agents above. Two words
+of the manifest (rule 16 of [convert.py](convert.py)):
+
+- `apart=<group>`. The lines of one group draw in manifest order, each
+  from the pool without the sessions of the lines above it. So no two
+  files of the group share a session. They need one pool.
+- `short`. The id `ghcp-n<N>-s<seed>-<MMDD>T<HHMM>h<horizon_s>t<x>q<5 hex>-mark`,
+  where the hex is a hash of the whole long id. It is for a line whose
+  long id is above 48 characters: the lines of this experiment, and the
+  lines of returning agents in `fleets.manifest`.
+
+`fleet_apart.py` checks that fleet files share no session with each other
+and with every other draw that it is given (fleet files, folders of them,
+`manifest.jsonl` draws, id lists):
+
+```bash
+python3 -m benchmarks.trace_replay.fleet_apart --files "$OUT"/ghcp-n*-s200*.json \
+    --against "$E1_OUT" OTHER_FOLDERS... SIM_ID_LIST
+```
+
+It ends with `RESULT APART ...` and exit code 0, or `RESULT SHARED ...`
+and exit code 1.
+
 The active-count curve of a fleet file (how many agents are in an LLM call
 or in a tool at one time), from the file alone:
 
@@ -220,6 +393,7 @@ python3 -m benchmarks.trace_replay.active "$OUT"/ghcp-n768-s42-*.json --levels 1
 
 The id of a fleet file holds every option that changes its content:
 `ghcp-n<N>-s<seed>-<MMDD>T<HHMM>w<window_s>f<factor>[h<horizon_s>]`, then
+`t<x>` for a token unit that is not 4 characters a token (`t1.52`),
 `c128k` for a context limit of 131,072, `-fit`, `-scale`, `-mark`, and
 `-x<6 hex>` if a rarer option is not at its default. `-n<N>-s<seed>` is
 always first. The id holds the window's start to the second: `<HHMM>` is

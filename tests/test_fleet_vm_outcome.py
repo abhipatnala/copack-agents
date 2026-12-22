@@ -20,7 +20,8 @@ from test_harness_fc_support import patched, short_tmpdir
 
 N = 256
 SWAP_MB = 262144
-GATED = {"dram": 1, "copack": 1, "swap_plain": 0, "swap_tuned": 0, "swap_agent": 0, "swap_agent_turn_end": 0}
+GATED = {"dram": 1, "copack": 1, "snap_full": 1, "swap_plain": 0, "swap_tuned": 0, "swap_agent": 0,
+         "swap_agent_turn_end": 0}
 
 
 def served_calls(log_path) -> dict:
@@ -54,6 +55,7 @@ class TestEveryModeAt256(unittest.TestCase):
             reference = {k: str(v) for k, v in runs["dram"]["row"].items()}
             cap = budgets.budgets_from_reference(reference)["budgets_mb"]["50"]
             runs["copack"] = one_run(td, "copack", fleet, {"sandbox_mode": "copack"}, cap)
+            runs["snap_full"] = one_run(td, "snap_full", fleet, {"sandbox_mode": "snap_full"}, cap)
             for mode in ("swap_plain", "swap_agent", "swap_agent_turn_end"):
                 runs[mode] = one_run(td, mode, fleet, {"sandbox_mode": mode, "swap_max_mb": SWAP_MB}, cap)
             with patched(fcr, tuned_swap_cell=seam([])):

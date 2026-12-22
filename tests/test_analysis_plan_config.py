@@ -123,7 +123,20 @@ class TestPlanConfig(unittest.TestCase):
 
     def test_key_twice_in_the_file_would_be_an_error(self) -> None:
         text = PLAN_CONFIG.read_text(encoding="utf-8")
-        self.assertEqual(json.loads(text).keys(), {"about", "experiments", "contrasts"})
+        # The five top-level names: the entries of E1 (returns) and E3 (recovery) have readers of their own.
+        self.assertEqual(config.TOP_LEVEL_KEYS, ("about", "experiments", "contrasts", "returns", "recovery"))
+        self.assertLessEqual(set(json.loads(text)), set(config.TOP_LEVEL_KEYS))
+        # With E3's entry in the file, the plan config holds all five.
+        self.assertEqual(json.loads(text).keys(), {"about", "experiments", "contrasts", "returns", "recovery"})
+        with tempfile.TemporaryDirectory() as d:
+            for key, loads in (("recovery", True), ("returns", True), ("other", False)):
+                one = Path(d) / f"{key}.json"
+                one.write_text(json.dumps({"about": "", key: {}}), encoding="utf-8")
+                if loads:
+                    new_numbers.load_config(one)
+                else:
+                    with self.assertRaisesRegex(config.ConfigError, "unknown top-level key"):
+                        new_numbers.load_config(one)
         with tempfile.TemporaryDirectory() as d:
             twice = Path(d) / "contrasts.json"
             twice.write_text(text.replace('"experiments": {', '"experiments": {"E01": {}, ', 1), encoding="utf-8")

@@ -347,12 +347,13 @@ class TestTrackedTwins(unittest.TestCase):
 
     def test_old_rows_stay_and_the_smoke_fleet_is_there(self) -> None:
         rows = built_rows(BUILT)
-        self.assertEqual(len(rows), 99)  # 81 as before, 15 twins M, 2 test files, the smoke fleet
+        # 81 as before, 15 twins M, 2 test files, the smoke fleet, then the 43 files of E1
+        self.assertEqual(len(rows), 142)
         # The 81 rows of the table before the twins: the same lines in the same order.
         old = hashlib.sha256("".join(" ".join(row) + "\n" for row in rows[:81]).encode("utf-8")).hexdigest()
         # SHA-256 of the 81 rows of the table at the commit before the twins.
         self.assertEqual(old, "c0a7836a9f1be2546f69a0a6872df38e1933707e1ab096cfa7bc5cb190fc74d6")
-        smoke = rows[-1]
+        smoke = rows[98]
         self.assertEqual((smoke[0], smoke[1], smoke[5], smoke[9], smoke[16]),
                          ("E-MEM-9-smoke", "16", "180", "ghcp-n16-s42-0601T1400w60f4h180-mark", "yes"))
 
