@@ -118,6 +118,8 @@ EXTERNAL_REFUSED = (3, 4)  # it triggered nothing: bad input or an armed trial (
 EXTERNAL_STILL_UP = 5      # it triggered, waited for the host to go down, and the host is still up
 BROKEN_LOG_FILE = "effect-log-broken.json"  # in a trial's folder: its effect log could not keep a line
 WAKE_STARTED_FILE = "wake-started.json"     # in a trial's folder: the new coordinator's child was started
+BUILD_ERROR_FILE = "build-error.json"       # in a trial's folder: why its build failed (build_failed)
+BUILD_ERROR_LINES = 5                       # the build child's last lines that it keeps
 NO_ANSWER = "ERR effect_no_answer"  # the guest waited for the host's answer to its effect request and got none
 EFFECT_TRIES = 3  # requests for one step before the driver gives it up
 
@@ -669,6 +671,34 @@ def trial_sockets_dir(opts: dict[str, Any], trial_id: str) -> Path:
     return Path(opts["sockets_dir"] or (Path(opts["data"]) / "sockets")) / trial_id
 
 
+def run_work_dir(opts: dict[str, Any]) -> Path:
+    """The coordinators' work folder, one for the whole run. It holds only the slot folder
+    (work/slot), onto which each VM's own socket folder is bound in the VM's mount namespace.
+    The golden snapshot pins its vsock socket at work/slot/vsock.sock of the coordinator that
+    built it, and every agent snapshot keeps that path. So every coordinator of the run, in
+    every trial and after a reset or a reboot, must have the same slot folder: a folder of a
+    trial would be gone after that trial's row, and Firecracker cannot load the golden then."""
+    return Path(opts["data"]) / "work"
+
+
+GOLDEN_SLOT_FILE = "e3-golden-slot.json"   # in <data>/golden: the vsock path that the golden pins
+
+
+def golden_slot_problem(opts: dict[str, Any]) -> str:
+    """Why the golden snapshot in --data cannot be loaded by this run's coordinators, or "".
+    A golden that this driver built names its pinned vsock path in GOLDEN_SLOT_FILE. One with
+    no such file was built by another layout (a trial's own slot folder) and pins a path
+    that a later trial does not have."""
+    if not golden_exists(opts):
+        return ""
+    note = read_json(Path(opts["data"]) / "golden" / GOLDEN_SLOT_FILE)
+    want = str(run_work_dir(opts) / "slot" / "vsock.sock")
+    if not isinstance(note, dict) or note.get("vsock") != want:
+        return ("the golden snapshot in --data pins another vsock path than this run's slot folder "
+                "(it was built before the slot folder was one for the run): give a new --data")
+    return ""
+
+
 def cgroup_dir(opts: dict[str, Any]) -> str:
     return "" if opts["standin_vm"] else str(Path("/sys/fs/cgroup") / opts["cgroup_name"])
 
@@ -701,7 +731,7 @@ def make_coordinator(opts: dict[str, Any], trial_id: str, policy: str, log_dir: 
 
     tdata = trial_data_dir(opts, trial_id)
     paths = PathsConfig(
-        work_dir=str(tdata / "work"), snapshots_dir=str(tdata / "snapshots"),
+        work_dir=str(run_work_dir(opts)), snapshots_dir=str(tdata / "snapshots"),
         sockets_dir=str(trial_sockets_dir(opts, trial_id)), logs_dir=str(tdata / "logs"),
         golden_dir=str(Path(opts["data"]) / "golden"), kv_dir=str(tdata / "kv"),
     )
@@ -725,8 +755,11 @@ def make_coordinator(opts: dict[str, Any], trial_id: str, policy: str, log_dir: 
         vm_log = open(log_dir / "standin-vm.log", "ab")  # noqa: SIM115 - lives as long as the child
 
         def spawn(sock_dir: Path, api_sock: Path) -> subprocess.Popen[bytes]:
+            # E3_STANDIN_SLOT: the slot folder that Firecracker's mount namespace binds onto
+            # sock_dir, so that the stand-in knows where a pinned vsock path lands.
             return subprocess.Popen([*words, str(api_sock), str(Path(sock_dir) / "vsock.sock")],
-                                    stdout=vm_log, stderr=vm_log)
+                                    stdout=vm_log, stderr=vm_log,
+                                    env={**os.environ, "E3_STANDIN_SLOT": str(coord.slot_dir)})
 
         coord._spawn_firecracker = spawn
     if opts["standin_helper"]:
@@ -745,12 +778,48 @@ def clean_text(text: object, opts: dict[str, Any], out: Path) -> str:
     path becomes <path>, an address <ip>, at most 160 characters)."""
     from copack_agents import leak_check
 
+    return leak_check.free_text(_name_run_folders(text, opts, out))
+
+
+def _name_run_folders(text: object, opts: dict[str, Any], out: Path) -> str:
+    """One line, with the run's folders named and not spelled out."""
     line = " ".join(str(text).split())
     for path, word in ((str(out), "<out>"), (str(opts.get("sockets_dir") or ""), "<sockets>"),
                        (str(opts["data"]), "<data>")):
         if path:
             line = line.replace(path, word)
-    return leak_check.free_text(line)
+    return line
+
+
+# Every Firecracker API path that the coordinator calls, as its message names it:
+# "Firecracker <method> <path> failed (<status>): <body>" (copack_agents/fc_coordinator.py).
+_API_CALL = re.compile(r"(Firecracker (?:GET|PUT|PATCH) )/(boot-source|drives/rootfs|machine-config|entropy|vsock"
+                       r"|actions|vm|snapshot/create|snapshot/load)(?=\s)")
+
+
+def clean_whole_text(text: object, opts: dict[str, Any], out: Path) -> str:
+    """clean_text with no cut at 160 characters, for the lines of a failed build's file: a
+    refusal of Firecracker's API is one line of some 330 characters, and its cause is at its
+    end. The rule is the repository's free-text rule step by step, on the whole line before
+    any cut: a path becomes <path>, and a later slash after one makes the line one fixed
+    token; a control character becomes a space; an address becomes <ip>; a decimal is cut to
+    6 places; a line that a deny pattern still matches is one fixed token. Only the cut at
+    MAX_FREE_TEXT is left out, so the text is never cut before the rule has run on it.
+    shortcut: it reads leak_check's own patterns (_PATH_IN_TEXT, _CONTROL, _LONG_DECIMAL); a
+    test holds it equal to clean_text on every line of 160 characters or less, so a change of
+    the rule there shows here."""
+    from copack_agents import leak_check as lc
+
+    # The coordinator's refusal names the API call ("Firecracker PUT /snapshot/load failed"). Its
+    # slash is no path of the host, and as a path it would make the rule refuse any later slash,
+    # such as that of Firecracker's own "Input/output error". So the call is named without it first.
+    named = _API_CALL.sub(lambda m: m.group(1) + m.group(2).replace("/", "_"), _name_run_folders(text, opts, out))
+    line = lc._PATH_IN_TEXT.sub("<path>", lc._CONTROL.sub(" ", named))
+    first = line.find("<path>")
+    if first >= 0 and "/" in line[first:].replace("<path>", ""):
+        return lc.REDACTED
+    line = lc._LONG_DECIMAL.sub(r"\1", lc.mask_addresses(line))
+    return lc.REDACTED if lc.find_leak(line, lc.load_leak_patterns()) is not None else line
 
 
 def after_boot_name(path: str, out: Path) -> str:
@@ -971,7 +1040,13 @@ class Child:
         trial, opts = self.trial, self.opts
         self.start("set_aside")
         coord = self.coord
+        problem = golden_slot_problem(opts)
+        if problem:
+            raise RuntimeError(problem)
         coord.build_golden_snapshot(self.tier, guest_init_cmds=[f"ALLOC {int(opts['heap_mb'])} 0"])
+        note = Path(opts["data"]) / "golden" / GOLDEN_SLOT_FILE
+        if not note.exists():   # the first build of the run made the golden: it pins this path
+            write_synced(note, {"vsock": str(coord.slot_vsock_path)})
         sums: dict[str, str] = {}
         for agent in self.agents:
             aid = agent["agent"]
@@ -1046,6 +1121,9 @@ class Child:
     def wake(self) -> int:
         if not golden_exists(self.opts):
             raise RuntimeError("the golden snapshot is not where the build left it")
+        problem = golden_slot_problem(self.opts)
+        if problem:
+            raise RuntimeError(problem)
         self.start(POLICIES.get(self.trial["policy"], "set_aside"))
         self.coord.build_golden_snapshot(self.tier, guest_init_cmds=[f"ALLOC {int(self.opts['heap_mb'])} 0"])
         for agent in self.agents:
@@ -1586,8 +1664,20 @@ class Driver:
 
     # --- one trial ---
 
+    def say_golden_slot(self) -> None:
+        """One line in the driver's log when a build has just written the golden's note: the
+        vsock path that the golden pins, cleaned as a row's text is."""
+        note = read_json(Path(self.opts["data"]) / "golden" / GOLDEN_SLOT_FILE)
+        if not isinstance(note, dict) or not note.get("vsock"):
+            return
+        pinned, data = str(note["vsock"]), str(self.opts["data"])
+        where = (f"{os.path.relpath(pinned, data)} in <data>" if pinned.startswith(data.rstrip("/") + "/")
+                 else pinned)
+        print(clean_text(f"golden snapshot: it pins its vsock at {where}", self.opts, self.out), flush=True)
+
     def run_trial(self, trial: dict[str, Any]) -> dict[str, Any]:
         opts, tid = self.opts, trial["trial_id"]
+        had_note = (Path(opts["data"]) / "golden" / GOLDEN_SLOT_FILE).exists()
         tdir = self.out / "trials" / tid
         if tdir.exists():
             shutil.rmtree(tdir)  # a trial that an earlier driver left without a row
@@ -1626,7 +1716,25 @@ class Driver:
                 child.wait()
         partial["build_s"] = round((mono_ms() - partial["t0_mono_ms"]) / 1000.0, 3)
         self.note(tdir, partial)
+        if not had_note:
+            self.say_golden_slot()
+        if partial["void_why"] == "build_failed":
+            self.keep_build_error(tdir, tid, child.returncode)
         return self.finish_trial(trial, partial)
+
+    def keep_build_error(self, tdir: Path, tid: str, rc: int | None) -> None:
+        """A failed build keeps its reason: the last lines of the build child's output (its
+        traceback; a refusal of Firecracker's API is in it with Firecracker's own fault message),
+        made fit for a file that leaves the host, in the trial's BUILD_ERROR_FILE. Each line is
+        kept whole (clean_whole_text): the cause of Firecracker's fault message is at its end."""
+        try:
+            raw = (self.out / HOST_ONLY / "trials" / tid / "child-build.log").read_text(encoding="utf-8",
+                                                                                          errors="replace")
+        except OSError:
+            raw = ""
+        lines = [ln for ln in raw.splitlines() if ln.strip()][-BUILD_ERROR_LINES:]
+        write_synced(tdir / BUILD_ERROR_FILE,
+                     {"rc": rc, "lines": [clean_whole_text(ln, self.opts, self.out) for ln in lines]})
 
     def _wait_file(self, paths: list[Path], child: subprocess.Popen[bytes], timeout_s: float) -> Path | None:
         """The first of `paths` that holds whole JSON, or None when the child ended or the time is over."""
@@ -2116,9 +2224,13 @@ class Driver:
         if quiet:
             return code
         write_tables(self.out, state["trials"], bool(self.opts.get("lost_period_marks")))
+        # A failed build names its reason: the last line that its child wrote, whole and cleaned as
+        # BUILD_ERROR_FILE keeps it (the exception that ended the child, with Firecracker's cause).
+        failed = (read_json(self.out / "trials" / row["trial_id"] / BUILD_ERROR_FILE) or {}).get("lines") or [""] \
+            if row["void_why"] == "build_failed" else [""]
         print(f"[{row['trial_id']}] {row['cell']}"
               + (f" before {row['step']!r}" if row["step"] else "")
-              + (f": VOID ({row['void_why']})" if row["void"] else
+              + (f": VOID ({row['void_why']}{': ' + failed[-1] if failed[-1] else ''})" if row["void"] else
                  f": target {PRINTED.get(row['target_outcome'], row['target_outcome'])}"
                  f"{'; DEFECT' if row['defect'] else ''}; left after the trial: {row['leftover_after']}")
               + ("; ITS FILES SHOW A DEFECT" if row.get("void_defect") else ""), flush=True)
@@ -2216,6 +2328,10 @@ def run(args: argparse.Namespace) -> int:
         # Without it no trial can tell a reboot from a host that stayed up, and no session
         # number can be used. Before any trial, and before the state file.
         print(f"e3_crash: the host's boot id cannot be read ({BOOT_ID_FILE[0]})", file=sys.stderr)
+        return EXIT_REFUSED
+    problem = golden_slot_problem(options)
+    if problem:   # every trial's build would fail at the golden's load: before any trial
+        print(f"e3_crash: {problem}", file=sys.stderr)
         return EXIT_REFUSED
     # The options with their paths stay on the host; the state file holds a mark in their place.
     (out / HOST_ONLY).mkdir(exist_ok=True)
