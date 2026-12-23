@@ -1,11 +1,10 @@
 # SHA-256 sums of the plan and prediction files that the paid launches of
 # experiments E1 and E3 and of test C (the eviction-order test) rest on.
-# 29 of the 33 lines were written before those launches. The four lines of
-# e1-returning-agents.corrections-5 and e1-returning-agents.corrections-6
-# (two later corrections of E1's plan, each with its hash record) were added
-# on the same day, 2026-12-23, each pair in a commit of its own. By its
-# record, each correction was written before E1's first launch read its
-# 16-VM check.
+# 29 of the 35 lines were written before those launches. The six lines of
+# e1-returning-agents.corrections-5, -6 and -7 (three later corrections of
+# E1's plan, each with its hash record) were added on the same day,
+# 2026-12-23, each pair in a commit of its own. By its record, each
+# correction was written before E1's first launch read its 16-VM check.
 # The files themselves are published later. A reader checks each sum
 # against the published file of the same name: sha256sum <file name>
 # Each line below: <sha256>, two blanks, <file name>. Sorted by name.
@@ -21,6 +20,8 @@ c8288aefb687d2b83a57852399d01a909ef5ffb286afeae52aa69c95bf9e1fcf  e1-returning-a
 1cdf2a8a6d7e139676994d2340fed5149c0e5ea7c8661627b2dc82925650d628  e1-returning-agents.corrections-5.md
 0490a95203e28dd75b11be29c859a6d780256b7fdfdd9cc84d429ace78dad2d9  e1-returning-agents.corrections-6.hash.txt
 5eb4a7dc8d28a0768701d246c478d553460154cec42080e5a2cc27cc27cf27ca  e1-returning-agents.corrections-6.md
+f874cb27e20d79f7e8ef28a3b8f07d98d2425265243d21c518494c4827bcb158  e1-returning-agents.corrections-7.hash.txt
+ec719b6d89329fa271279e865d5618d71d9efbbf3b69c6bcfae3e907802054cc  e1-returning-agents.corrections-7.md
 bece84250815ae45964e2710e8287735448d76f1753e4c1c873b1c01a193ed5e  e1-returning-agents.corrections.hash.txt
 830fabe720a8a949d9552d669804b3bbc25ebf074dde46385ca290b70cd4ffab  e1-returning-agents.corrections.md
 1c035f56a4f6ce28ccbacdbef64431ba99c505ac3c0a9a4f2f98167b396f5ed0  e1-returning-agents.md
