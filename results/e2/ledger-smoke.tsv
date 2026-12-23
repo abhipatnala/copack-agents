@@ -1,0 +1,11 @@
+check	fd65536_touch36.5scattered_guest672	ran	-	0	9
+check	fd2048_touch36.5scattered_guest672	ran	-	0	9
+check	fd65536_touch12scattered_guest672	ran	-	0	8
+check	fd65536_touch73scattered_guest672	ran	-	0	9
+check	fd4096_touch36.5scattered_guest672	ran	-	0	9
+check	fd65536_touch0.5scattered_guest672	ran	-	0	8
+check	fd65536_touch36.5dense_guest672	ran	-	0	9
+check	fd65536_touch36.5scattered_guest2048	ran	-	0	16
+cell	H1	ran	-	0	231
+cell	H6	ran	-	0	93
+cell	K0	ran	-	0	94

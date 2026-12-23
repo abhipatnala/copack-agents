@@ -1,0 +1,19 @@
+check	fd65536_touch36.5scattered_guest672	ran	-	0	10
+check	fd2048_touch36.5scattered_guest672	ran	-	0	9
+check	fd65536_touch12scattered_guest672	ran	-	0	8
+check	fd65536_touch73scattered_guest672	ran	-	0	9
+check	fd4096_touch36.5scattered_guest672	ran	-	0	9
+check	fd65536_touch0.5scattered_guest672	ran	-	0	8
+check	fd65536_touch36.5dense_guest672	ran	-	0	9
+check	fd65536_touch36.5scattered_guest2048	ran	-	0	15
+cell	C0	ran	-	0	171
+cell	H1	ran	-	0	227
+cell	H3	ran	-	0	86
+cell	H4a	ran	-	0	235
+cell	H4b	ran	-	0	313
+cell	H4b_s128	not_run	not_run: file A runs it if the swap file has 144 GiB; this machine's swap file has 192 GiB	-	-
+cell	H2b	ran	-	0	159
+cell	H6	ran	-	0	88
+cell	X2	ran	-	0	25
+cell	X1	ran	-	0	141
+cell	G1	ran	-	0	77
