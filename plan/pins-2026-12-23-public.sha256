@@ -1,12 +1,14 @@
 # SHA-256 sums of the public copies of the plan and prediction files that the
 # paid launches of experiments E1 and E3 and of test C (the eviction-order
-# test) rest on. This list was written before those launches.
+# test) rest on. 29 of the 31 lines were written before those launches. The
+# two lines of e1-returning-agents.corrections-5 were added on the same day,
+# 2026-12-23, in a commit of their own: see pins-2026-12-23.sha256.
 # The sums of the original files are in pins-2026-12-23.sha256, beside this
 # file. The original files hold private text of the machine and of the work
 # process that made them, so the public copies are published in their place.
 # 5 copies have the bytes of their originals: the sum is the same in both
-# lists. 24 copies differ from their originals only in strings that are
-# replaced by one of these placeholders, 393 strings in all:
+# lists. 26 copies differ from their originals only in strings that are
+# replaced by one of these placeholders, 397 strings in all:
 #   <work>            the path of the work folder on the authors' machine
 #   <home-path>       the path of a home folder
 #   <abs-path>        another absolute path of a file or a folder
@@ -29,6 +31,8 @@ d9cd4c7f35517dc903981ed76b0f1317e872bd719fd1a22ffeb270b09c27c934  e1-pair-predic
 1e642cbe0d411d65d8a301fbc775f7ec2f1dbd345bf86c40d288fd419fb9b6e6  e1-pair-prediction.md
 703dfe13082104b1278ba09f96f7aeeb1f2aa6ade01aeaea7ce3960f37d63457  e1-returning-agents.corrections-4.hash.txt
 fd3520f23b3a1f53617a41d6089db02c49a6089c4c51047c81709e5de85bd7f2  e1-returning-agents.corrections-4.md
+fc1145aa23f97206a1076e38dba303c820cbda1f83f150440e478bc9c67c8de9  e1-returning-agents.corrections-5.hash.txt
+4ed9b4f7b23dff5f8f8500e600fd3704f44ec92e9c21c98a39f84a8fbf971f1e  e1-returning-agents.corrections-5.md
 8a184e7b3f898c3618d2c793aaa865ee7f8789468019de66c6596debad7e98d5  e1-returning-agents.corrections.hash.txt
 b014e9f5c05211865d5ccb404070b4bc42bcae8394aa9c0dee1f70aa68774d6c  e1-returning-agents.corrections.md
 33abe703efb2cab5e8e274d329cd19acc38d5c844dfe40d0e54d45d40140ee86  e1-returning-agents.md

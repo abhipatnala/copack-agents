@@ -1,6 +1,10 @@
 # SHA-256 sums of the plan and prediction files that the paid launches of
 # experiments E1 and E3 and of test C (the eviction-order test) rest on.
-# This list was written before those launches.
+# 29 of the 31 lines were written before those launches. The two lines of
+# e1-returning-agents.corrections-5 (a later correction of E1's plan, and its
+# hash record) were added on the same day, 2026-12-23, in a commit of their
+# own. By its record, that correction was written before E1's first launch
+# read its 16-VM check.
 # The files themselves are published later. A reader checks each sum
 # against the published file of the same name: sha256sum <file name>
 # Each line below: <sha256>, two blanks, <file name>. Sorted by name.
@@ -12,6 +16,8 @@ d9cd4c7f35517dc903981ed76b0f1317e872bd719fd1a22ffeb270b09c27c934  e1-pair-predic
 5e8aae1a2c58ae37164d0a80516e009690ceef194a1c10bb1fcb295fb2fea736  e1-pair-prediction.md
 c8288aefb687d2b83a57852399d01a909ef5ffb286afeae52aa69c95bf9e1fcf  e1-returning-agents.corrections-4.hash.txt
 2a401cfd9325a492f1e716d11b85f969d35de114e4d347d2561d784c2d8ae27a  e1-returning-agents.corrections-4.md
+66e75af0605c48851eed0dcf009de5967c27962d5cc09d3be5fad94684dcaf23  e1-returning-agents.corrections-5.hash.txt
+1cdf2a8a6d7e139676994d2340fed5149c0e5ea7c8661627b2dc82925650d628  e1-returning-agents.corrections-5.md
 bece84250815ae45964e2710e8287735448d76f1753e4c1c873b1c01a193ed5e  e1-returning-agents.corrections.hash.txt
 830fabe720a8a949d9552d669804b3bbc25ebf074dde46385ca290b70cd4ffab  e1-returning-agents.corrections.md
 1c035f56a4f6ce28ccbacdbef64431ba99c505ac3c0a9a4f2f98167b396f5ed0  e1-returning-agents.md
