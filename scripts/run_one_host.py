@@ -4384,6 +4384,14 @@ def c8_servers(call: dict, tag: str, n: int, raw: Path, runtime: str) -> list[di
     return out
 
 
+def c8_write_servers(path: Path, servers: list[dict]) -> Path:
+    """Write one call's servers file, in its folder (made when it is not there). The lane's checks and the call
+    write it with this one function, so both have the same bytes."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({"schema": C8_SERVERS_SCHEMA, "servers": servers}, indent=1) + "\n", encoding="utf-8")
+    return path
+
+
 C8_SERVER_PATH_KEYS = ("base_url", "kv_dir", "phase_shm", "server_log", "stats_file")
 
 
@@ -4754,15 +4762,20 @@ class C8Run(Run):
         return env, servers
 
     def check_kinds(self) -> list[tuple[str, dict, int]]:
-        """The lane's checks: the first cell of c8, or every call of the smoke (their lists differ)."""
+        """The lane's checks: the first cell of c8, or every call of the smoke (their lists differ). Each kind's
+        servers file is written, and its path kept in check_files."""
         calls = self.plan_of(self.seeds[0])
         kinds = []
+        self.check_files: list[Path] = []
         for call in calls if self.smoke else calls[:1]:
             try:
                 fleet = self.fleet_of_call(call)
             except (OSError, ValueError):
                 fleet = None
-            env, _ = self.call_env(call, fleet)
+            env, servers = self.call_env(call, fleet)
+            # The lane's checks give the harness this call's servers file (--c8-servers), and the harness reads it
+            # in its checks: the file is written here as the call itself writes it.
+            self.check_files.append(c8_write_servers(Path(env["COPACK_C_SERVERS_FILE"]), servers))
             kinds.append((f"the {call['kind']} call {call['step']}", env, c8_lane_n(call)))
         return kinds[:1] + [(label, {k: v for k, v in env.items() if k != "COPACK_E1_BUILD_GUEST"}, n)
                             for label, env, n in kinds[1:]]
@@ -4814,8 +4827,7 @@ class C8Run(Run):
                         "fleet_file": Path(env.get("COPACK_FLEET_FILE", "")).name})
             print(f"C8 {call['step']}: VOID, NOT STARTED: {no_room}. It does not run again.")
         else:
-            (raw / f"c8_servers_{tag}.json").write_text(json.dumps({"schema": C8_SERVERS_SCHEMA, "servers": servers},
-                                                                   indent=1) + "\n", encoding="utf-8")
+            c8_write_servers(raw / f"c8_servers_{tag}.json", servers)
             if call["probe"] is not None:
                 (raw / f"c8_probe_prompts_{tag}.json").write_text(json.dumps(
                     {"schema": C8_PROBE_SCHEMA, **call["probe"]}, indent=1) + "\n", encoding="utf-8")
@@ -5138,12 +5150,18 @@ def c8_main(args, seeds: list[int]) -> int:
     bad = run.own_checks()
     if args.dry_run:
         return c8_dry_run(run, bad)
+    made: list[Path] = []
     if not bad:
         bad = lane_checks(args, run.check_kinds())
+        made = run.check_files
     if bad:
         for line in bad:
             print(f"CHECK FAILED: {line}", file=sys.stderr)
-        print("Nothing was made, started, stopped or removed.", file=sys.stderr)
+        if made:  # the lane's checks read the servers files, so they were written before them
+            print("Nothing was started, stopped or removed. Made before the checks: the servers files "
+                  + ", ".join(str(p) for p in made), file=sys.stderr)
+        else:
+            print("Nothing was made, started, stopped or removed.", file=sys.stderr)
         return 1
     print("CHECKS OK: every check has passed.")
     (args.results_dir / args.experiment_id).mkdir(parents=True, exist_ok=True)  # the run's folder, after the checks

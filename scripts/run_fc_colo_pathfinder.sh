@@ -53,8 +53,8 @@
 #   COPACK_CPU_KV_BYTES     the CPU KV tier of the server in bytes, default 3221225472
 #   COPACK_KV_CACHE_MEMORY  the GPU KV memory of the server in bytes. Set, the server
 #                           starts with --kv-cache-memory=<bytes> in place of
-#                           --gpu-memory-utilization 0.86, and its log line
-#                           "Available KV cache memory" must be that value within 1%
+#                           --gpu-memory-utilization 0.86, and the KV memory that its log
+#                           line gives must be that value within 1%
 #   COPACK_MODE             the harness mode, default coloc_v24
 #   COPACK_EVICT            the policy level of the server and of the row, default
 #                           auto_belady. lru is the server's own LRU, with no policy module
@@ -1342,9 +1342,12 @@ if [[ "$C8" == "1" ]]; then
   c8_alive "after the ready lines"
   for ((i = 0; i < C8_K; i++)); do
     # The GPU KV memory of server i: its own log line against the flag.
-    gib="$(grep -o 'Available KV cache memory: [0-9.]* GiB' "${C8_LOGS[$i]}" | tail -n 1 | awk '{print $5}')" || true
+    # vLLM 0.35.0 prints it in GiB with two decimals, with --kv-cache-memory as "reserved <n> GiB memory for KV
+    # Cache as specified by kv_cache_memory_bytes" (vllm/v1/worker/gpu_worker.py:767-779), without the flag as
+    # "Available KV cache memory: <n> GiB" (:866-868). The last of the two lines counts.
+    gib="$(grep -o -E 'Available KV cache memory: [0-9.]+ GiB|reserved [0-9.]+ GiB memory for KV Cache as specified by kv_cache_memory_bytes' "${C8_LOGS[$i]}" | tail -n 1 | grep -o -E '[0-9.]+' | head -n 1)" || true
     if ! awk -v got="$gib" -v want="$KV_MEM" 'BEGIN { if (got == "") exit 1; d = got * 1073741824 - want; if (d < 0) d = -d; exit !(d <= want * 0.01) }'; then
-      echo "The log line of server s$i says 'Available KV cache memory: ${gib:-<no such line>} GiB', and the flag asked for $KV_MEM bytes. That is not within 1%. Stopping. The log: ${C8_LOGS[$i]}" >&2
+      echo "The log line of server s$i gives ${gib:-<no such line>} GiB of KV cache memory, and the flag asked for $KV_MEM bytes. That is not within 1%. Stopping. The log: ${C8_LOGS[$i]}" >&2
       exit 1
     fi
     echo "$gib" > "$RAW_DIR/kv_memory_${STAMP}_n${N}_s$i.txt"
@@ -1532,9 +1535,12 @@ for N in "${SIZES[@]}"; do
   server_alive "after the ready line"
   # The GPU KV memory: the server's own log line against the flag.
   if [[ -n "$KV_MEM" ]]; then
-    KV_GIB="$(grep -o 'Available KV cache memory: [0-9.]* GiB' "$SERVER_LOG" | tail -n 1 | awk '{print $5}')" || true
+    # vLLM 0.35.0 prints it in GiB with two decimals, with --kv-cache-memory as "reserved <n> GiB memory for KV
+    # Cache as specified by kv_cache_memory_bytes" (vllm/v1/worker/gpu_worker.py:767-779), without the flag as
+    # "Available KV cache memory: <n> GiB" (:866-868). The last of the two lines counts.
+    KV_GIB="$(grep -o -E 'Available KV cache memory: [0-9.]+ GiB|reserved [0-9.]+ GiB memory for KV Cache as specified by kv_cache_memory_bytes' "$SERVER_LOG" | tail -n 1 | grep -o -E '[0-9.]+' | head -n 1)" || true
     if ! awk -v got="$KV_GIB" -v want="$KV_MEM" 'BEGIN { if (got == "") exit 1; d = got * 1073741824 - want; if (d < 0) d = -d; exit !(d <= want * 0.01) }'; then
-      echo "The server's log line says 'Available KV cache memory: ${KV_GIB:-<no such line>} GiB', and the flag asked for $KV_MEM bytes. That is not within 1%. Stopping. The log: $SERVER_LOG" >&2
+      echo "The server's log line gives ${KV_GIB:-<no such line>} GiB of KV cache memory, and the flag asked for $KV_MEM bytes. That is not within 1%. Stopping. The log: $SERVER_LOG" >&2
       exit 1
     fi
     echo "KV memory of the server: $KV_GIB GiB in its log line, $KV_MEM bytes asked for: within 1%."
