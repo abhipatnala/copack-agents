@@ -1,0 +1,35 @@
+# SHA-256 sums of the plan and prediction files that the paid launches of
+# experiments E1 and E3 and of test C (the eviction-order test) rest on.
+# This list was written before those launches.
+# The files themselves are published later. A reader checks each sum
+# against the published file of the same name: sha256sum <file name>
+# Each line below: <sha256>, two blanks, <file name>. Sorted by name.
+534a21fc8f43bf2fbd9aaa1c7a92588d87356fcda083dfc79ada29f157702d3b  e1-coordination-prediction.json
+8a5587be42951c30b82d1326262a5fef41d5a5188ee2b0c45f439f3462d3fd92  e1-coordination-prediction.md
+aab24be2e6ebe1dc76cd8a591a0b805a1de6eb39b9dd407998a66e07aa51f31b  e1-gate-a.sh
+83fcd8291ebc2caa5b68f48886f99cdfbd8224b154469473364c3d2188890b9e  e1-gate-c.sh
+d9cd4c7f35517dc903981ed76b0f1317e872bd719fd1a22ffeb270b09c27c934  e1-pair-prediction.json
+5e8aae1a2c58ae37164d0a80516e009690ceef194a1c10bb1fcb295fb2fea736  e1-pair-prediction.md
+c8288aefb687d2b83a57852399d01a909ef5ffb286afeae52aa69c95bf9e1fcf  e1-returning-agents.corrections-4.hash.txt
+2a401cfd9325a492f1e716d11b85f969d35de114e4d347d2561d784c2d8ae27a  e1-returning-agents.corrections-4.md
+bece84250815ae45964e2710e8287735448d76f1753e4c1c873b1c01a193ed5e  e1-returning-agents.corrections.hash.txt
+830fabe720a8a949d9552d669804b3bbc25ebf074dde46385ca290b70cd4ffab  e1-returning-agents.corrections.md
+1c035f56a4f6ce28ccbacdbef64431ba99c505ac3c0a9a4f2f98167b396f5ed0  e1-returning-agents.md
+a3722924bfcfa079b679caf1db4a2e16b2a5b156f4d7cf4ad735b8989312b805  e2-floor-new-cases.md
+373c1a3e6468d03c2a3039720c3c9c6269ba1e24dcbe9cec8732f53e78298e0e  e3-recovery.corrections.hash.txt
+af2adb3e07f1b0bef6bf4f44d8d15894ef9e7c98a00ceeef02bdaae212574c29  e3-recovery.corrections.md
+09f211934541466c146bc573635fc24072b7e52117f5c2716a834bc86b5ee8c1  e3-recovery.hash.txt
+9abfcefecc3c4a92479a0dc2f181c9f8f963758e152816faeea4a32656f6a92b  e3-recovery.md
+133324f2baec3fd143b99bdaf6301f5afb48e7228cc34c933bcd44bd4d87c60c  neurips-c-kit-ladder.md
+3b6511ff1ced5cb2279839f808f65d3aabc3f1fe0fdb051d2fef34ac4b04e09a  neurips-c-prediction.hash.txt
+bd0977af551bf1102c9ce12d67db723d5394aa608cd13cd443ee69f76798cfe1  neurips-c-prediction.json
+3e0b8d62046175a64f3375f0c366548586d62f65cb5f39c5a7523ec692072eb3  neurips-c-prediction.md
+1a2b86aac0a2178bb197ef696482ef96d9584f2c0c0b1d72167010597501cca2  neurips-evaluation-protocol-fc.md
+25d998eef50fd6baf9ec33f99a4efbb015fedc6c552acf96a18d494716444f9f  neurips-heldout-protocol.md
+a8c7eb192a40906ee12c59e6839f80d240ac25bc6baec28ff33b1f50857ba792  neurips-primary-prediction-g.json
+d809f893beab1427e23305ec6d655badec5f7f0678cc4f75afceab3654d7c526  neurips-primary-prediction-g.md
+034af2dd0a0430ce825dc3b097d2c362dc48afebc38739e23cca1e8c27026d43  neurips-primary-prediction.json
+54a564660176f2430990cac51d579ee8fcbdae07ec6fb6b84c433decd4bdac5d  neurips-primary-prediction.md
+6f5b5b5f529a31a10bf4e2084d6a7dfdbf43da5fef23f0be9b990beaea04cde5  neurips-test-f-rule.hash.txt
+a9ffec015e4e81cea6fda7ec4436e7f5891cd52ecea77e96067a467e07814e4a  neurips-test-f-rule.lines.md
+1b49eaf03abfa9aec29eaa02058a065eceeee62bc9b3bbe4954a1e8a567e95ba  neurips-test-f-rule.md
