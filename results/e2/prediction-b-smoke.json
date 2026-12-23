@@ -1,0 +1,367 @@
+{
+ "file": "B",
+ "experiment": "E2",
+ "version": 1,
+ "launch": "smoke",
+ "what": "The prediction from the setup checks of one launch: k and d as slopes between the harness rows of 16 and 64 started VMs. Predictions, not measurements.",
+ "script": "analysis/floor_predict.py",
+ "file_a_sha256": "50a6f75b8f9164743eb9eaf67da4852f7e818e8f1d54540d60ab38a7da29ec34",
+ "checks_sha256": {
+  "fd2048_touch36.5scattered_guest672": "4cd4fe56b6cd6e3f582cec3fd908331bbe974aa80c038942daa49d9b13270865",
+  "fd4096_touch36.5scattered_guest672": "295afe6d35caf1461bfe2b387744d0b842815c0813315d22f983b485992fec30",
+  "fd65536_touch0.5scattered_guest672": "d5a6e7257f6261b7002f1db6b57c2b32e6349563efab03cdf4a4b21f7ad2722e",
+  "fd65536_touch12scattered_guest672": "e23855276b7be15d59e46281a79e678bddcd2ddd126a6479cc03e070f49a9bc8",
+  "fd65536_touch36.5dense_guest672": "4af666a1602d57418287ea0da358a5d35fcc84b5703dea98e6b56bce76991cd3",
+  "fd65536_touch36.5scattered_guest2048": "b922c748b4858f4484a5a645d16a744d1b9306b7a35368bd481f31a7a6141c9d",
+  "fd65536_touch36.5scattered_guest672": "39c0b71c36e7add7830746f323936f7e1cf02342e461a87f049f1d50d2efbd66",
+  "fd65536_touch73scattered_guest672": "1d1818ea56addc097a35469374ab4f155a988abd3cd248625096b8b5234ddbe9"
+ },
+ "rule": {
+  "band_low_share": 0.97,
+  "band_batch_vms": 8,
+  "band_high_share_swap_full": 1.03,
+  "k_tolerance": 0.015,
+  "swap_tolerance": 0.05,
+  "swap_full_min_share": 0.99,
+  "gate_swap_over_need": 1.15,
+  "husk_tolerance": 0.1,
+  "band_vms": "a floor cell: band_low_share * vms - band_batch_vms to vms + band_batch_vms; a swap-full cell: the same lower end to band_high_share_swap_full * vms + band_batch_vms",
+  "miss": [
+   "the stop is outside band_vms",
+   "the other thing stopped the run than kind says",
+   "k in the stop sample is outside band_k_mb",
+   "a floor cell: swap in use is outside band_swap_gib",
+   "a swap-full cell: the swap's peak (swap_peak_mb) is under swap_min_gib; a row with no peak is read by the kernel's line on whether swap was full",
+   "a run that ended with no OOM kill and with more live VMs than the upper end of band_vms: a miss on the count and on the kind"
+  ],
+  "no_stop": "a run with no stop to score (no OOM kill, at or under the upper end of band_vms; or fewer than 10 one-second samples) has the verdict no_stop. It is its own verdict, reported beside the misses, and it is never a hit",
+  "parts": "the score needs all four parts (count, kind, k, swap) for a hit in every cell, whatever counted says",
+  "stop": "live VMs in the last one-second sample before the first OOM kill"
+ },
+ "cells": [
+  {
+   "cell": "C0",
+   "counted": "no",
+   "setting": "fd65536_touch36.5scattered_guest672",
+   "memory_max_mb": 5120,
+   "swap_gib": 96,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 3.1958,
+   "d_mb": 38.829,
+   "vms": 1602.1,
+   "kind": "floor",
+   "swap_in_use_gib": 60.75,
+   "floor_vms": 1602.1,
+   "swap_full_vms": 2461.0,
+   "floor_swap_gib": 60.75,
+   "swap_over_need": 1.58,
+   "band_vms": [
+    1546.0,
+    1610.1
+   ],
+   "band_k_mb": [
+    3.1479,
+    3.2438
+   ],
+   "band_swap_gib": [
+    57.71,
+    63.79
+   ],
+   "gate": "run"
+  },
+  {
+   "cell": "H1",
+   "counted": "stop",
+   "setting": "fd2048_touch36.5scattered_guest672",
+   "memory_max_mb": 5120,
+   "swap_gib": 128,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 2.6812,
+   "d_mb": 38.842,
+   "vms": 1909.6,
+   "kind": "floor",
+   "swap_in_use_gib": 72.43,
+   "floor_vms": 1909.6,
+   "swap_full_vms": 3279.9,
+   "floor_swap_gib": 72.43,
+   "swap_over_need": 1.767,
+   "band_vms": [
+    1844.3,
+    1917.6
+   ],
+   "band_k_mb": [
+    2.641,
+    2.7215
+   ],
+   "band_swap_gib": [
+    68.81,
+    76.05
+   ],
+   "gate": "run"
+  },
+  {
+   "cell": "H3",
+   "counted": "yes",
+   "setting": "fd65536_touch12scattered_guest672",
+   "memory_max_mb": 5120,
+   "swap_gib": 32,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 3.1958,
+   "d_mb": 15.438,
+   "vms": 1602.1,
+   "kind": "floor",
+   "swap_in_use_gib": 24.15,
+   "floor_vms": 1602.1,
+   "swap_full_vms": 2033.3,
+   "floor_swap_gib": 24.15,
+   "swap_over_need": 1.325,
+   "band_vms": [
+    1546.0,
+    1610.1
+   ],
+   "band_k_mb": [
+    3.1479,
+    3.2438
+   ],
+   "band_swap_gib": [
+    22.94,
+    25.36
+   ],
+   "gate": "run"
+  },
+  {
+   "cell": "H4a",
+   "counted": "yes",
+   "setting": "fd65536_touch73scattered_guest672",
+   "memory_max_mb": 5120,
+   "swap_gib": 96,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 3.1958,
+   "d_mb": 71.642,
+   "vms": 1382.0,
+   "kind": "swap_full",
+   "swap_in_use_gib": 96.0,
+   "floor_vms": 1602.1,
+   "swap_full_vms": 1382.0,
+   "floor_swap_gib": 112.09,
+   "swap_over_need": 0.856,
+   "band_vms": [
+    1332.5,
+    1431.4
+   ],
+   "band_k_mb": [
+    3.1479,
+    3.2438
+   ],
+   "swap_min_gib": 95.04,
+   "gate": "run"
+  },
+  {
+   "cell": "H4b",
+   "counted": "yes",
+   "setting": "fd65536_touch73scattered_guest672",
+   "memory_max_mb": 5120,
+   "swap_gib": 160,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 3.1958,
+   "d_mb": 71.642,
+   "vms": 1602.1,
+   "kind": "floor",
+   "swap_in_use_gib": 112.09,
+   "floor_vms": 1602.1,
+   "swap_full_vms": 2257.7,
+   "floor_swap_gib": 112.09,
+   "swap_over_need": 1.427,
+   "band_vms": [
+    1546.0,
+    1610.1
+   ],
+   "band_k_mb": [
+    3.1479,
+    3.2438
+   ],
+   "band_swap_gib": [
+    106.48,
+    117.69
+   ],
+   "gate": "run"
+  },
+  {
+   "cell": "H4b_s128",
+   "counted": "yes",
+   "setting": "fd65536_touch73scattered_guest672",
+   "memory_max_mb": 5120,
+   "swap_gib": 128,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 3.1958,
+   "d_mb": 71.642,
+   "vms": 1602.1,
+   "kind": "floor",
+   "swap_in_use_gib": 112.09,
+   "floor_vms": 1602.1,
+   "swap_full_vms": 1819.8,
+   "floor_swap_gib": 112.09,
+   "swap_over_need": 1.142,
+   "band_vms": [
+    1546.0,
+    1610.1
+   ],
+   "band_k_mb": [
+    3.1479,
+    3.2438
+   ],
+   "band_swap_gib": [
+    106.48,
+    117.69
+   ],
+   "gate": "skip: the swap is 1.142 times what the floor needs, under 1.15"
+  },
+  {
+   "cell": "H2b",
+   "counted": "stop",
+   "setting": "fd4096_touch36.5scattered_guest672",
+   "memory_max_mb": 5120,
+   "swap_gib": 64,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 2.6979,
+   "d_mb": 38.842,
+   "vms": 1700.9,
+   "kind": "swap_full",
+   "swap_in_use_gib": 64.0,
+   "floor_vms": 1897.8,
+   "swap_full_vms": 1700.9,
+   "floor_swap_gib": 71.98,
+   "swap_over_need": 0.889,
+   "band_vms": [
+    1641.9,
+    1760.0
+   ],
+   "band_k_mb": [
+    2.6574,
+    2.7384
+   ],
+   "swap_min_gib": 63.36,
+   "gate": "run"
+  },
+  {
+   "cell": "H6",
+   "counted": "stop",
+   "setting": "fd65536_touch36.5scattered_guest672",
+   "memory_max_mb": 2560,
+   "swap_gib": 48,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 3.1958,
+   "d_mb": 38.829,
+   "vms": 801.0,
+   "kind": "floor",
+   "swap_in_use_gib": 30.37,
+   "floor_vms": 801.0,
+   "swap_full_vms": 1230.5,
+   "floor_swap_gib": 30.37,
+   "swap_over_need": 1.58,
+   "band_vms": [
+    769.0,
+    809.0
+   ],
+   "band_k_mb": [
+    3.1479,
+    3.2438
+   ],
+   "band_swap_gib": [
+    28.86,
+    31.89
+   ],
+   "gate": "run"
+  },
+  {
+   "cell": "X2",
+   "counted": "yes",
+   "setting": "fd65536_touch0.5scattered_guest672",
+   "memory_max_mb": 2560,
+   "swap_gib": 8,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 2.3667,
+   "d_mb": 2.921,
+   "vms": 1081.7,
+   "kind": "floor",
+   "swap_in_use_gib": 3.09,
+   "floor_vms": 1081.7,
+   "swap_full_vms": 2033.5,
+   "floor_swap_gib": 3.09,
+   "swap_over_need": 2.593,
+   "band_vms": [
+    1041.2,
+    1089.7
+   ],
+   "band_k_mb": [
+    2.3312,
+    2.4022
+   ],
+   "band_swap_gib": [
+    2.93,
+    3.24
+   ],
+   "gate": "run"
+  },
+  {
+   "cell": "X1",
+   "counted": "yes",
+   "setting": "fd65536_touch36.5dense_guest672",
+   "memory_max_mb": 2560,
+   "swap_gib": 96,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 1.3875,
+   "d_mb": 38.163,
+   "vms": 1845.0,
+   "kind": "floor",
+   "swap_in_use_gib": 68.76,
+   "floor_vms": 1845.0,
+   "swap_full_vms": 2550.3,
+   "floor_swap_gib": 68.76,
+   "swap_over_need": 1.396,
+   "band_vms": [
+    1781.7,
+    1853.0
+   ],
+   "band_k_mb": [
+    1.3667,
+    1.4083
+   ],
+   "band_swap_gib": [
+    65.32,
+    72.2
+   ],
+   "gate": "run"
+  },
+  {
+   "cell": "G1",
+   "counted": "coarse",
+   "setting": "fd65536_touch36.5scattered_guest2048",
+   "memory_max_mb": 5120,
+   "swap_gib": 48,
+   "d_source": "harness rows of the setup check",
+   "k_mb": 8.8521,
+   "d_mb": 45.546,
+   "vms": 578.4,
+   "kind": "floor",
+   "swap_in_use_gib": 25.73,
+   "floor_vms": 578.4,
+   "swap_full_vms": 997.7,
+   "floor_swap_gib": 25.73,
+   "swap_over_need": 1.866,
+   "band_vms": [
+    553.0,
+    586.4
+   ],
+   "band_k_mb": [
+    8.7193,
+    8.9849
+   ],
+   "band_swap_gib": [
+    24.44,
+    27.01
+   ],
+   "gate": "run"
+  }
+ ]
+}
