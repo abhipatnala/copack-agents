@@ -91,9 +91,13 @@ In `score.csv`:
 - `verdict` is `hit`, `miss`, `no_stop`, `not_run`, `gated` or `not_scored`.
   `why` gives the reason for a miss, a gate or a line that is not scored.
 
-Units are in the column names: `_mb` is MiB, `_gb` and `_gib` are GiB, `_vms`
-is a count of VMs, `_ms` is milliseconds, `_s` and `seconds` are seconds, and
-`_utc` is a time in UTC. An empty cell means that the line has no such value.
+Units are in the column names: `_mb` is MiB, `_gb` and `_gib` are GiB, `_kb`
+is KiB, `_vms` is a count of VMs, `_ms` is milliseconds, `_s` and `seconds`
+are seconds, and `_utc` is a time in UTC. Three columns of a check file do not
+follow the last part of their name alone: `freeze_mb_s` is MiB for each second,
+`ssd_mb_per_freeze` is MiB for each freeze, and `thp_kb` is the growth of
+transparent huge pages in KiB. An empty cell means that the line has no such
+value.
 
 ## What is not scored, and why
 
@@ -105,9 +109,12 @@ is a count of VMs, `_ms` is milliseconds, `_s` and `seconds` are seconds, and
   against file A. Against file B it is `gated`: by each launch's own setup
   check, 128 GiB of swap is under 1.15 times what the floor needs.
 - **K0 to K4.** Nothing scores the control cells. File A gives one number for
-  them: the kernel memory of a parked husk, 0.9771 MiB for each VM, without
-  its pager. That number has no measured counterpart here, because the rows
-  hold the husk and its pager together.
+  them, in its key `control.husk`: `k_mb` is 0.9771 MiB, and `what` is
+  "host-kernel memory for each parked VM of the husk control at 65,536 open
+  files: k without the two page tables". The number is built as the k of a
+  live VM less its two page tables, so the pager is not in it. It has no
+  measured counterpart here, because the rows hold the husk and its pager
+  together.
 - **The K launches' C0.** Each K launch has one line, C0 against file A. No
   line reads the files B of `k1`, `k2` and `smoke`. They are here so that a
   reader can check the hash in each row.
