@@ -832,6 +832,11 @@ class DriverOnTheStandInVm(unittest.TestCase):
             self.out_passes_the_leak_rule(run)
             note = e3.read_json(run.data / "golden" / e3.GOLDEN_SLOT_FILE)
             self.assertEqual(note, {"vsock": str(run.data / "work" / "slot" / "vsock.sock")})
+            # The driver's log names the pinned path once, cleaned as a row's text is.
+            said = [ln for ln in run.text.splitlines() if ln.startswith("golden snapshot:")]
+            print(f"RESULT golden slot, the driver's line: {said}", file=sys.stderr)
+            pinned = "/".join(["work", "slot", "vsock.sock"])
+            self.assertEqual(said, [f"golden snapshot: it pins its vsock at {pinned} in <data>"])
             # A second run on the same --data takes the golden as it is, at the path it pins.
             first = run.out
             run.out = d / "out2"
@@ -1874,6 +1879,76 @@ class Verdict(unittest.TestCase):
         self.assertEqual(got, {name: want for name, (_, want) in envs.items()})
         found = [pid for pid, _ in e3.tagged_pids(tag)]
         self.assertEqual(found, [procs["its own"].pid], "the search by tag takes only the whole entry")
+
+    def test_a_failed_builds_file_keeps_each_line_whole(self) -> None:
+        # A refusal of Firecracker v1.11.0 to load a snapshot, as the coordinator raises it: the chain
+        # of Firecracker's own messages, 330 characters. Its cause is after character 170.
+        body = ('{"fault_message":"Load snapshot error: Failed to restore from snapshot: Failed to build '
+                'microVM from snapshot: Failed to restore MMIO device: Failed to restore devices: '
+                'VsockUnixBackend: Error binding to the host-side Unix socket: No such file or directory '
+                '(os error 2)"}')
+        real = f"RuntimeError: Firecracker PUT /snapshot/load failed (400): {body}"
+        root = "/" + "srv"   # no folder of the deny list, so that only the path rule acts
+
+        def under(*parts: str) -> str:   # a path under root, made from parts so that no line holds one
+            return "/".join([root, *parts])
+
+        far = ("OSError: the pager could not open " + under("e3", "data", "t", "c02-t0001", "snapshots", "a001",
+                                                            "mem.delta")
+               + " nor reach " + under("e3", "sock", "c02-t0001", "a001", "vsock.sock") + " while it asked "
+               + ".".join(["10", "1", "2", "3"]) + " for its page table; "
+               + " ".join(f"step{n} of the rest of the message" for n in range(1, 13)) + " LAST")
+        refused = ["RuntimeError: cannot send to a user" + "@" + "example of the run, " + "word " * 40,
+                   "RuntimeError: cannot open " + under("e3", "a b", "c") + " and so on, " + "word " * 40]
+        word = "E" + "x" * 170 + "Z"
+        eio_body = ('{"fault_message":"Load snapshot error: Failed to restore from snapshot: Failed to build '
+                    'microVM from snapshot: Failed to read the memory file: Input/output error (os error 5)"}')
+        eio = "RuntimeError: Firecracker PUT snapshot_load failed (400): " + eio_body
+        eio_raw = "RuntimeError: Firecracker PUT /" + "snapshot/load failed (400): " + eio_body
+        eio_path = eio_raw.replace("the memory file", "the memory file " + under("e3", "data", "golden", "mem"))
+        self.assertEqual((len(real), len(far) > 400, len(word)), (330, True, 172))
+        with SCRATCH.case("e3_build_error_whole") as d:
+            (d / "out" / e3.HOST_ONLY / "trials" / "c01-t0001").mkdir(parents=True)
+            tdir = d / "out" / "trials" / "c01-t0001"
+            e3.make_trial_dir(tdir)
+            driver = e3.Driver(d / "out", {"run_id": f"r{os.getpid()}", "options": {
+                "standin_vm": "x", "cgroup_name": "c", "data": under("e3", "data"), "sockets_dir": under("e3", "sock")}})
+            kept = {}
+            for name, line in (("real", real), ("far", far), ("refused 1", refused[0]), ("refused 2", refused[1]),
+                               ("word", word), ("eio", eio_raw), ("eio with a path", eio_path)):
+                (d / "out" / e3.HOST_ONLY / "trials" / "c01-t0001" / "child-build.log").write_text(
+                    "Traceback (most recent call last):\n" + line + "\n")
+                driver.keep_build_error(tdir, "c01-t0001", 1)
+                got = e3.read_json(tdir / e3.BUILD_ERROR_FILE)
+                leak_check.check_tree(got, where=name)
+                kept[name] = got["lines"][-1]
+            print(f"RESULT a failed build's file, each last line: "
+                  f"{ {k: (len(v), v[-60:]) for k, v in kept.items()} }", file=sys.stderr)
+        # The real line: whole, with Firecracker's last cause and no path.
+        self.assertEqual(kept["real"], f"RuntimeError: Firecracker PUT snapshot_load failed (400): {body}")
+        # A fault whose text holds a slash that is no path (S8): kept whole. With a host path in it: refused whole.
+        self.assertEqual(kept["eio"], eio)
+        self.assertEqual(kept["eio with a path"], leak_check.REDACTED)
+        self.assertIn("VsockUnixBackend: Error binding to the host-side Unix socket: No such file or directory "
+                      "(os error 2)", kept["real"])
+        # A line of more than 400 characters with two paths and an address: whole, and none of them in it.
+        self.assertTrue(kept["far"].endswith(" LAST") and len(kept["far"]) > 300, kept["far"])
+        self.assertEqual(kept["far"].count("<path>"), 2)
+        self.assertIn("<ip>", kept["far"])
+        self.assertNotIn("/", kept["far"])
+        self.assertNotIn(".".join(["10", "1", "2", "3"]), kept["far"])
+        # A line that the rule refuses whole is still the one fixed token.
+        self.assertEqual((kept["refused 1"], kept["refused 2"]), (leak_check.REDACTED, leak_check.REDACTED))
+        # One unbroken word of more than 160 characters: whole.
+        self.assertEqual(kept["word"], word)
+        # On a line of 160 characters or less the whole-line rule is the row's rule, step by step.
+        opts, out = {"data": under("e3", "data"), "sockets_dir": under("e3", "sock")}, Path(under("e3", "out"))
+        # (A line that names a Firecracker API call differs on purpose: the call is named without its slash.)
+        for text in (real[40:150], far[:160], refused[0][:160], refused[1][:120], word[:160], "CAP_OK:100/100 ok",
+                     "a " + "/" + "tmp" + "/x", "ratio 0.12345678912 of " + under("a", "b"), "line\x00two\nthree"):
+            self.assertEqual(e3.clean_whole_text(text, opts, out), e3.clean_text(text, opts, out), text)
+        # A row's free text keeps its cut at 160 characters.
+        self.assertEqual(len(e3.clean_text(real, opts, out)), leak_check.MAX_FREE_TEXT)
 
     def test_two_empty_boot_ids_are_not_one_boot(self) -> None:
         self.assertFalse(e3.same_boot("", ""))
