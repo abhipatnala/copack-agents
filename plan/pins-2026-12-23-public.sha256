@@ -17,6 +17,7 @@
 #   <cloud-resource>  the id of a cloud resource
 #   <local-file>      a part of a host name in a web address
 # No other byte differs, and no line is added or removed.
+# The public copies of the .hash.txt records list the sums of the original files, which pins-2026-12-23.sha256 pins, so a reader checks each public copy against this file only.
 # The copies are published later. A reader checks each sum against the
 # published copy of the same name: sha256sum <file name>
 # Each line below: <sha256>, two blanks, <file name>. Sorted by name.
