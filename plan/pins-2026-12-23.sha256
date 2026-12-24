@@ -1,10 +1,16 @@
 # SHA-256 sums of the plan and prediction files that the paid launches of
 # experiments E1 and E3 and of test C (the eviction-order test) rest on.
-# 29 of the 35 lines were written before those launches. The six lines of
+# 29 of the 35 lines are in this list's first commit, of 09:44 UTC on
+# 2026-12-23. The six lines of
 # e1-returning-agents.corrections-5, -6 and -7 (three later corrections of
 # E1's plan, each with its hash record) were added on the same day,
 # 2026-12-23, each pair in a commit of its own. By its record, each
 # correction was written before E1's first launch read its 16-VM check.
+# Correction of 2026-12-24: an earlier form of this header said that the 29
+# lines 'were written before those launches'. That was not exact. E1's gate
+# launch and E3's first smoke ran on 2026-12-22, before this list was made.
+# The gate launch was refused before its first row, and the smoke ran to its
+# end. This correction changes no sum.
 # The files themselves are published later. A reader checks each sum
 # against the published file of the same name: sha256sum <file name>
 # Each line below: <sha256>, two blanks, <file name>. Sorted by name.

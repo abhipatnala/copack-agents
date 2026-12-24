@@ -1,8 +1,12 @@
 # SHA-256 sums of the public copies of the plan and prediction files that the
 # paid launches of experiments E1 and E3 and of test C (the eviction-order
-# test) rest on. 29 of the 35 lines were written before those launches. The
+# test) rest on. 29 of the 35 lines are in this list's first commit, of 10:10
+# UTC on 2026-12-23. The
 # six lines of e1-returning-agents.corrections-5, -6 and -7 were added on the
 # same day, 2026-12-23, in three later commits: see pins-2026-12-23.sha256.
+# Correction of 2026-12-24: an earlier form of this header said that the 29
+# lines 'were written before those launches'. That was not exact: see the
+# correction in pins-2026-12-23.sha256. This correction changes no sum.
 # The sums of the original files are in pins-2026-12-23.sha256, beside this
 # file. The original files hold private text of the machine and of the work
 # process that made them, so the public copies are published in their place.

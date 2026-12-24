@@ -15,7 +15,7 @@
 # files, not of public copies. A reader checks each public copy against
 # this file only.
 # The lists of 2026-12-23, pins-2026-12-23.sha256 and
-# pins-2026-12-23-public.sha256, are unchanged. No file is in both pairs.
+# pins-2026-12-23-public.sha256, keep their 35 sums. No file is in both pairs.
 # The copies are published later. A reader checks each sum against the
 # published copy of the same name: sha256sum <file name>
 # Each line below: <sha256>, two blanks, <file name>. Sorted by name.
