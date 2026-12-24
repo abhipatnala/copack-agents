@@ -1,0 +1,27 @@
+# SHA-256 sums of four more plan files, hashed on 2026-12-24:
+#   neurips-numbers-choices.md
+#       the list of the numbers command's rules and analysis choices
+#   neurips-numbers-choices.hash.txt
+#       the hash record of that list
+#   neurips-test-f-rule.readings-1.md
+#       the note of readings to test F's rule
+#   neurips-test-f-rule.readings-1.hash.txt
+#       the hash record of that note
+# The times, from the two hash records only: the list's sum was taken at
+# 08:33:10 UTC and the note's sum at 08:36:07 UTC on 2026-12-24. The list's
+# record starts at 08:32:23 and ends at 08:33:30 UTC. The note's record
+# starts at 08:35:30 and ends at 08:36:15 UTC. The sums of the two records
+# were taken after those times, on the same day.
+# Each record holds a listing of the result folders at its time. By those
+# listings, the four files were hashed after E1's gate launch and E3's first
+# smoke of 2026-12-22, and before any repeat of E1 (r1 to r3) and any boot
+# of test F.
+# The lists of 2026-12-23, pins-2026-12-23.sha256 and
+# pins-2026-12-23-public.sha256, are unchanged. No file is in both pairs.
+# The files themselves are published later. A reader checks each sum
+# against the published file of the same name: sha256sum <file name>
+# Each line below: <sha256>, two blanks, <file name>. Sorted by name.
+4ed211ddeafba322e568f91f2ccb1eaad0239f0c242237310c2d7c4451a158a8  neurips-numbers-choices.hash.txt
+5a9e815dc79ea10ac13d4cce8b4b0d1d7241090216aa90926357531faea92dc7  neurips-numbers-choices.md
+67ccf6e8e4b2296f4d80bca2d48cbfc6dd6bed6536cbc6c7e59cf09931ecdb20  neurips-test-f-rule.readings-1.hash.txt
+744ab0b681975356ec4b8033764912b0590f00924330839146f90ae9d97f1060  neurips-test-f-rule.readings-1.md

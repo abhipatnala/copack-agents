@@ -1,0 +1,25 @@
+# SHA-256 sums of the public copies of four more plan files, hashed on
+# 2026-12-24: the list of the numbers command's rules and analysis choices
+# (neurips-numbers-choices.md), the note of readings to test F's rule
+# (neurips-test-f-rule.readings-1.md), and the hash record of each.
+# The sums of the original files, and the times from the hash records, are
+# in pins-2026-12-24.sha256, beside this file. The original files hold
+# private text of the work process that made them, so the public copies are
+# published in their place.
+# All 4 copies differ from their originals only in strings that are replaced
+# by one of these placeholders, 130 strings in all:
+#   <work-trace>      a word or an id of the authors' work process
+#   <abs-path>        an absolute path of a file or a folder
+# No other byte differs, and no line is added or removed.
+# The public copies of the two .hash.txt records list sums of original
+# files, not of public copies. A reader checks each public copy against
+# this file only.
+# The lists of 2026-12-23, pins-2026-12-23.sha256 and
+# pins-2026-12-23-public.sha256, are unchanged. No file is in both pairs.
+# The copies are published later. A reader checks each sum against the
+# published copy of the same name: sha256sum <file name>
+# Each line below: <sha256>, two blanks, <file name>. Sorted by name.
+f5351cb405dbc3ca01637e64775cc7ce6a7012a09e7587f98e3b3e3aca8d3113  neurips-numbers-choices.hash.txt
+b21628d353dad0e351cf6ef2d13afb1dc066f416b727e6c4aa5efcce6101b4bc  neurips-numbers-choices.md
+0d04475fbde87c314df4a5cf85c9b6770ee90729620de5116c7459841749e11c  neurips-test-f-rule.readings-1.hash.txt
+146dab8eb1ddad2c135928d00b2d81fc9ae5c94c7d395c90603d69aa6bd60938  neurips-test-f-rule.readings-1.md
