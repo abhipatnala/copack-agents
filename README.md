@@ -24,21 +24,22 @@ copack-agents demo --fast
 ```
 
 > **Papers & Datasets**
-> - **Paper 1 (`v0.0.1`, *Freeze and Exit: Parking Idle Agent MicroVMs Beside a Local LLM Server*):** [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [arXiv bundle](paper/arxiv/main.tex) | [v0.0.1 report](paper-v0.0.1/main.pdf) | [AWS pilots](results/aws-pilots/))
+> - **Paper 1 (`v0.0.1`, *CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents*):** [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf) ([LaTeX](paper-v0.0.1/main.tex) | [GCP results](results/))
 > - **Paper 2 (`v0.0.2`, *Elastic Unified-Memory Co-Packing*):** [paper2/main.pdf](paper2/main.pdf) ([LaTeX](paper2/main.tex) | [BibTeX](paper2/references.bib) | [DGX Spark dataset](results/paper2_dgx_spark/))
+> - **IEEE *Freeze and Exit* manuscript & pilots:** [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [arXiv bundle](paper/arxiv/main.tex) | [pilot logs](results/aws-pilots/))
 > - **Guides:** [Replication Guide](docs/REPLICATION_GUIDE.md) &middot; [Kits and their code versions](docs/kits.md)
 
 ---
 
 ## What Changed from `v0.0.1` → `v0.0.2`
 
-| Dimension | `v0.0.1` (Paper 1: *Freeze and Exit*) | `v0.0.2` (Paper 2: *Elastic Unified-Memory Co-Packing*) |
+| Dimension | `v0.0.1` (Paper 1, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695)) | `v0.0.2` (Paper 2: *Elastic Unified-Memory Co-Packing*) |
 |---|---|---|
-| **Host RAM boundary** | Static RAM split between Firecracker sandboxes and `vLLM`'s fixed CPU KV tier | **Bidirectional elastic shared pool:** `BudgetSHM` v2 seqlock + `ElasticMemoryOrchestrator` two-phase shrink-before-grow protocol + `ElasticSlabPool` (`mmap`/`munmap` slabs) + `effective_working_bytes` stripping dead cgroup v2 `inactive_file` |
-| **KV eviction & NVMe tier** | Single-tier `auto_belady` / `phase_eta_v1` over write-through `fs` tier | **Tier-specialized hierarchy:** `COPACK_TIER1_POLICY_MODE=low_queue` on the small Tier-1 DMA gateway (fixes Two-Tier Policy Inversion), workload-adaptive `auto_belady_v2` + QoS classes on Tier-2, proactive `PHASE_CLOSED` slab reaping + sparse compaction, and write-on-evict `ExclusiveDiskSpillStore` (`POSIX_FADV_DONTNEED` default on Linux) |
+| **Host RAM boundary** | Static RAM split between Firecracker/delta sandboxes and `vLLM`'s startup-pinned CPU KV tier | **Bidirectional elastic shared pool:** `BudgetSHM` v2 seqlock + `ElasticMemoryOrchestrator` two-phase shrink-before-grow protocol + `ElasticSlabPool` (`mmap`/`munmap` slabs) + `effective_working_bytes` stripping dead cgroup v2 `inactive_file` |
+| **KV eviction & NVMe tier** | Single-tier `auto_belady` over write-through `fs` tier | **Tier-specialized hierarchy:** `COPACK_TIER1_POLICY_MODE=low_queue` on the small Tier-1 DMA gateway (fixes Two-Tier Policy Inversion), workload-adaptive `auto_belady_v2` + QoS classes on Tier-2, proactive `PHASE_CLOSED` slab reaping + sparse compaction, and write-on-evict `ExclusiveDiskSpillStore` (`POSIX_FADV_DONTNEED` default on Linux) |
 | **Request pacing (`QueuePacingGate`)** | Removed active-agent SLA concurrency cap so CoPack never caps running agents; static deadline key (`vft`) only | **Zero active-agent cap** (all `N` agent sandboxes remain live/running concurrently). Adds `QueuePacingGate` (smooth WFQ pacing on in-flight *LLM HTTP calls* only, with reserved `HIGH` QoS lanes + `BATCH` wait-credit aging) to prevent `192–512` simultaneous prefills from swamping `vLLM`'s internal queue; also benchmarked against pure unpaced elastic RAM (`--pacing-max-inflight 0`) |
-| **Models & inference engines** | `vLLM 0.35.0` text-only coding agents | Engine-agnostic `copackd` OpenAI reverse proxy, multimodal VLM prompt/image token estimator, and `VLLMAdapter` / `SGLangAdapter` / `LlamaCppAdapter` / `GenericOpenAIAdapter` (`TP = 1` unified-memory workstations) |
-| **Hardware validation** | AWS `c5d.metal` / `g4dn.metal` / `g6.8xlarge` pilots + KV simulator | Live **NVIDIA DGX Spark (`GB10`, 121 GiB unified memory, `0 B` swap)** across `7B` FP8, `32B` FP8, `7B` VLM, `N = 32..512`, and open-loop Poisson steady state |
+| **Models & inference engines** | `vLLM 0.35.0` text-only coding agents (`Qwen2.5-Coder-7B` / `14B-AWQ`) | Engine-agnostic `copackd` OpenAI reverse proxy, multimodal VLM prompt/image token estimator, and `VLLMAdapter` / `SGLangAdapter` / `LlamaCppAdapter` / `GenericOpenAIAdapter` (`TP = 1` unified-memory workstations) |
+| **Hardware validation** | **GCP (`n2-standard-32` Firecracker KVM density + `g2-standard-8`/`12` NVIDIA L4 24 GiB live `vLLM` co-location)** | Live **NVIDIA DGX Spark (`GB10`, 121 GiB unified memory, `0 B` swap)** across `7B` FP8, `32B` FP8, `7B` VLM, `N = 32..512`, and open-loop Poisson steady state |
 
 ---
 
@@ -63,11 +64,11 @@ Every row compares **strictly matched total host RAM pools** (sandbox cgroup `me
 
 ---
 
-## Paper 1 Overview (*Freeze and Exit*, `v0.0.1`)
+## *Freeze and Exit* Manuscript Overview (`paper/`)
 
-**`copack-agents`** began as the code and data of Paper 1 (*Freeze and Exit: Parking Idle Agent MicroVMs Beside a Local LLM Server*, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695)). That paper asks where the plain way to pack idle agent sandboxes on a Linux host stops, and why more swap stops helping.
+In addition to `v0.0.1` ([arXiv:2612.35695](https://arxiv.org/abs/2612.35695), [paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf)) and `v0.0.2` ([paper2/main.pdf](paper2/main.pdf)), this repository also contains the code and pilot data of the *Freeze and Exit: Parking Idle Agent MicroVMs Beside a Local LLM Server* manuscript ([paper/main.pdf](paper/main.pdf)). That paper asks where the plain way to pack idle agent sandboxes on a Linux host stops, and why more swap stops helping.
 
-The plain way keeps each Firecracker microVM alive and lets Linux swap its memory out. The answer is a floor of host-kernel memory that swap leaves in RAM for each live VM: the memory limit divided by that memory is where swap stops adding VMs. A short check of `16` VMs, made before the runs at the paper's setting, put that stop at `1,566` live VMs, and the runs with enough swap then stopped at `1,568` to `1,584` ([part 1 of the results](#1-idle-microvms-under-swap-the-kernel-memory-floor-c5dmetal)). Then the paper describes CoPack, which *freezes* an idle microVM: it ends the VM process and keeps the pages that the guest wrote as a delta over one base image. One run created `2,048` sandboxes, its target and not a limit that it found: `95` live and `1,953` frozen. The VM process ends before the new pages are committed, and the paper says what a failure or a crash then loses ([part 2](#2-the-freeze-under-the-same-limit-c5dmetal)). A table of agent phases connects the sandboxes to the KV cache of the LLM server. The Paper 1 measurements are pilots on AWS and a study in a simulator ([Results](#results-pilots-on-aws-and-a-simulator)).
+The plain way keeps each Firecracker microVM alive and lets Linux swap its memory out. The answer is a floor of host-kernel memory that swap leaves in RAM for each live VM: the memory limit divided by that memory is where swap stops adding VMs. A short check of `16` VMs, made before the runs at the paper's setting, put that stop at `1,566` live VMs, and the runs with enough swap then stopped at `1,568` to `1,584` ([part 1 of the results](#1-idle-microvms-under-swap-the-kernel-memory-floor-c5dmetal)). Then the paper describes CoPack, which *freezes* an idle microVM: it ends the VM process and keeps the pages that the guest wrote as a delta over one base image. One run created `2,048` sandboxes, its target and not a limit that it found: `95` live and `1,953` frozen. The VM process ends before the new pages are committed, and the paper says what a failure or a crash then loses ([part 2](#2-the-freeze-under-the-same-limit-c5dmetal)). A table of agent phases connects the sandboxes to the KV cache of the LLM server. Its measurements are pilots on AWS and a study in a simulator ([Results](#results-pilots-on-aws-and-a-simulator)).
 
 The code combines a zero-swap Firecracker microVM memory coordinator, four small C11 memory/paging helpers, a lock-free shared-memory phase table, an out-of-tree `vLLM 0.35.0` KV-cache eviction plugin, a deadline key for `vLLM`'s request queue (label `vft` in code and result rows), and (in `v0.0.2`) elastic `mmap`/`munmap` Tier-2 KV slabs, `BudgetSHM` two-phase memory conservation, smooth WFQ `QueuePacingGate`, and the `copackd` OpenAI proxy. The package version is `0.0.2`.
 
