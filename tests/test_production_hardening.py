@@ -836,7 +836,9 @@ class TestMultimodalGeneralAdaptersAndCopackd(unittest.TestCase):
 
                     pshm.set_agent("vlm_agent_1", PHASE_CLOSED, ts=time.monotonic())
                     deadline = time.monotonic() + 2.0
-                    while time.monotonic() < deadline and pool.active_slab_count > 0:
+                    while time.monotonic() < deadline and (
+                        pool.active_slab_count > 0 or pool.reaped_slabs_released < 1
+                    ):
                         time.sleep(0.03)
 
                     self.assertEqual(pool.active_slab_count, 0)
