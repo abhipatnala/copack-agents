@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import csv
 import json
-import math
 from html import escape
 from pathlib import Path
 from typing import Any
@@ -71,7 +70,7 @@ def _text(
     x: float,
     y: float,
     txt: str,
-    size: int = 11,
+    size: float = 11,
     weight: str = "400",
     fill: str = TEXT,
     anchor: str = "start",
@@ -172,41 +171,40 @@ def _downsample(rows: list[dict[str, str]], max_pts: int = 240) -> list[dict[str
 # Figure 1: Paper 2 Elastic Unified-Memory Architecture Diagram
 # =============================================================================
 def gen_fig1_architecture() -> Path:
-    w, h = 920, 410
+    w, h = 920, 412
     s = _svg_open(w, h, "CoPack-Agents v0.0.2 Elastic Unified-Memory Architecture")
 
     # Title banner
-    s.append(_text(w / 2, 22, "CoPack-Agents (v0.0.2): Elastic Unified-Memory Co-Packing Architecture (TP=1)", 13, "700", NAVY, "middle"))
-    s.append(_text(w / 2, 38, "Single-node unified memory (DGX Spark / Strix Halo / Apple Silicon): bidirectional mmap/munmap slab swapping + lifecycle-aware admission", 10, "400", MUTED, "middle"))
+    s.append(_text(w / 2, 22, "CoPack (CoPack-Agents v0.0.2): Elastic Unified-Memory Co-Packing Architecture (TP=1)", 12.8, "700", NAVY, "middle"))
+    s.append(_text(w / 2, 38, "Single-node unified memory (evaluated on Linux DGX Spark + vLLM 0.35.0): bidirectional mmap/munmap slab swapping + lifecycle-aware admission", 9.6, "400", MUTED, "middle"))
 
     # Top: Agent Fleet & copackd Admission Proxy
     s.append(_rect(24, 52, 872, 66, "#F1F5F9", NAVY, 1.3, 7))
-    s.append(_text(38, 70, "AI Agent Fleet (Coding, GUI/VLM, RAG, Stateless API)  -->  copackd OpenAI Proxy & Smooth WFQ QueuePacingGate", 11, "700", NAVY))
-    # Sub-boxes inside top plane
+    s.append(_text(38, 70, "AI Agent Fleet (Coding, GUI/VLM, RAG, Stateless API)  -->  copackd OpenAI Proxy & Smooth-WFQ QueuePacingGate", 10.8, "700", NAVY))
     boxes_top = [
-        (38, 78, 195, 32, "#EFF6FF", BLUE, "QoS Lanes (HIGH / NORMAL / BATCH)", "Reserved HIGH slots + warm-KV first"),
-        (246, 78, 210, 32, "#ECFDF5", TEAL, "Smooth WFQ Wait-Credit Aging", "Bounds BATCH tail without cliff jumps"),
-        (469, 78, 200, 32, "#FFFBEB", AMBER, "Multimodal + Lifecycle Tracker", "Base64-free token est. + idle TTL reap"),
-        (682, 78, 200, 32, "#F5F3FF", PURPLE, "Pluggable Engine Adapters", "vLLM / SGLang / llama.cpp + cache_salt"),
+        (38, 78, 195, 32, "#EFF6FF", BLUE, "QoS Bands (HIGH / NORMAL / BATCH)", "Reserved HIGH + batch_headroom"),
+        (246, 78, 210, 32, "#ECFDF5", TEAL, "Smooth WFQ Wait-Credit Aging", "Band promotion + continuous credit_s"),
+        (469, 78, 200, 32, "#FFFBEB", AMBER, "Multimodal + Lifecycle Tracker", "85/512/1024 ViT est. + idle TTL reap"),
+        (682, 78, 200, 32, "#F5F3FF", PURPLE, "Engine Adapters (vLLM Live)", "SGLang / llama.cpp unit-tested only"),
     ]
     for bx, by, bw, bh, bg, st, t1, t2 in boxes_top:
         s.append(_rect(bx, by, bw, bh, bg, st, 1.0, 5))
-        s.append(_text(bx + bw / 2, by + 13, t1, 9, "700", TEXT, "middle"))
-        s.append(_text(bx + bw / 2, by + 25, t2, 8, "400", MUTED, "middle"))
+        s.append(_text(bx + bw / 2, by + 13, t1, 8.8, "700", TEXT, "middle"))
+        s.append(_text(bx + bw / 2, by + 25, t2, 7.8, "400", MUTED, "middle"))
 
     # Middle Left: Sandbox Memory Pool
     s.append(_rect(24, 146, 286, 178, "#F8FAFC", BLUE, 1.4, 7))
     s.append(_text(167, 165, "Sandbox Memory Pool", 11, "700", BLUE, "middle"))
-    s.append(_text(167, 179, "SandboxMemoryDriver (cgroup v2 / POSIX)", 9, "600", MUTED, "middle"))
+    s.append(_text(167, 179, "CgroupV2Controller (POSIX driver unit-tested)", 8.6, "600", MUTED, "middle"))
 
     s.append(_rect(38, 190, 258, 44, "#FFFFFF", "#CBD5E1", 1.0, 5))
-    s.append(_text(167, 206, "Zero-Swap Sandboxes (Firecracker / Process)", 9, "700", TEXT, "middle"))
-    s.append(_text(167, 219, "effective_working_bytes (strips clean inactive_file)", 8, "400", MUTED, "middle"))
-    s.append(_text(167, 229, "Linux PSI + waiting_admitters pressure telemetry", 8, "400", MUTED, "middle"))
+    s.append(_text(167, 206, "Zero-Swap OS Process Sandboxes", 9, "700", TEXT, "middle"))
+    s.append(_text(167, 219, "M_eff strips inactive_file + slab_reclaimable", 7.9, "400", MUTED, "middle"))
+    s.append(_text(167, 229, "Linux PSI + waiting_admitters pressure telemetry", 7.9, "400", MUTED, "middle"))
 
     s.append(_rect(38, 244, 258, 34, "#EFF6FF", BLUE, 1.0, 5))
     s.append(_text(167, 258, "Dynamic memory.max Ceiling", 9, "700", BLUE, "middle"))
-    s.append(_text(167, 270, "pre_shrink_hook freezes IDLE before tightening", 8, "400", MUTED, "middle"))
+    s.append(_text(167, 270, "pre_shrink_hook freezes IDLE + memory.reclaim", 7.9, "400", MUTED, "middle"))
 
     s.append(_rect(38, 286, 258, 28, "#FFFFFF", LIGHT_SLATE, 0.9, 5))
     s.append(_text(167, 303, "destroy_agent() -> authoritative PHASE_CLOSED", 8.5, "600", NAVY, "middle"))
@@ -218,17 +216,17 @@ def gen_fig1_architecture() -> Path:
     s.append(_rect(338, 176, 208, 42, "#FFFFFF", AMBER, 1.0, 5))
     s.append(_text(442, 191, "PhaseMapSHM (256 KiB Seqlock)", 9, "700", TEXT, "middle"))
     s.append(_text(442, 204, "CLOSED | IDLE | THINKING | ACTING + QoS", 8, "400", MUTED, "middle"))
-    s.append(_text(442, 214, "Stale-slot reclaim + bounded closed history", 7.8, "400", MUTED, "middle"))
+    s.append(_text(442, 214, "Stale-slot reclaim + bounded closed history", 7.7, "400", MUTED, "middle"))
 
     s.append(_rect(338, 225, 208, 44, "#FFFFFF", TEAL, 1.1, 5))
     s.append(_text(442, 240, "BudgetSHM v2 (256 B Dual-Cacheline)", 9, "700", TEAL, "middle"))
-    s.append(_text(442, 253, "L0: target_kv + req_seq | L1: acked + alloc_kv", 7.8, "400", MUTED, "middle"))
-    s.append(_text(442, 263, "TP=1 PID ownership guard + 64-bit slabs", 7.8, "400", MUTED, "middle"))
+    s.append(_text(442, 253, "L0: req_seq, target_kv | L1: acked, slab_size", 7.6, "400", MUTED, "middle"))
+    s.append(_text(442, 263, "L1: alloc_kv, kv_pid (TP=1 guard), drain_us", 7.6, "400", MUTED, "middle"))
 
     s.append(_rect(338, 276, 208, 40, "#FEF3C7", AMBER, 1.0, 5))
     s.append(_text(442, 291, "ElasticMemoryOrchestrator", 9, "700", "#92400E", "middle"))
     s.append(_text(442, 303, "Two-phase shrink-before-grow conservation", 8, "400", TEXT, "middle"))
-    s.append(_text(442, 312, "Proportional multi-slab burst (max_step=8)", 7.8, "400", MUTED, "middle"))
+    s.append(_text(442, 312, "Proportional burst (max_step=8) + rollback", 7.7, "400", MUTED, "middle"))
 
     # Middle Right: Inference & Two-Tier Elastic KV Hierarchy
     s.append(_rect(574, 146, 322, 178, "#F0FDFA", TEAL, 1.4, 7))
@@ -237,39 +235,36 @@ def gen_fig1_architecture() -> Path:
 
     s.append(_rect(588, 189, 294, 34, "#FFFFFF", NAVY, 1.0, 5))
     s.append(_text(735, 203, "Tier-1 Pinned CPU DMA Gateway (low_queue)", 9, "700", NAVY, "middle"))
-    s.append(_text(735, 215, "Prevents Two-Tier Policy Inversion (no THINKING thrash)", 8, "400", MUTED, "middle"))
+    s.append(_text(735, 215, "Avoids Two-Tier Policy Inversion (Section 6, Lesson 1)", 7.9, "400", MUTED, "middle"))
 
     s.append(_rect(588, 230, 294, 52, "#CCFBF1", TEAL, 1.2, 5))
     s.append(_text(735, 245, "Tier-2 ElasticRAMSlabTierManager (auto_belady)", 9, "700", "#0F766E", "middle"))
-    s.append(_text(735, 258, "Slot-aligned OS mmap/munmap slabs (256-512 MiB)", 8, "400", TEXT, "middle"))
-    s.append(_text(735, 269, "Proactive CLOSED reap + lock-free dual-pin compaction", 8, "400", TEXT, "middle"))
-    s.append(_text(735, 279, "Hot-chunk evacuation on shrink; acks physical munmap()", 7.8, "400", MUTED, "middle"))
+    s.append(_text(735, 258, "Geometry-aligned OS mmap/munmap slabs (256-512 MiB)", 7.9, "400", TEXT, "middle"))
+    s.append(_text(735, 269, "Proactive CLOSED reap + dual-pinned compaction", 7.9, "400", TEXT, "middle"))
+    s.append(_text(735, 279, "Hot-chunk evacuation; acks physical munmap()", 7.8, "400", MUTED, "middle"))
 
     s.append(_rect(588, 288, 294, 28, "#FFFFFF", CRIMSON, 1.0, 5))
-    s.append(_text(735, 300, "Tier-3 ExclusiveDiskSpillStore (Write-on-Evict Only)", 8.5, "700", CRIMSON, "middle"))
-    s.append(_text(735, 311, "0 write-amp for DRAM hits; per-gen spill + bounded queue", 7.8, "400", MUTED, "middle"))
+    s.append(_text(735, 300, "Tier-3 ExclusiveDiskSpillStore (Write-on-Evict)", 8.5, "700", CRIMSON, "middle"))
+    s.append(_text(735, 311, "256 MiB pending cap; gen-IDs; startup sweep; fadvise", 7.6, "400", MUTED, "middle"))
 
     # Bottom Unified Physical Memory Conservation Bar
-    s.append(_rect(24, 344, 872, 48, "#0F172A", NAVY, 1.2, 7))
-    s.append(_text(460, 362, "Shared Physical Unified Memory Pool  (Strict Conservation: M_sb(t) + M_T1 + M_T2_alloc(t) <= M_total)", 10.5, "700", "#FFFFFF", "middle"))
-    s.append(_rect(44, 370, 320, 14, BLUE, "none", 0, 3))
-    s.append(_text(204, 380, "Sandbox Pool M_sb(t)  <-- shrinks/grows", 8.5, "700", "#FFFFFF", "middle"))
-    s.append(_rect(370, 370, 120, 14, AMBER, "none", 0, 3))
-    s.append(_text(430, 380, "Tier-1 DMA (fixed)", 8.5, "700", "#FFFFFF", "middle"))
-    s.append(_rect(496, 370, 380, 14, TEAL, "none", 0, 3))
-    s.append(_text(686, 380, "grows/shrinks -->  Tier-2 Elastic Slabs M_T2(t)", 8.5, "700", "#FFFFFF", "middle"))
+    s.append(_rect(24, 344, 872, 50, "#0F172A", NAVY, 1.2, 7))
+    s.append(_text(460, 362, "Shared Physical Unified Memory Pool  (Strict Conservation: M_sb(t) + M_T1 + M_T2,alloc(t) <= M_total)", 10.3, "700", "#FFFFFF", "middle"))
+    s.append(_rect(44, 371, 320, 14, BLUE, "none", 0, 3))
+    s.append(_text(204, 381, "Sandbox Pool M_sb(t)  <-- shrinks/grows", 8.5, "700", "#FFFFFF", "middle"))
+    s.append(_rect(370, 371, 120, 14, AMBER, "none", 0, 3))
+    s.append(_text(430, 381, "Tier-1 DMA (fixed)", 8.5, "700", "#FFFFFF", "middle"))
+    s.append(_rect(496, 371, 380, 14, TEAL, "none", 0, 3))
+    s.append(_text(686, 381, "grows/shrinks -->  Tier-2 Elastic Slabs M_T2(t)", 8.5, "700", "#FFFFFF", "middle"))
 
     # Connecting Arrows
-    # Top -> Left, Center, Right
     s.append(_line(167, 118, 167, 144, NAVY, 1.3, marker_end="arrow-dark"))
     s.append(_line(442, 118, 442, 144, AMBER, 1.3, marker_end="arrow-amber"))
     s.append(_line(735, 118, 735, 144, TEAL, 1.3, marker_end="arrow-teal"))
-    # Bidirectional Left <-> Center <-> Right
     s.append(_line(310, 200, 325, 200, AMBER, 1.4, marker_start="arrow-amber", marker_end="arrow-amber"))
     s.append(_line(310, 260, 325, 260, NAVY, 1.4, marker_start="arrow-dark", marker_end="arrow-dark"))
     s.append(_line(558, 200, 573, 200, AMBER, 1.4, marker_end="arrow-amber"))
     s.append(_line(558, 250, 573, 250, TEAL, 1.4, marker_start="arrow-teal", marker_end="arrow-teal"))
-    # Pools -> Bottom bar
     s.append(_line(167, 324, 167, 342, BLUE, 1.4, marker_start="arrow-dark", marker_end="arrow-dark"))
     s.append(_line(735, 324, 735, 342, TEAL, 1.4, marker_start="arrow-teal", marker_end="arrow-teal"))
 
@@ -277,32 +272,35 @@ def gen_fig1_architecture() -> Path:
 
 
 # =============================================================================
-# Figure 2: E1 Matched 24 GiB Pool + Two-Tier Policy Inversion Proof
+# Figure 2: E1 Matched 24 GiB Pool + Two-Tier Policy Inversion (Apples-to-Apples)
 # =============================================================================
 def gen_fig2_e1_matched_and_inversion() -> Path:
     rows = _read_csv("e1_n192_matched24g.csv")
     thrash_rows = _read_csv("ablation_t1_thrash_proof/e1_n192_matched24g.csv")
     thrash_pol = _read_json("ablation_t1_thrash_proof/policy_stats_e1_static_50_50.json")
-    fixed_pol = _read_json("stats/policy_stats_e1_m2m3_full.json")
+    static_v2_pol = _read_json("stats/policy_stats_e1_static_50_50.json")
+    full_stats = _read_json("stats/elastic_stats_e1_m2m3_full.json")
 
-    # E1 rows in order: stock_vllm, static_50_50, m2m3_full, m2_elastic, static_kv_heavy, static_sb_heavy
+    spill_r_gib = full_stats["spill_stats"]["spill_read_bytes"] / (1024.0 ** 3)  # 15.39 GiB
+
+    # E1 rows: 0=stock, 1=static_50_50, 2=full, 3=elastic_basic, 4=static_kv_heavy, 5=static_sb_heavy
     e1_items = [
         ("Stock vLLM", rows[0], SLATE),
         ("Static 50/50", rows[1], LIGHT_SLATE),
         ("Static KV-Hvy", rows[4], AMBER),
         ("Static SB-Hvy", rows[5], CRIMSON),
-        ("M2 Elastic", rows[3], BLUE),
-        ("M2+M3 Full", rows[2], TEAL),
+        ("Elastic-Basic", rows[3], BLUE),
+        ("CoPack (Full)", rows[2], TEAL),
     ]
 
-    w, h = 920, 345
-    s = _svg_open(w, h, "E1 Matched 24 GiB A/B and Two-Tier Policy Inversion Proof")
-    s.append(_text(w / 2, 20, "E1: Strictly Matched 24.0 GiB Pool (N=192, Qwen2.5-Coder-7B FP8) & Two-Tier Policy Inversion", 12.5, "700", NAVY, "middle"))
+    w, h = 920, 355
+    s = _svg_open(w, h, "E1 Matched 24 GiB Comparison and Apples-to-Apples Two-Tier Policy Inversion")
+    s.append(_text(w / 2, 20, "E1: Matched 24.0 GiB Pool (N=192, Qwen2.5-Coder-7B FP8) & Two-Tier Policy Inversion", 12.4, "700", NAVY, "middle"))
 
-    # --- Panel A: Left (NVMe Read & Write + HIGH p95 callout) ---
-    ax0, ay0, aw, ah = 54, 52, 505, 226
+    # --- Panel A: Left (Physical dm-2 NVMe Read/Write + User/HIGH TTFT labels) ---
+    ax0, ay0, aw, ah = 54, 52, 505, 222
     s.append(_rect(ax0, ay0, aw, ah, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(ax0 + aw / 2, 42, "(a) Physical NVMe Traffic (dm-2, GiB) Across All 6 Matched 24 GiB Splits", 10.5, "700", TEXT, "middle"))
+    s.append(_text(ax0 + aw / 2, 42, "(a) Physical NVMe I/O (dm-2, GiB) Across All 6 Matched 24 GiB Splits", 10.3, "700", TEXT, "middle"))
 
     max_y = 260.0
     for tick in (0, 50, 100, 150, 200, 250):
@@ -317,6 +315,7 @@ def gen_fig2_e1_matched_and_inversion() -> Path:
     for idx, (lbl, r, col) in enumerate(e1_items):
         nv_r = float(r["nvme_read_gb"])
         nv_w = float(r["nvme_write_gb"])
+        usr_p95 = float(r["ttft_p95_ms"]) / 1000.0
         hi_p50 = float(r["high_qos_ttft_p50_ms"]) / 1000.0
         cx = ax0 + (idx + 0.5) * grp_w
 
@@ -327,90 +326,94 @@ def gen_fig2_e1_matched_and_inversion() -> Path:
         s.append(_rect(x_r, ay0 + ah - hr, bar_w, hr, col, "none", 0, 2))
         s.append(_rect(x_w, ay0 + ah - hw, bar_w, hw, col, col, 0.8, 2, opacity=0.35))
 
-        s.append(_text(x_r + bar_w / 2, ay0 + ah - hr - 4, f"{nv_r:.1f}", 8.5, "700", col, "middle"))
+        lbl_r = f"{nv_r:.1f}*" if lbl == "CoPack (Full)" else f"{nv_r:.1f}"
+        s.append(_text(x_r + bar_w / 2, ay0 + ah - hr - 4, lbl_r, 8.4, "700", col, "middle"))
         s.append(_text(x_w + bar_w / 2, ay0 + ah - hw - 4, f"{nv_w:.1f}", 8, "600", MUTED, "middle"))
-        s.append(_text(cx, ay0 + ah + 14, lbl, 8.8, "700" if lbl == "M2+M3 Full" else "500", TEAL if lbl == "M2+M3 Full" else TEXT, "middle"))
-        s.append(_text(cx, ay0 + ah + 26, f"HIGH p50: {hi_p50:.1f}s", 7.8, "600" if lbl == "M2+M3 Full" else "400", TEAL if lbl == "M2+M3 Full" else MUTED, "middle"))
+        is_cp = lbl == "CoPack (Full)"
+        s.append(_text(cx, ay0 + ah + 13, lbl, 8.5, "700" if is_cp else "500", TEAL if is_cp else TEXT, "middle"))
+        s.append(_text(cx, ay0 + ah + 24, f"HI p50: {hi_p50:.1f}s", 7.6, "600" if is_cp else "400", TEAL if is_cp else MUTED, "middle"))
+        s.append(_text(cx, ay0 + ah + 34, f"Usr p95: {usr_p95:.0f}s", 7.4, "400", MUTED, "middle"))
 
     # Legend inside Panel A
-    s.append(_rect(ax0 + 10, ay0 + 8, 178, 36, "#FFFFFF", GRID, 0.9, 4))
-    s.append(_rect(ax0 + 18, ay0 + 15, 11, 9, NAVY, "none", 0, 1))
-    s.append(_text(ax0 + 34, ay0 + 23, "Solid: NVMe Read (GiB)", 8.3, "600", TEXT))
-    s.append(_rect(ax0 + 18, ay0 + 29, 11, 9, NAVY, NAVY, 0.8, 1, opacity=0.35))
-    s.append(_text(ax0 + 34, ay0 + 37, "Light: NVMe Write (GiB)", 8.3, "500", MUTED))
+    s.append(_rect(ax0 + 10, ay0 + 8, 174, 34, "#FFFFFF", GRID, 0.9, 4))
+    s.append(_rect(ax0 + 18, ay0 + 14, 11, 9, NAVY, "none", 0, 1))
+    s.append(_text(ax0 + 34, ay0 + 22, "Solid: dm-2 Read (GiB)", 8.1, "600", TEXT))
+    s.append(_rect(ax0 + 18, ay0 + 27, 11, 9, NAVY, NAVY, 0.8, 1, opacity=0.35))
+    s.append(_text(ax0 + 34, ay0 + 35, "Light: dm-2 Write (GiB)", 8.1, "500", MUTED))
 
-    # Callout badge on M2+M3 Full
-    s.append(_rect(ax0 + aw - 155, ay0 + 12, 146, 36, "#CCFBF1", TEAL, 1.0, 4))
-    s.append(_text(ax0 + aw - 82, ay0 + 26, "-92.1% NVMe Read vs Stock", 8.5, "700", "#0F766E", "middle"))
-    s.append(_text(ax0 + aw - 82, ay0 + 39, "11.8x lower Engine TTFT p50", 8.2, "600", "#0F766E", "middle"))
+    # Honest callout badge on CoPack (showing BOTH logical and physical)
+    s.append(_rect(ax0 + aw - 178, ay0 + 8, 170, 44, "#CCFBF1", TEAL, 1.0, 4))
+    s.append(_text(ax0 + aw - 93, ay0 + 21, f"-84.9% Logical Read ({spill_r_gib:.1f}G)", 8.1, "700", "#0F766E", "middle"))
+    s.append(_text(ax0 + aw - 93, ay0 + 33, "-92.1%* Physical dm-2 Read", 8.0, "600", "#0F766E", "middle"))
+    s.append(_text(ax0 + aw - 93, ay0 + 45, "+6.5% Makespan | +16.6% Usr p95", 7.6, "500", SLATE, "middle"))
 
-    # --- Panel B: Right (Two-Tier Policy Inversion Proof) ---
-    bx0, by0, bw, bh = 602, 52, 294, 226
+    # --- Panel B: Right (Apples-to-Apples Static 50/50 Two-Tier Policy Inversion) ---
+    bx0, by0, bw, bh = 594, 52, 302, 222
     s.append(_rect(bx0, by0, bw, bh, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(bx0 + bw / 2, 42, "(b) Two-Tier Policy Inversion Discovery (N=192)", 10.5, "700", TEXT, "middle"))
+    s.append(_text(bx0 + bw / 2, 42, "(b) Two-Tier Inversion: Static 50/50 v1 vs v2", 10.3, "700", TEXT, "middle"))
 
-    bad_ev = thrash_pol["evictions"] / 1000.0  # 142.2k
-    good_ev = fixed_pol["evictions"] / 1000.0  # 36.6k
-    bad_ms = float(thrash_rows[1]["makespan_s"])  # 1009.7
-    good_ms = float(rows[2]["makespan_s"])  # 585.3
-    bad_nv = float(thrash_rows[1]["nvme_read_gb"])  # 262.4
-    good_nv = float(rows[2]["nvme_read_gb"])  # 8.3
+    bad_ev = thrash_pol["evictions"] / 1000.0        # 142.2k
+    good_ev = static_v2_pol["evictions"] / 1000.0    # 45.8k (-67.8%)
+    bad_ms = float(thrash_rows[1]["makespan_s"])     # 1009.7
+    good_ms = float(rows[1]["makespan_s"])           # 599.6 (-40.6%)
+    bad_nv = float(thrash_rows[1]["nvme_read_gb"])   # 262.4
+    good_nv = float(rows[1]["nvme_read_gb"])         # 122.4 (-53.4%)
 
     metrics_b = [
-        ("Tier-1 Evictions (k)", bad_ev, good_ev, 160.0, lambda v: f"{v:.1f}k"),
-        ("Makespan (s)", bad_ms, good_ms, 1150.0, lambda v: f"{v:.0f}s"),
-        ("NVMe Read (GiB)", bad_nv, good_nv, 300.0, lambda v: f"{v:.1f}G"),
+        ("Tier-1 Evictions (k)  [-67.8%]", bad_ev, good_ev, 165.0, lambda v: f"{v:.1f}k"),
+        ("Makespan (s)  [-40.6%]", bad_ms, good_ms, 1180.0, lambda v: f"{v:.0f}s"),
+        ("NVMe dm-2 Read (GiB)  [-53.4%]", bad_nv, good_nv, 305.0, lambda v: f"{v:.1f}G"),
     ]
-    row_h = 54.0
+    row_h = 53.0
     for i, (mlbl, v_bad, v_good, vmax, fmt) in enumerate(metrics_b):
-        ry = by0 + 26 + i * row_h
-        s.append(_text(bx0 + 12, ry, mlbl, 9, "700", TEXT))
+        ry = by0 + 22 + i * row_h
+        s.append(_text(bx0 + 12, ry, mlbl, 8.6, "700", TEXT))
         bar_max_w = bw - 82
         wb = max(4.0, (v_bad / vmax) * bar_max_w)
         wg = max(4.0, (v_good / vmax) * bar_max_w)
-        s.append(_rect(bx0 + 12, ry + 5, wb, 14, CRIMSON, "none", 0, 2))
-        s.append(_text(bx0 + 16 + wb, ry + 16, fmt(v_bad), 8.5, "700", CRIMSON))
-        s.append(_rect(bx0 + 12, ry + 23, wg, 14, TEAL, "none", 0, 2))
-        s.append(_text(bx0 + 16 + wg, ry + 34, fmt(v_good), 8.5, "700", TEAL))
+        s.append(_rect(bx0 + 12, ry + 5, wb, 13, CRIMSON, "none", 0, 2))
+        s.append(_text(bx0 + 16 + wb, ry + 15, fmt(v_bad), 8.2, "700", CRIMSON))
+        s.append(_rect(bx0 + 12, ry + 22, wg, 13, BLUE, "none", 0, 2))
+        s.append(_text(bx0 + 16 + wg, ry + 32, fmt(v_good), 8.2, "700", BLUE))
 
     # Legend at bottom of Panel B
-    s.append(_rect(bx0 + 10, by0 + bh - 38, bw - 20, 32, "#FFFFFF", GRID, 0.9, 4))
-    s.append(_rect(bx0 + 18, by0 + bh - 32, 10, 9, CRIMSON, "none", 0, 1))
-    s.append(_text(bx0 + 32, by0 + bh - 24, "1.5G T1 auto_belady (140k THINKING evict!)", 7.8, "600", CRIMSON))
-    s.append(_rect(bx0 + 18, by0 + bh - 18, 10, 9, TEAL, "none", 0, 1))
-    s.append(_text(bx0 + 32, by0 + bh - 10, "4.0G T1 low_queue + M2+M3 Full", 7.8, "700", TEAL))
-    s.append(_text(bx0 + bw / 2, by0 + bh + 14, "Tier specialization eliminates T1 re-promotion thrash", 8.2, "700", TEXT, "middle"))
-    s.append(_text(bx0 + bw / 2, by0 + bh + 26, "-74.3% T1 evictions  |  -42.0% makespan  |  -96.8% NVMe R", 7.9, "500", MUTED, "middle"))
+    s.append(_rect(bx0 + 10, by0 + bh - 40, bw - 20, 34, "#FFFFFF", GRID, 0.9, 4))
+    s.append(_rect(bx0 + 18, by0 + bh - 34, 10, 9, CRIMSON, "none", 0, 1))
+    s.append(_text(bx0 + 32, by0 + bh - 26, "Static v1: 1.5G T1 auto_belady (98.4% THINK)", 7.6, "600", CRIMSON))
+    s.append(_rect(bx0 + 18, by0 + bh - 20, 10, 9, BLUE, "none", 0, 1))
+    s.append(_text(bx0 + 32, by0 + bh - 12, "Static v2: 4.0G T1 low_queue (same 24G pool)", 7.6, "700", BLUE))
+    s.append(_text(bx0 + bw / 2, by0 + bh + 14, "Apples-to-apples Static 50/50 (T2 reads -74.7%)", 8.1, "700", TEXT, "middle"))
+    s.append(_text(bx0 + bw / 2, by0 + bh + 25, "Note: v1->v2 changed T1 size (1.5->4G) & policy", 7.6, "500", MUTED, "middle"))
+    s.append(_text(bx0 + bw / 2, by0 + bh + 35, "simultaneously (see Section 6, Lesson 1).", 7.6, "500", MUTED, "middle"))
 
-    # Clean footer note
-    s.append(_text(w / 2, h - 10, "All 6 E1 conditions complete 192/192 verified (0 OOM, 0 err, seed=42). M2+M3 reaps 4,064 closed chunks & frees 47 slabs (11.75 GiB).", 8.5, "400", MUTED, "middle"))
+    s.append(_text(w / 2, h - 8, "*CoPack buffered spill reads benefited from Linux page cache (8.3G dm-2 vs 15.4G logical spill). All 6 runs: 192/192 verified, 0 OOM, 0 err.", 8.2, "400", MUTED, "middle"))
     return _write_svg("fig2_e1_matched_and_inversion.svg", s)
 
 
 # =============================================================================
-# Figure 3: E2 Single-Factor M3 Ablation Ladder (6 Rungs)
+# Figure 3: E2 Single-Factor Mechanism Ablation (6 Rungs)
 # =============================================================================
 def gen_fig3_e2_ablation_ladder() -> Path:
     e1 = _read_csv("e1_n192_matched24g.csv")
     e2 = _read_csv("e2_ablation_ladder.csv")
 
     rungs = [
-        ("R0\nM2 Base", e1[3]),
+        ("R0\nElastic-Basic", e1[3]),
         ("R1\n+Reap", e2[0]),
         ("R2\n+ExclSpill", e2[1]),
         ("R3\n+PropStep", e2[2]),
         ("R4\n+Pacing", e2[3]),
-        ("R5\n+WFQ Age", e1[2]),
+        ("R5\n+WFQ", e1[2]),
     ]
 
-    w, h = 920, 345
-    s = _svg_open(w, h, "E2 Single-Factor M3 Ablation Ladder")
-    s.append(_text(w / 2, 20, "E2: Single-Factor M3 Ablation Ladder (N=192, Matched 24.0 GiB Pool, 0 Errors Across All 6 Rungs)", 12.5, "700", NAVY, "middle"))
+    w, h = 920, 355
+    s = _svg_open(w, h, "E2 Single-Factor Mechanism Ablation")
+    s.append(_text(w / 2, 20, "E2: Single-Factor Mechanism Ablation (N=192, Matched 24.0 GiB Pool, 0 Errors Across All 6 Rungs)", 12.2, "700", NAVY, "middle"))
 
-    # --- Panel A: NVMe Read & Write GiB + Control Shifts ---
-    ax0, ay0, aw, ah = 54, 54, 400, 218
+    # --- Panel A: Physical dm-2 NVMe Read/Write GiB + Shift Count ---
+    ax0, ay0, aw, ah = 54, 54, 400, 216
     s.append(_rect(ax0, ay0, aw, ah, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(ax0 + aw / 2, 42, "(a) Physical NVMe Read/Write (GiB) & Elastic Shift Count", 10.5, "700", TEXT, "middle"))
+    s.append(_text(ax0 + aw / 2, 42, "(a) Physical NVMe I/O (dm-2, GiB) & Elastic Shift Count", 10.2, "700", TEXT, "middle"))
 
     max_gb = 56.0
     for tick in (0, 10, 20, 30, 40, 50):
@@ -433,25 +436,24 @@ def gen_fig3_e2_ablation_ladder() -> Path:
         s.append(_text(cx - bw / 2 - 1.5, ay0 + ah - hr - 3, f"{nvr:.1f}", 8, "700", BLUE, "middle"))
         s.append(_text(cx + bw / 2 + 1.5, ay0 + ah - hw - 3, f"{nvw:.1f}", 8, "700", "#B45309", "middle"))
         l1, l2 = lbl.split("\n")
-        s.append(_text(cx, ay0 + ah + 13, l1, 8.8, "700", TEXT, "middle"))
-        s.append(_text(cx, ay0 + ah + 24, l2, 8.2, "500", MUTED, "middle"))
+        s.append(_text(cx, ay0 + ah + 13, l1, 8.6, "700", TEXT, "middle"))
+        s.append(_text(cx, ay0 + ah + 24, l2, 7.6, "500", MUTED, "middle"))
         s.append(_text(cx, ay0 + ah + 36, f"{sh} shifts", 7.8, "600", TEAL if sh <= 9 else SLATE, "middle"))
 
-    s.append(_rect(ax0 + aw - 146, ay0 + 8, 138, 34, "#FFFFFF", GRID, 0.9, 4))
-    s.append(_rect(ax0 + aw - 138, ay0 + 14, 10, 9, BLUE, "none", 0, 1))
-    s.append(_text(ax0 + aw - 124, ay0 + 22, "NVMe Read (GiB)", 8.2, "600", TEXT))
-    s.append(_rect(ax0 + aw - 138, ay0 + 27, 10, 9, AMBER, "none", 0, 1))
-    s.append(_text(ax0 + aw - 124, ay0 + 35, "NVMe Write (GiB)", 8.2, "600", TEXT))
+    s.append(_rect(ax0 + aw - 148, ay0 + 8, 140, 34, "#FFFFFF", GRID, 0.9, 4))
+    s.append(_rect(ax0 + aw - 140, ay0 + 14, 10, 9, BLUE, "none", 0, 1))
+    s.append(_text(ax0 + aw - 126, ay0 + 22, "dm-2 Read (GiB)", 8.1, "600", TEXT))
+    s.append(_rect(ax0 + aw - 140, ay0 + 27, 10, 9, AMBER, "none", 0, 1))
+    s.append(_text(ax0 + aw - 126, ay0 + 35, "dm-2 Write (GiB)", 8.1, "600", TEXT))
 
-    # Annotation R1 -> R2 (-71% write) and R4 (0 spill)
-    s.append(_text(ax0 + 2.5 * gw, ay0 + 96, "-71% write", 8.5, "700", TEAL, "middle"))
-    s.append(_text(ax0 + 4.5 * gw, ay0 + 148, "0 evict", 8.2, "700", TEAL, "middle"))
-    s.append(_text(ax0 + 4.5 * gw, ay0 + 159, "0 spill", 8.2, "700", TEAL, "middle"))
+    s.append(_text(ax0 + 2.5 * gw, ay0 + 96, "-71% write", 8.4, "700", TEAL, "middle"))
+    s.append(_text(ax0 + 4.5 * gw, ay0 + 138, "0 evict", 8.1, "700", TEAL, "middle"))
+    s.append(_text(ax0 + 4.5 * gw, ay0 + 149, "0 spill*", 8.1, "700", TEAL, "middle"))
 
-    # --- Panel B: Engine TTFT p95 vs BATCH p95 & HIGH p95 ---
-    bx0, by0, bwp, bhp = 506, 54, 392, 218
+    # --- Panel B: Full Latency Decomposition (BATCH p95, User p95, Engine p95, HIGH p95) ---
+    bx0, by0, bwp, bhp = 506, 54, 392, 216
     s.append(_rect(bx0, by0, bwp, bhp, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(bx0 + bwp / 2, 42, "(b) Latency Decomposition: Engine p95 vs BATCH p95 (WFQ Pareto)", 10.5, "700", TEXT, "middle"))
+    s.append(_text(bx0 + bwp / 2, 42, "(b) Latency Decomposition: User vs Engine vs BATCH p95", 10.2, "700", TEXT, "middle"))
 
     max_s = 410.0
     for tick in (0, 80, 160, 240, 320, 400):
@@ -461,79 +463,102 @@ def gen_fig3_e2_ablation_ladder() -> Path:
     s.append(_text(470, by0 + bhp / 2, "TTFT p95 (seconds)", 9.5, "600", TEXT, "middle", rotate=-90))
 
     pts_eng: list[tuple[float, float]] = []
+    pts_usr: list[tuple[float, float]] = []
     pts_bat: list[tuple[float, float]] = []
     pts_hi: list[tuple[float, float]] = []
     gwb = bwp / len(rungs)
     for i, (lbl, r) in enumerate(rungs):
         cx = bx0 + (i + 0.5) * gwb
         eng95 = float(r["engine_ttft_p95_ms"]) / 1000.0
+        usr95 = float(r["ttft_p95_ms"]) / 1000.0
         bat95 = float(r["batch_ttft_p95_ms"]) / 1000.0
         hi95 = float(r["high_qos_ttft_p95_ms"]) / 1000.0
         ms = float(r["makespan_s"])
 
-        ye = by0 + bhp - (eng95 / max_s) * bhp
-        yb = by0 + bhp - (bat95 / max_s) * bhp
-        yh = by0 + bhp - (hi95 / max_s) * bhp
-        pts_eng.append((cx, ye))
-        pts_bat.append((cx, yb))
-        pts_hi.append((cx, yh))
+        pts_eng.append((cx, by0 + bhp - (eng95 / max_s) * bhp))
+        pts_usr.append((cx, by0 + bhp - (usr95 / max_s) * bhp))
+        pts_bat.append((cx, by0 + bhp - (bat95 / max_s) * bhp))
+        pts_hi.append((cx, by0 + bhp - (hi95 / max_s) * bhp))
 
         l1, l2 = lbl.split("\n")
-        s.append(_text(cx, by0 + bhp + 13, l1, 8.8, "700", TEXT, "middle"))
-        s.append(_text(cx, by0 + bhp + 24, l2, 8.2, "500", MUTED, "middle"))
+        s.append(_text(cx, by0 + bhp + 13, l1, 8.6, "700", TEXT, "middle"))
+        s.append(_text(cx, by0 + bhp + 24, l2, 7.6, "500", MUTED, "middle"))
         s.append(_text(cx, by0 + bhp + 36, f"{ms:.0f}s", 7.8, "700" if i == 5 else "400", TEAL if i == 5 else MUTED, "middle"))
 
-    s.append(_polyline(pts_bat, CRIMSON, 2.3))
-    s.append(_polyline(pts_eng, NAVY, 2.3))
-    s.append(_polyline(pts_hi, TEAL, 2.0, dash="4,3"))
+    s.append(_polyline(pts_bat, CRIMSON, 2.2))
+    s.append(_polyline(pts_usr, AMBER, 2.0, dash="5,3"))
+    s.append(_polyline(pts_eng, NAVY, 2.2))
+    s.append(_polyline(pts_hi, TEAL, 1.8, dash="3,2"))
 
-    for i, ((cx, ye), (_, yb), (_, yh)) in enumerate(zip(pts_eng, pts_bat, pts_hi)):
+    for i in range(len(rungs)):
+        cx, ye = pts_eng[i]
+        _, yu = pts_usr[i]
+        _, yb = pts_bat[i]
+        _, yh = pts_hi[i]
         eng95 = float(rungs[i][1]["engine_ttft_p95_ms"]) / 1000.0
+        usr95 = float(rungs[i][1]["ttft_p95_ms"]) / 1000.0
         bat95 = float(rungs[i][1]["batch_ttft_p95_ms"]) / 1000.0
-        s.append(_circle(cx, yb, 4.0, CRIMSON))
-        s.append(_circle(cx, ye, 4.0, NAVY))
-        s.append(_circle(cx, yh, 3.2, TEAL))
+        s.append(_circle(cx, yb, 3.8, CRIMSON))
+        s.append(_circle(cx, yu, 3.6, AMBER))
+        s.append(_circle(cx, ye, 3.8, NAVY))
+        s.append(_circle(cx, yh, 3.0, TEAL))
+
+        # Label BATCH p95
         if i == 5:
-            s.append(_text(cx + 6, yb - 6, f"{bat95:.0f}s", 8.2, "700", CRIMSON, "start"))
+            s.append(_text(cx + 5, yb - 5, f"{bat95:.0f}s", 8.0, "700", CRIMSON, "start"))
         else:
-            s.append(_text(cx, yb - 8, f"{bat95:.0f}s", 8.2, "700", CRIMSON, "middle"))
-        off_y = -9 if i < 4 else -10
-        s.append(_text(cx, ye + off_y, f"{eng95:.1f}s" if eng95 < 20 else f"{eng95:.0f}s", 8.2, "700", NAVY, "middle"))
+            s.append(_text(cx, yb - 8, f"{bat95:.0f}s", 8.0, "700", CRIMSON, "middle"))
 
-    # Legend inside Panel B (clean top-left sky above 313s)
-    s.append(_rect(bx0 + 8, by0 + 6, 174, 42, "#FFFFFF", GRID, 0.9, 4))
-    s.append(_line(bx0 + 16, by0 + 15, bx0 + 34, by0 + 15, CRIMSON, 2.3))
-    s.append(_text(bx0 + 40, by0 + 18, "BATCH User TTFT p95", 8.1, "600", CRIMSON))
-    s.append(_line(bx0 + 16, by0 + 27, bx0 + 34, by0 + 27, NAVY, 2.3))
-    s.append(_text(bx0 + 40, by0 + 30, "Engine TTFT p95 (vLLM)", 8.1, "600", NAVY))
-    s.append(_line(bx0 + 16, by0 + 39, bx0 + 34, by0 + 39, TEAL, 2.0, dash="4,3"))
-    s.append(_text(bx0 + 40, by0 + 42, "HIGH QoS p95 (3.8-7.9s)", 8.1, "600", TEAL))
+        # Label User p95 where it diverges from Engine p95 (R4, R5)
+        if i == 4:
+            s.append(_text(cx, yu - 8, f"Usr {usr95:.0f}s", 7.6, "700", "#B45309", "middle"))
+            s.append(_text(cx, ye - 8, f"{eng95:.1f}s", 7.8, "700", NAVY, "middle"))
+        elif i == 5:
+            s.append(_text(cx, yu + 12, f"Usr {usr95:.0f}s", 7.6, "700", "#B45309", "middle"))
+            s.append(_text(cx, ye - 8, f"{eng95:.1f}s", 7.8, "700", NAVY, "middle"))
+        else:
+            s.append(_text(cx, ye - 9, f"{eng95:.0f}s", 7.9, "700", NAVY, "middle"))
 
-    # Annotation R4 -> R5 (-64.3% BATCH p95)
-    s.append(_rect(bx0 + bwp - 126, by0 + 82, 118, 30, "#FEF2F2", CRIMSON, 0.9, 4))
-    s.append(_text(bx0 + bwp - 67, by0 + 95, "WFQ Aging (R4->R5):", 7.9, "700", CRIMSON, "middle"))
-    s.append(_text(bx0 + bwp - 67, by0 + 106, "-64.3% BATCH p95", 8.2, "700", TEAL, "middle"))
+    # Legend inside Panel B
+    s.append(_rect(bx0 + 8, by0 + 6, 178, 52, "#FFFFFF", GRID, 0.9, 4))
+    s.append(_line(bx0 + 16, by0 + 14, bx0 + 34, by0 + 14, CRIMSON, 2.2))
+    s.append(_text(bx0 + 40, by0 + 17, "BATCH User TTFT p95", 7.9, "600", CRIMSON))
+    s.append(_line(bx0 + 16, by0 + 25, bx0 + 34, by0 + 25, AMBER, 2.0, dash="5,3"))
+    s.append(_text(bx0 + 40, by0 + 28, "Overall User TTFT p95", 7.9, "600", "#B45309"))
+    s.append(_line(bx0 + 16, by0 + 36, bx0 + 34, by0 + 36, NAVY, 2.2))
+    s.append(_text(bx0 + 40, by0 + 39, "Engine TTFT p95 (vLLM)", 7.9, "600", NAVY))
+    s.append(_line(bx0 + 16, by0 + 47, bx0 + 34, by0 + 47, TEAL, 1.8, dash="3,2"))
+    s.append(_text(bx0 + 40, by0 + 50, "HIGH QoS p95 (3.8-7.9s)", 7.9, "600", TEAL))
 
-    s.append(_text(w / 2, h - 10, "Bottom row in (b) shows makespan: R5 achieves fastest makespan (585s) while exposing batch_max_wait_s as an explicit spill-vs-fairness knob.", 8.4, "400", MUTED, "middle"))
+    # Annotation R4 -> R5
+    s.append(_rect(bx0 + bwp - 128, by0 + 68, 120, 30, "#FEF2F2", CRIMSON, 0.9, 4))
+    s.append(_text(bx0 + bwp - 68, by0 + 80, "WFQ Aging (R4->R5):", 7.8, "700", CRIMSON, "middle"))
+    s.append(_text(bx0 + bwp - 68, by0 + 91, "-64.3% BATCH p95", 8.0, "700", TEAL, "middle"))
+
+    s.append(_text(w / 2, h - 8, "*R4 achieves 0 evictions / 0 spills (zero page-cache confounder; peak KV 12.24 GiB) but spikes User p95 to 139s & BATCH p95 to 313s.", 8.2, "400", MUTED, "middle"))
     return _write_svg("fig3_e2_ablation_ladder.svg", s)
 
 
 # =============================================================================
-# Figure 4: E3 Live 3-Wave Bidirectional Phase-Shift Trace & Outcome Bars
+# Figure 4: E3 Live 3-Wave Bidirectional Phase-Shift Trace & Honest Outcomes
 # =============================================================================
 def gen_fig4_e3_bidirectional_trace() -> Path:
     trace_full = _downsample(_read_csv("traces/e3_m2m3_full_trace.csv"), 260)
     e3_rows = _read_csv("e3_phase_shift.csv")
-    # e3_rows: static_50_50, m2_elastic, m2m3_full
+    e3_stats = _read_json("stats/elastic_stats_e3_m2m3_full.json")
+    # e3_rows: 0=static_50_50, 1=elastic_basic, 2=copack_full
 
-    w, h = 920, 360
+    spill_r = e3_stats["spill_stats"]["spill_read_bytes"] / (1024.0 ** 3)  # 6.92 GiB
+    spill_w = e3_stats["spill_stats"]["spill_write_bytes"] / (1024.0 ** 3)  # 9.38 GiB
+
+    w, h = 920, 365
     s = _svg_open(w, h, "E3 Live 3-Wave Bidirectional RAM Breathing on DGX Spark")
-    s.append(_text(w / 2, 20, "E3: Live 3-Wave Bidirectional KV <-> Sandbox RAM Breathing (24.0 GiB Matched Pool, DGX Spark)", 12.5, "700", NAVY, "middle"))
+    s.append(_text(w / 2, 20, "E3: Live 3-Wave Bidirectional KV <-> Sandbox RAM Breathing (24.0 GiB Matched Pool, DGX Spark)", 12.3, "700", NAVY, "middle"))
 
     # --- Panel A: Time-Series Breathing Trace ---
-    ax0, ay0, aw, ah = 54, 52, 540, 232
+    ax0, ay0, aw, ah = 54, 52, 534, 232
     s.append(_rect(ax0, ay0, aw, ah, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(ax0 + aw / 2, 41, "(a) Live Elastic Memory & Real vLLM OS RSS Trace (M2+M3 Full)", 10.5, "700", TEXT, "middle"))
+    s.append(_text(ax0 + aw / 2, 41, "(a) Live Elastic Memory & Real vLLM OS RSS Trace (CoPack Full)", 10.3, "700", TEXT, "middle"))
 
     max_t = 345.0
     max_g = 34.0
@@ -544,18 +569,16 @@ def gen_fig4_e3_bidirectional_trace() -> Path:
     def gy(gb: float) -> float:
         return ay0 + ah - (gb / max_g) * ah
 
-    # Wave shading bands (Wave 1: 0..168.8, Wave 2: 168.8..177.8, Wave 3: 177.8..338.3)
     w1_end = float(e3_rows[2]["wave1_s"])
     w2_end = w1_end + float(e3_rows[2]["wave2_s"])
     s.append(_rect(tx(0), ay0, tx(w1_end) - tx(0), ah, TEAL, "none", 0, 0, opacity=0.05))
     s.append(_rect(tx(w1_end), ay0, max(12.0, tx(w2_end) - tx(w1_end)), ah, AMBER, "none", 0, 0, opacity=0.22))
     s.append(_rect(tx(w2_end), ay0, tx(338.3) - tx(w2_end), ah, TEAL, "none", 0, 0, opacity=0.05))
 
-    s.append(_text((tx(0) + tx(w1_end)) / 2, ay0 + 13, "Wave 1: 56 Long-Ctx LLM", 8.5, "700", "#0F766E", "middle"))
-    s.append(_text(tx(w1_end) + 8, ay0 + 26, "Wave 2: 80 SB Surge", 8.2, "700", "#B45309", "middle"))
-    s.append(_text((tx(w2_end) + tx(338.3)) / 2, ay0 + 13, "Wave 3: 56 Long-Ctx LLM", 8.5, "700", "#0F766E", "middle"))
+    s.append(_text((tx(0) + tx(w1_end)) / 2, ay0 + 13, "Wave 1: 56 Long-Ctx LLM", 8.4, "700", "#0F766E", "middle"))
+    s.append(_text(tx(w1_end) + 8, ay0 + 26, "Wave 2: 9.0s SB Burst", 8.0, "700", "#B45309", "middle"))
+    s.append(_text((tx(w2_end) + tx(338.3)) / 2, ay0 + 13, "Wave 3: 56 Long-Ctx LLM", 8.4, "700", "#0F766E", "middle"))
 
-    # Grid lines
     for tick in (0, 6, 12, 18, 24, 30):
         yy = gy(tick)
         s.append(_line(ax0, yy, ax0 + aw, yy, GRID, 0.8))
@@ -572,7 +595,6 @@ def gen_fig4_e3_bidirectional_trace() -> Path:
     pts_sb_cap = [(tx(float(r["t_s"])), gy(float(r["sb_cap_mb"]) / 1024.0)) for r in trace_full]
     pts_rss = [(tx(float(r["t_s"])), gy(float(r["kv_pid_rss_mb"]) / 1024.0)) for r in trace_full]
 
-    # Filled area under kv_used
     poly_kv = [(pts_kv_use[0][0], gy(0))] + pts_kv_use + [(pts_kv_use[-1][0], gy(0))]
     s.append(_polygon(poly_kv, TEAL, 0.14))
     s.append(_polyline(pts_rss, PURPLE, 1.5, dash="4,3", opacity=0.85))
@@ -580,53 +602,53 @@ def gen_fig4_e3_bidirectional_trace() -> Path:
     s.append(_polyline(pts_kv_tgt, TEAL, 2.3))
     s.append(_polyline(pts_kv_use, "#0F766E", 1.5))
 
-    # Legend inside Panel A (bottom-left clear zone)
-    s.append(_rect(ax0 + 8, ay0 + ah - 56, 224, 50, "#FFFFFF", GRID, 0.9, 4))
+    # Legend inside Panel A
+    s.append(_rect(ax0 + 8, ay0 + ah - 56, 232, 50, "#FFFFFF", GRID, 0.9, 4))
     s.append(_line(ax0 + 16, ay0 + ah - 45, ax0 + 34, ay0 + ah - 45, TEAL, 2.3))
-    s.append(_text(ax0 + 40, ay0 + ah - 42, "Tier-2 KV Budget (3.0 <-> 17.0 GiB)", 8.0, "600", TEAL))
+    s.append(_text(ax0 + 40, ay0 + ah - 42, "Tier-2 KV Budget (3.0 <-> 17.0 GiB)", 7.9, "600", TEAL))
     s.append(_line(ax0 + 16, ay0 + ah - 33, ax0 + 34, ay0 + ah - 33, BLUE, 2.2))
-    s.append(_text(ax0 + 40, ay0 + ah - 30, "Sandbox cgroup Cap (17.0 <-> 3.0 GiB)", 8.0, "600", BLUE))
+    s.append(_text(ax0 + 40, ay0 + ah - 30, "Sandbox cgroup Cap (17.0 <-> 3.0 GiB)", 7.9, "600", BLUE))
     s.append(_line(ax0 + 16, ay0 + ah - 21, ax0 + 34, ay0 + ah - 21, PURPLE, 1.6, dash="4,3"))
-    s.append(_text(ax0 + 40, ay0 + ah - 18, "Measured vLLM OS RSS (munmap drop!)", 8.0, "600", PURPLE))
+    s.append(_text(ax0 + 40, ay0 + ah - 18, "vLLM OS RSS (W1 peak 27.6G; munmap drop)", 7.9, "600", PURPLE))
 
-    # Annotation arrow for 4.2s Wave 2 swing
-    s.append(_rect(tx(176) + 8, ay0 + 42, 126, 30, "#FFFBEB", AMBER, 0.9, 4))
-    s.append(_text(tx(176) + 71, ay0 + 54, "4.2s Burst Swing:", 8.0, "700", "#92400E", "middle"))
-    s.append(_text(tx(176) + 71, ay0 + 66, "SB 3->17G (7 steps)", 8.0, "700", BLUE, "middle"))
+    # Annotation box for 4.2s Wave 2 swing
+    s.append(_rect(tx(176) + 8, ay0 + 42, 134, 30, "#FFFBEB", AMBER, 0.9, 4))
+    s.append(_text(tx(176) + 75, ay0 + 54, "4.2s Swing (7 steps):", 7.9, "700", "#92400E", "middle"))
+    s.append(_text(tx(176) + 75, ay0 + 66, "SB 3->17G (peak 5.2G)", 7.9, "700", BLUE, "middle"))
 
-    # --- Panel B: E3 Outcome Summary Bars ---
-    bx0, by0, bwp, bhp = 626, 52, 270, 232
+    # --- Panel B: Honest E3 Outcome Summary Bars (no buggy engine-only TTFT!) ---
+    bx0, by0, bwp, bhp = 618, 52, 278, 232
     s.append(_rect(bx0, by0, bwp, bhp, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(bx0 + bwp / 2, 41, "(b) E3 Outcome Comparison (3 Waves)", 10.5, "700", TEXT, "middle"))
+    s.append(_text(bx0 + bwp / 2, 41, "(b) E3 Honest Outcomes (3 Waves)", 10.3, "700", TEXT, "middle"))
 
     conds = [
-        ("Static 50/50", e3_rows[0], SLATE),
-        ("M2 Elastic", e3_rows[1], BLUE),
-        ("M2+M3 Full", e3_rows[2], TEAL),
+        ("Static", e3_rows[0], SLATE),
+        ("Elast-Bas", e3_rows[1], BLUE),
+        ("CoPack", e3_rows[2], TEAL),
     ]
     groups_b = [
-        ("NVMe Read (GiB)", lambda r: float(r["nvme_read_gb"]), 85.0, lambda v: f"{v:.1f}" if v >= 1 else f"{v:.2f}"),
-        ("NVMe Write (GiB)", lambda r: float(r["nvme_write_gb"]), 48.0, lambda v: f"{v:.1f}"),
-        ("W3 TTFT p50 (s)", lambda r: float(r["w3_ttft_p50_ms"]) / 1000.0, 40.0, lambda v: f"{v:.1f}s"),
-        ("Makespan (s)", lambda r: float(r["total_s"]), 420.0, lambda v: f"{v:.0f}s"),
+        ("NVMe dm-2 Read (GiB)", lambda r: float(r["nvme_read_gb"]), 85.0, lambda v, ci: f"{v:.2f} (log {spill_r:.1f}G)*" if ci == 2 else f"{v:.1f}G"),
+        ("NVMe dm-2 Write (GiB)", lambda r: float(r["nvme_write_gb"]), 48.0, lambda v, ci: f"{v:.1f} (log {spill_w:.1f}G)*" if ci == 2 else f"{v:.1f}G"),
+        ("Wave-2 Freezes (count)", lambda r: float(r["freezes"]), 52.0, lambda v, ci: f"{int(v)}"),
+        ("Total Makespan (s)", lambda r: float(r["total_s"]), 430.0, lambda v, ci: f"{v:.1f}s"),
     ]
-    gh = (bhp - 28) / len(groups_b)
+    gh = (bhp - 20) / len(groups_b)
     for gi, (glbl, fn, vmax, fmt) in enumerate(groups_b):
-        gy0 = by0 + 10 + gi * gh
-        s.append(_text(bx0 + 10, gy0 + 8, glbl, 8.6, "700", TEXT))
-        bar_max = bwp - 122
+        gy0 = by0 + 8 + gi * gh
+        s.append(_text(bx0 + 10, gy0 + 8, glbl, 8.4, "700", TEXT))
+        bar_max = bwp - 148
         for ci, (clbl, crow, ccol) in enumerate(conds):
             val = fn(crow)
             bw_c = max(3.0, (val / vmax) * bar_max)
             ry = gy0 + 13 + ci * 11
-            s.append(_rect(bx0 + 74, ry, bw_c, 8.5, ccol, "none", 0, 1.5))
-            s.append(_text(bx0 + 70, ry + 7.5, clbl.split()[0], 7.4, "600" if ci == 2 else "400", ccol, "end"))
-            s.append(_text(bx0 + 78 + bw_c, ry + 7.5, fmt(val), 7.8, "700" if ci == 2 else "500", ccol))
+            s.append(_rect(bx0 + 58, ry, bw_c, 8.5, ccol, "none", 0, 1.5))
+            s.append(_text(bx0 + 54, ry + 7.5, clbl, 7.2, "700" if ci == 2 else "400", ccol, "end"))
+            s.append(_text(bx0 + 62 + bw_c, ry + 7.5, fmt(val, ci), 7.5, "700" if ci == 2 else "500", ccol))
 
-    s.append(_text(bx0 + bwp / 2, by0 + bhp + 14, "-99.3% NVMe Read  |  -85.8% Write", 8.6, "700", TEAL, "middle"))
-    s.append(_text(bx0 + bwp / 2, by0 + bhp + 27, "4,037 reaped, 112 slabs (28 GiB) freed, 2 hot evac", 8.0, "500", MUTED, "middle"))
+    s.append(_text(bx0 + bwp / 2, by0 + bhp + 13, "-90.8% Logical Read | -8.4% Makespan vs Static", 8.0, "700", TEAL, "middle"))
+    s.append(_text(bx0 + bwp / 2, by0 + bhp + 25, "104 reaped + 8 shrink = 112 slabs (28 GiB) freed", 7.6, "500", MUTED, "middle"))
 
-    s.append(_text(w / 2, h - 10, "M2+M3 Full also cuts total 3-wave makespan -8.4% (369.2 -> 338.3s) and Wave-2 sandbox freezes -38.6% vs M2 step=1 (44 -> 27).", 8.4, "400", MUTED, "middle"))
+    s.append(_text(w / 2, h - 8, "*CoPack buffered spill hit Linux page cache (0.53G dm-2 vs 6.92G logical). Static 50/50 had fewer Wave-2 freezes (18 vs 27); W1/W3 TTFT omitted due to harness bug (§5.3).", 7.8, "400", MUTED, "middle"))
     return _write_svg("fig4_e3_bidirectional_trace.svg", s)
 
 
@@ -637,52 +659,52 @@ def gen_fig5_e4_32b_and_vlm() -> Path:
     e4a = _read_csv("e4a_32b_matched32g.csv")
     e4b = _read_csv("e4b_vlm_noncoding.csv")
     e4b_ver = _read_csv("e4b_vlm_noncoding_reap_verify.csv")
+    e4a_stats = _read_json("stats/elastic_stats_e4a_32b_m2m3_full.json")
     e4b_stats = _read_json("stats/elastic_stats_e4b_vlm_copackd_reap_verify.json")
 
-    w, h = 920, 345
+    spill_r_4a = e4a_stats["spill_stats"]["spill_read_bytes"] / (1024.0 ** 3)  # 43.81 GiB
+    t2_tib_4a = float(e4a[2]["tier2_dram_read_gb"]) / 1024.0  # 2.80 TiB
+
+    w, h = 920, 355
     s = _svg_open(w, h, "E4 Generality: 32B FP8 Model and Multimodal VLM Fleet")
-    s.append(_text(w / 2, 20, "E4: Generality Beyond 7B Text Coding — 32B FP8 (64-Layer, 32 MiB KV) & Multimodal VLM via copackd", 12.2, "700", NAVY, "middle"))
+    s.append(_text(w / 2, 20, "E4: Generality Beyond 7B Coding — 32B FP8 (64-Layer, 32 MiB KV) & Multimodal VLM via copackd", 12.1, "700", NAVY, "middle"))
 
     # --- Panel A: E4a 32B FP8 (N=64, 32 GiB matched) ---
-    ax0, ay0, aw, ah = 56, 54, 412, 214
+    ax0, ay0, aw, ah = 42, 54, 422, 218
     s.append(_rect(ax0, ay0, aw, ah, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(ax0 + aw / 2, 42, "(a) E4a: Qwen2.5-32B-FP8 (N=64, Matched 32.0 GiB Pool)", 10.3, "700", TEXT, "middle"))
+    s.append(_text(ax0 + aw / 2, 42, "(a) E4a: Qwen2.5-32B-FP8 (N=64, Matched 32.0 GiB Pool)", 10.1, "700", TEXT, "middle"))
 
-    # Use log10 scale nicely or two side-by-side metric clusters? Side-by-side normalized bars with exact labels!
-    # Actually grouped bars in two clean sub-zones: Left = NVMe Read (GiB, log-friendly or broken bar? Better: horizontal log/linear or clean horizontal bars!)
     conds_a = [
-        ("Stock vLLM\n(64/64 ok)", e4a[0], SLATE),
-        ("Static 50/50\n(13 timeouts!)", e4a[1], CRIMSON),
-        ("M2+M3 Full\n(64/64 ok)", e4a[2], TEAL),
+        ("Stock vLLM", e4a[0], SLATE),
+        ("Static 50/50*", e4a[1], CRIMSON),
+        ("CoPack (Full)", e4a[2], TEAL),
     ]
     metrics_a = [
-        ("NVMe Read (GiB)", lambda r: float(r["nvme_read_gb"]), 1050.0, lambda v: f"{v:.1f} GiB"),
-        ("Engine TTFT p50 (s)", lambda r: float(r["engine_ttft_p50_ms"]) / 1000.0, 155.0, lambda v: f"{v:.1f} s"),
-        ("HIGH QoS p50 (s)", lambda r: float(r["high_qos_ttft_p50_ms"]) / 1000.0, 155.0, lambda v: f"{v:.1f} s"),
-        ("HIGH QoS p95 (s)", lambda r: float(r["high_qos_ttft_p95_ms"]) / 1000.0, 280.0, lambda v: f"{v:.1f} s"),
+        ("NVMe dm-2 Read (GiB)", lambda r: float(r["nvme_read_gb"]), 1050.0, lambda v, ci: f"{v:.1f}G (log {spill_r_4a:.1f}G)*" if ci == 2 else (f"{v:.1f}G (13 err)" if ci == 1 else f"{v:.1f}G")),
+        ("User TTFT p95 (s)", lambda r: float(r["ttft_p95_ms"]) / 1000.0, 290.0, lambda v, ci: f"{v:.1f} s"),
+        ("Engine TTFT p50 (s)", lambda r: float(r["engine_ttft_p50_ms"]) / 1000.0, 155.0, lambda v, ci: f"{v:.1f} s"),
+        ("HIGH QoS p50 (s)", lambda r: float(r["high_qos_ttft_p50_ms"]) / 1000.0, 155.0, lambda v, ci: f"{v:.1f} s"),
     ]
     row_h = (ah - 14) / len(metrics_a)
     for mi, (mlbl, fn, vmax, fmt) in enumerate(metrics_a):
         ry0 = ay0 + 8 + mi * row_h
-        s.append(_text(ax0 + 10, ry0 + 9, mlbl, 8.8, "700", TEXT))
-        bar_max = aw - 178
+        s.append(_text(ax0 + 10, ry0 + 9, mlbl, 8.5, "700", TEXT))
+        bar_max = aw - 196
         for ci, (clbl, crow, ccol) in enumerate(conds_a):
             val = fn(crow)
             bw_c = max(4.0, (val / vmax) * bar_max)
             ry = ry0 + 14 + ci * 11
-            short = clbl.split("\n")[0]
-            s.append(_text(ax0 + 84, ry + 7.5, short, 7.7, "700" if ci == 2 else "400", ccol, "end"))
-            s.append(_rect(ax0 + 90, ry, bw_c, 8.5, ccol, "none", 0, 1.5))
-            extra = " (13 err!)" if (ci == 1 and mi == 0) else ""
-            s.append(_text(ax0 + 95 + bw_c, ry + 7.5, fmt(val) + extra, 8.0, "700" if ci >= 1 else "500", ccol))
+            s.append(_text(ax0 + 80, ry + 7.5, clbl, 7.5, "700" if ci == 2 else "400", ccol, "end"))
+            s.append(_rect(ax0 + 86, ry, bw_c, 8.5, ccol, "none", 0, 1.5))
+            s.append(_text(ax0 + 91 + bw_c, ry + 7.5, fmt(val, ci), 7.6, "700" if ci >= 1 else "500", ccol))
 
-    s.append(_text(ax0 + aw / 2, ay0 + ah + 14, "-97.7% NVMe Read vs Stock  |  19.0x faster HIGH p50", 8.6, "700", TEAL, "middle"))
-    s.append(_text(ax0 + aw / 2, ay0 + ah + 27, "2.87 TiB served from Tier-2 (512 MiB slabs); 13->KV / 2->SB shifts", 8.0, "500", MUTED, "middle"))
+    s.append(_text(ax0 + aw / 2, ay0 + ah + 14, "-83.3% Logical / -97.7%* dm-2 Read | 19.0x HIGH p50", 8.2, "700", TEAL, "middle"))
+    s.append(_text(ax0 + aw / 2, ay0 + ah + 26, f"{t2_tib_4a:.2f} TiB T2 DRAM (512 MiB slabs); +11.3% makespan; +6.3% Usr p95", 7.6, "500", MUTED, "middle"))
 
-    # --- Panel B: E4b Multimodal VLM via copackd ---
-    bx0, by0, bwp, bhp = 502, 54, 394, 214
+    # --- Panel B: E4b Multimodal VLM via copackd (including honest GUI & API regressions!) ---
+    bx0, by0, bwp, bhp = 498, 54, 400, 218
     s.append(_rect(bx0, by0, bwp, bhp, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(bx0 + bwp / 2, 42, "(b) E4b: Qwen2.5-VL-7B Multimodal Fleet via copackd (0 Client Edits)", 10.3, "700", TEXT, "middle"))
+    s.append(_text(bx0 + bwp / 2, 42, "(b) E4b: Qwen2.5-VL-7B via copackd (All Agent Classes)", 10.1, "700", TEXT, "middle"))
 
     d_row = e4b[0]       # direct_vllm
     c_row = e4b_ver[0]   # copackd_full post-reaper-fix verify
@@ -690,42 +712,47 @@ def gen_fig5_e4_32b_and_vlm() -> Path:
         ("HIGH\np50", float(d_row["high_p50_ms"]) / 1000.0, float(c_row["high_p50_ms"]) / 1000.0),
         ("HIGH\np95", float(d_row["high_p95_ms"]) / 1000.0, float(c_row["high_p95_ms"]) / 1000.0),
         ("RAG\np50", float(d_row["rag_p50_ms"]) / 1000.0, float(c_row["rag_p50_ms"]) / 1000.0),
-        ("BATCH\np50", float(d_row["batch_p50_ms"]) / 1000.0, float(c_row["batch_p50_ms"]) / 1000.0),
+        ("GUI\np50", float(d_row["gui_p50_ms"]) / 1000.0, float(c_row["gui_p50_ms"]) / 1000.0),
+        ("API\np50", float(d_row["api_p50_ms"]) / 1000.0, float(c_row["api_p50_ms"]) / 1000.0),
         ("BATCH\np95", float(d_row["batch_p95_ms"]) / 1000.0, float(c_row["batch_p95_ms"]) / 1000.0),
     ]
     max_v = 56.0
     for tick in (0, 10, 20, 30, 40, 50):
         yy = by0 + bhp - (tick / max_v) * bhp
         s.append(_line(bx0, yy, bx0 + bwp, yy, GRID, 0.8))
-        s.append(_text(bx0 - 6, yy + 3.5, f"{tick}s", 8.8, "400", MUTED, "end"))
+        s.append(_text(bx0 - 6, yy + 3.5, f"{tick}s", 8.6, "400", MUTED, "end"))
 
     gwb = bwp / len(vlm_groups)
-    bwv = 24.0
+    bwv = 20.0
     for i, (glbl, vd, vc) in enumerate(vlm_groups):
         cx = bx0 + (i + 0.5) * gwb
         hd = (vd / max_v) * bhp
         hc = (vc / max_v) * bhp
+        reg = vc > vd * 1.15
+        col_c = AMBER if reg else TEAL
         s.append(_rect(cx - bwv - 1.5, by0 + bhp - hd, bwv, hd, SLATE, "none", 0, 2))
-        s.append(_rect(cx + 1.5, by0 + bhp - hc, bwv, hc, TEAL, "none", 0, 2))
-        s.append(_text(cx - bwv / 2 - 1.5, by0 + bhp - hd - 4, f"{vd:.1f}", 8.2, "600", SLATE, "middle"))
-        s.append(_text(cx + bwv / 2 + 1.5, by0 + bhp - hc - 4, f"{vc:.1f}", 8.2, "700", TEAL, "middle"))
+        s.append(_rect(cx + 1.5, by0 + bhp - hc, bwv, hc, col_c, "none", 0, 2))
+        s.append(_text(cx - bwv / 2 - 1.5, by0 + bhp - hd - 4, f"{vd:.1f}", 7.8, "600", SLATE, "middle"))
+        s.append(_text(cx + bwv / 2 + 1.5, by0 + bhp - hc - 4, f"{vc:.1f}", 7.8, "700", col_c, "middle"))
         l1, l2 = glbl.split("\n")
-        s.append(_text(cx, by0 + bhp + 13, l1, 8.6, "700", TEXT, "middle"))
-        s.append(_text(cx, by0 + bhp + 24, l2, 8.0, "500", MUTED, "middle"))
+        s.append(_text(cx, by0 + bhp + 13, l1, 8.3, "700", TEXT, "middle"))
+        s.append(_text(cx, by0 + bhp + 24, l2, 7.8, "500", MUTED, "middle"))
 
-    # Legend & Speedup callout inside Panel B
-    s.append(_rect(bx0 + 10, by0 + 8, 166, 34, "#FFFFFF", GRID, 0.9, 4))
-    s.append(_rect(bx0 + 18, by0 + 14, 10, 9, SLATE, "none", 0, 1))
-    s.append(_text(bx0 + 32, by0 + 22, "direct_vllm (Stock FCFS)", 8.1, "600", SLATE))
-    s.append(_rect(bx0 + 18, by0 + 27, 10, 9, TEAL, "none", 0, 1))
-    s.append(_text(bx0 + 32, by0 + 35, "copackd_full (Elastic T2)", 8.1, "700", TEAL))
+    # Legend & Callout inside Panel B
+    s.append(_rect(bx0 + 8, by0 + 7, 174, 44, "#FFFFFF", GRID, 0.9, 4))
+    s.append(_rect(bx0 + 16, by0 + 13, 10, 8, SLATE, "none", 0, 1))
+    s.append(_text(bx0 + 30, by0 + 20, "Direct vLLM (Stock FCFS)", 7.7, "600", SLATE))
+    s.append(_rect(bx0 + 16, by0 + 25, 10, 8, TEAL, "none", 0, 1))
+    s.append(_text(bx0 + 30, by0 + 32, "CoPack Proxy (improved/flat)", 7.7, "700", TEAL))
+    s.append(_rect(bx0 + 16, by0 + 37, 10, 8, AMBER, "none", 0, 1))
+    s.append(_text(bx0 + 30, by0 + 44, "CoPack Proxy (regressed)", 7.7, "700", "#B45309"))
 
-    s.append(_rect(bx0 + 184, by0 + 8, 200, 44, "#CCFBF1", TEAL, 1.0, 4))
-    s.append(_text(bx0 + 284, by0 + 21, "31.0x / 25.4x faster HIGH p50/p95", 8.3, "700", "#0F766E", "middle"))
-    s.append(_text(bx0 + 284, by0 + 33, f"88/88 TTL closed; {e4b_stats['closed_reaped']} VLM chunks", 7.9, "600", "#0F766E", "middle"))
-    s.append(_text(bx0 + 284, by0 + 44, f"& {e4b_stats['reaped_slabs_released']} slabs (1.75 GiB) munmap()'d", 7.9, "600", "#0F766E", "middle"))
+    s.append(_rect(bx0 + 188, by0 + 7, 204, 44, "#CCFBF1", TEAL, 1.0, 4))
+    s.append(_text(bx0 + 290, by0 + 19, "HIGH: 31.0x / 25.4x faster p50/p95", 8.0, "700", "#0F766E", "middle"))
+    s.append(_text(bx0 + 290, by0 + 31, "Trade-off: GUI 5.7x & API 45.7x slower", 7.6, "600", "#B45309", "middle"))
+    s.append(_text(bx0 + 290, by0 + 43, f"88/88 TTL closed; {e4b_stats['closed_reaped']} chunks / {e4b_stats['reaped_slabs_released']} slabs", 7.6, "600", "#0F766E", "middle"))
 
-    s.append(_text(w / 2, h - 10, "E4a trades +11.3% makespan vs Stock (1,765 vs 1,586s) for -97.7% NVMe read & 0 timeouts; E4b runs real 224x224 PNG base64 VLM requests.", 8.3, "400", MUTED, "middle"))
+    s.append(_text(w / 2, h - 8, "*E4a: 85.9% of CoPack spill reads hit Linux page cache; Static 50/50 ran unpaced & gate wait sat outside 600s HTTP timeout (§5.4). E4b net makespan +8.6%.", 7.9, "400", MUTED, "middle"))
     return _write_svg("fig5_e4_32b_and_vlm.svg", s)
 
 
@@ -737,37 +764,43 @@ def gen_fig6_e5_poisson_and_n512() -> Path:
     e5b = _read_csv("e5b_n512_matched48g.csv")
     trace_5a = _downsample(_read_csv("traces/e5a_poisson_m2m3_full_trace.csv"), 180)
     stats_5a = _read_json("stats/elastic_stats_e5a_poisson_m2m3_full.json")
+    stats_5b = _read_json("stats/elastic_stats_e5b_n512_m2m3_full.json")
 
-    w, h = 920, 355
+    spill_r_5b = stats_5b["spill_stats"]["spill_read_bytes"] / (1024.0 ** 3)  # 94.83 GiB
+    peak_kv_5a = float(e5a[1]["elastic_kv_used_peak_mb"]) / 1024.0  # 13.30 GiB
+
+    w, h = 920, 362
     s = _svg_open(w, h, "E5 Open-Loop Poisson Steady State and High-Density N=512 Showdown")
-    s.append(_text(w / 2, 20, "E5: Open-Loop Poisson Steady State (N=256) & High-Density N=512 Matched 48.0 GiB Showdown", 12.4, "700", NAVY, "middle"))
+    s.append(_text(w / 2, 20, "E5: Open-Loop Poisson Steady State (N=256) & High-Density N=512 Matched 48.0 GiB Showdown", 12.2, "700", NAVY, "middle"))
 
-    # --- Panel A: E5a Open-Loop Poisson (Top: Bars, Bottom: Bounded KV Memory Trace) ---
-    ax0, ay0, aw, ah = 54, 52, 396, 118
+    # --- Panel A: E5a Open-Loop Poisson (Top: Bars incl. BATCH p95, Bottom: Zero-Drift Trace) ---
+    ax0, ay0, aw, ah = 46, 52, 404, 124
     s.append(_rect(ax0, ay0, aw, ah, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(ax0 + aw / 2, 41, "(a) E5a: Open-Loop Poisson (N=256 @ 0.5/s, 32 GiB Pool)", 10.2, "700", TEXT, "middle"))
+    s.append(_text(ax0 + aw / 2, 41, "(a) E5a: Open-Loop Poisson (N=256 @ 0.5/s, Zero Spills)", 10.0, "700", TEXT, "middle"))
 
     p_metrics = [
-        ("NVMe Write (GiB)", float(e5a[0]["nvme_write_gb"]), float(e5a[1]["nvme_write_gb"]), 58.0, lambda v: f"{v:.1f}G"),
-        ("HIGH TTFT p95 (s)", float(e5a[0]["high_qos_ttft_p95_ms"]) / 1000.0, float(e5a[1]["high_qos_ttft_p95_ms"]) / 1000.0, 9.0, lambda v: f"{v:.2f}s"),
-        ("NORMAL p95 (s)", float(e5a[0]["normal_ttft_p95_ms"]) / 1000.0, float(e5a[1]["normal_ttft_p95_ms"]) / 1000.0, 9.0, lambda v: f"{v:.2f}s"),
+        ("NVMe Write (GiB)", float(e5a[0]["nvme_write_gb"]), float(e5a[1]["nvme_write_gb"]), 58.0, lambda v: f"{v:.1f}G", False),
+        ("HIGH TTFT p95 (s)", float(e5a[0]["high_qos_ttft_p95_ms"]) / 1000.0, float(e5a[1]["high_qos_ttft_p95_ms"]) / 1000.0, 10.0, lambda v: f"{v:.2f}s", False),
+        ("NORMAL p95 (s)", float(e5a[0]["normal_ttft_p95_ms"]) / 1000.0, float(e5a[1]["normal_ttft_p95_ms"]) / 1000.0, 10.0, lambda v: f"{v:.2f}s", False),
+        ("BATCH p95 (s)", float(e5a[0]["batch_ttft_p95_ms"]) / 1000.0, float(e5a[1]["batch_ttft_p95_ms"]) / 1000.0, 44.0, lambda v: f"{v:.1f}s", True),
     ]
-    for mi, (mlbl, vs, vm, vmax, fmt) in enumerate(p_metrics):
-        ry = ay0 + 12 + mi * 35
-        s.append(_text(ax0 + 8, ry + 8, mlbl, 8.3, "700", TEXT))
-        bmax = aw - 156
+    for mi, (mlbl, vs, vm, vmax, fmt, is_reg) in enumerate(p_metrics):
+        ry = ay0 + 10 + mi * 28.5
+        s.append(_text(ax0 + 8, ry + 7.5, mlbl, 8.0, "700", TEXT))
+        bmax = aw - 178
         ws = max(4.0, (vs / vmax) * bmax)
         wm = max(4.0, (vm / vmax) * bmax)
-        s.append(_rect(ax0 + 102, ry - 1, ws, 10, SLATE, "none", 0, 1.5))
-        s.append(_text(ax0 + 106 + ws, ry + 7.5, f"Stock: {fmt(vs)}", 7.8, "500", SLATE))
-        s.append(_rect(ax0 + 102, ry + 11, wm, 10, TEAL, "none", 0, 1.5))
-        s.append(_text(ax0 + 106 + wm, ry + 19.5, f"M2+M3: {fmt(vm)}", 7.9, "700", TEAL))
+        col_m = AMBER if is_reg else TEAL
+        s.append(_rect(ax0 + 98, ry - 1, ws, 8.5, SLATE, "none", 0, 1.5))
+        s.append(_text(ax0 + 102 + ws, ry + 6.5, f"Stock: {fmt(vs)}", 7.5, "500", SLATE))
+        s.append(_rect(ax0 + 98, ry + 9, wm, 8.5, col_m, "none", 0, 1.5))
+        s.append(_text(ax0 + 102 + wm, ry + 16.5, f"CoPack: {fmt(vm)}", 7.6, "700", col_m))
 
     # Sub-panel A2: Steady-State Zero-Drift KV Trace
-    tx0, ty0, tw, th = 54, 184, 396, 104
+    tx0, ty0, tw, th = 46, 188, 404, 104
     s.append(_rect(tx0, ty0, tw, th, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(tx0 + 8, ty0 + 13, "Steady-State Tier-2 KV Used vs Budget (Zero Memory Drift)", 8.5, "700", NAVY))
-    s.append(_text(tx0 + tw - 8, ty0 + 13, f"0 evict | 0 spill | {stats_5a['reaped_slabs_released']} slabs freed", 8.0, "700", TEAL, "end"))
+    s.append(_text(tx0 + 8, ty0 + 13, f"Steady-State Tier-2 KV (Peak {peak_kv_5a:.2f} GiB, Zero Drift)", 8.3, "700", NAVY))
+    s.append(_text(tx0 + tw - 8, ty0 + 13, f"0 evict | 0 spill | {stats_5a['reaped_slabs_released']} slabs", 7.8, "700", TEAL, "end"))
 
     max_t5 = 760.0
     max_g5 = 20.0
@@ -784,41 +817,40 @@ def gen_fig6_e5_poisson_and_n512() -> Path:
     for tt in (0, 200, 400, 600, 750):
         xx = tx0 + 26 + (tt / max_t5) * (tw - 34)
         s.append(_text(xx, ty0 + th - 3, f"{tt}s", 7.6, "400", MUTED, "middle"))
-    s.append(_text(tx0 + tw / 2, ty0 + th + 15, "-94.5% NVMe Write (51.1 -> 2.83 GiB) | 6,031 chunks reaped", 8.4, "700", TEAL, "middle"))
+    s.append(_text(tx0 + tw / 2, ty0 + th + 15, "-94.5% True NVMe Write (0 page-cache confounder) | Usr p95 +14.7%", 8.0, "700", TEAL, "middle"))
 
     # --- Panel B: E5b N=512 Showdown (48.0 GiB matched pool) ---
-    bx0, by0, bwp, bhp = 486, 52, 410, 236
+    bx0, by0, bwp, bhp = 476, 52, 422, 240
     s.append(_rect(bx0, by0, bwp, bhp, PANEL_BG, GRID, 1.0, 4))
-    s.append(_text(bx0 + bwp / 2, 41, "(b) E5b: N=512 Showdown (2,352 Turns, Matched 48.0 GiB Pool)", 10.2, "700", TEXT, "middle"))
+    s.append(_text(bx0 + bwp / 2, 41, "(b) E5b: N=512 Showdown (2,352 Turns, Matched 48.0 GiB Pool)", 10.0, "700", TEXT, "middle"))
 
     conds_b = [
-        ("Stock vLLM", e5b[0], SLATE, "15 timeouts!"),
-        ("Static 50/50", e5b[1], CRIMSON, "109 timeouts!"),
-        ("M2+M3 Full", e5b[2], TEAL, "512/512 (0 err)"),
+        ("Stock vLLM", e5b[0], SLATE, "15 err"),
+        ("Static 50/50*", e5b[1], CRIMSON, "109 err"),
+        ("CoPack (Full)*", e5b[2], TEAL, "0 err"),
     ]
     metrics_b = [
-        ("Verified Agents (/512)", lambda r: float(r["verified_agents"]), 560.0, lambda v: f"{int(v)}/512"),
-        ("NVMe Read (GiB, dm-2)", lambda r: float(r["nvme_read_gb"]), 700.0, lambda v: f"{v:.1f} GiB"),
-        ("Engine TTFT p50 (s)", lambda r: float(r["engine_ttft_p50_ms"]) / 1000.0, 108.0, lambda v: f"{v:.1f} s"),
-        ("HIGH QoS p50 (s)", lambda r: float(r["high_qos_ttft_p50_ms"]) / 1000.0, 108.0, lambda v: f"{v:.1f} s"),
-        ("HIGH QoS p95 (s)", lambda r: float(r["high_qos_ttft_p95_ms"]) / 1000.0, 390.0, lambda v: f"{v:.1f} s"),
+        ("Verified Agents (/512)*", lambda r: float(r["verified_agents"]), 560.0, lambda v, ci: f"{int(v)}/512 ({conds_b[ci][3]})"),
+        ("NVMe dm-2 Read (GiB)", lambda r: float(r["nvme_read_gb"]), 700.0, lambda v, ci: f"{v:.1f}G (spill {spill_r_5b:.1f}G)" if ci == 2 else f"{v:.1f}G"),
+        ("User TTFT p95 (s)", lambda r: float(r["ttft_p95_ms"]) / 1000.0, 400.0, lambda v, ci: f"{v:.1f} s"),
+        ("Engine TTFT p50 (s)", lambda r: float(r["engine_ttft_p50_ms"]) / 1000.0, 108.0, lambda v, ci: f"{v:.1f} s"),
+        ("HIGH QoS p50 (s)", lambda r: float(r["high_qos_ttft_p50_ms"]) / 1000.0, 108.0, lambda v, ci: f"{v:.1f} s"),
     ]
     rh = (bhp - 12) / len(metrics_b)
     for mi, (mlbl, fn, vmax, fmt) in enumerate(metrics_b):
         ry0 = by0 + 7 + mi * rh
-        s.append(_text(bx0 + 10, ry0 + 9, mlbl, 8.4, "700", TEXT))
-        bmax = bwp - 186
-        for ci, (clbl, crow, ccol, tag) in enumerate(conds_b):
+        s.append(_text(bx0 + 10, ry0 + 9, mlbl, 8.2, "700", TEXT))
+        bmax = bwp - 196
+        for ci, (clbl, crow, ccol, _tag) in enumerate(conds_b):
             val = fn(crow)
             bw_c = max(4.0, (val / vmax) * bmax)
             ry = ry0 + 13 + ci * 10.2
-            s.append(_text(bx0 + 76, ry + 7.2, clbl, 7.6, "700" if ci == 2 else "400", ccol, "end"))
-            s.append(_rect(bx0 + 82, ry, bw_c, 8.0, ccol, "none", 0, 1.5))
-            suffix = f" ({tag})" if mi == 0 else ""
-            s.append(_text(bx0 + 86 + bw_c, ry + 7.2, fmt(val) + suffix, 7.7, "700" if ci == 2 else "500", ccol))
+            s.append(_text(bx0 + 82, ry + 7.2, clbl, 7.4, "700" if ci == 2 else "400", ccol, "end"))
+            s.append(_rect(bx0 + 88, ry, bw_c, 8.0, ccol, "none", 0, 1.5))
+            s.append(_text(bx0 + 92 + bw_c, ry + 7.2, fmt(val, ci), 7.5, "700" if ci == 2 else "500", ccol))
 
-    s.append(_text(bx0 + bwp / 2, by0 + bhp + 15, "Only M2+M3 completes 512/512 (0 err) | -82.7% NVMe Read | 53.5x HIGH p50", 8.4, "700", TEAL, "middle"))
-    s.append(_text(w / 2, h - 10, "In E5b, M2+M3 executes 14 SB->KV & 7 KV->SB bidirectional shifts, reaps 13,509 chunks, and frees 203 slabs (50.75 GiB) with 0 B left on disk.", 8.3, "400", MUTED, "middle"))
+    s.append(_text(bx0 + bwp / 2, by0 + bhp + 15, "-84.7% Logical / -82.7% dm-2 Read | 53.5x HIGH p50 | +18.5% dm-2 Write", 7.8, "700", TEAL, "middle"))
+    s.append(_text(w / 2, h - 8, "*E5b: CoPack frees 189 reaped + 14 shrink = 203 slabs (50.75 GiB); Static ran unpaced & gate wait sat outside 600s HTTP timeout (see §5.5 & §7).", 7.9, "400", MUTED, "middle"))
     return _write_svg("fig6_e5_poisson_and_n512.svg", s)
 
 

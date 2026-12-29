@@ -293,7 +293,7 @@ class ElasticMemoryOrchestrator:
         budget_shm: BudgetSHM | None = None,
         cgroup: CgroupV2Controller | None = None,
         pre_shrink_hook: Callable[[int], bool] | None = None,
-        post_resize_hook: Callable[[int], None] | None = None,
+        post_resize_hook: Callable[[int], bool | None] | None = None,
         sandbox_pressure_fn: Callable[[], SandboxPressure] | None = None,
         vllm_base_url: str | None = None,
         metrics_fn: Callable[[], VLLMMetricsSnapshot] | None = None,
@@ -384,12 +384,16 @@ class ElasticMemoryOrchestrator:
             )
 
     def _apply_sandbox_cap(self, new_sb_bytes: int) -> bool:
-        """Apply new sandbox cap to cgroup/driver. Returns False if kernel rejects memory.max."""
+        """Apply new sandbox cap to cgroup/driver. Returns False if kernel/driver rejects resize."""
         if self.cgroup is not None:
             if not self.cgroup.set_memory_max(new_sb_bytes):
                 return False
         if self.post_resize_hook is not None:
-            self.post_resize_hook(new_sb_bytes)
+            res = self.post_resize_hook(new_sb_bytes)
+            if res is False:
+                if self.cgroup is not None:
+                    self.cgroup.set_memory_max(self.sandbox_cap_bytes)
+                return False
         return True
 
     def _record_trace(

@@ -22,7 +22,7 @@ import time
 from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Hashable, Iterable
+from typing import Any, Hashable, Iterable, Mapping
 
 from .config import atomic_write_json
 from .phase_shm import (
@@ -625,6 +625,41 @@ def _extract_agent_id_from_req(req_context: Any) -> str | None:
     return None
 
 
+def _has_elastic_tier2_env(env: Mapping[str, str]) -> bool:
+    """Return True when any elastic Tier-2 env var indicates Tier-2 backing is active."""
+    for key in (
+        "COPACK_BUDGET_SHM_PATH",
+        "COPACK_ELASTIC_STATS_OUT",
+        "COPACK_ELASTIC_SPILL_DIR",
+    ):
+        if env.get(key):
+            return True
+    for key in (
+        "COPACK_ELASTIC_MAX_MB",
+        "COPACK_ELASTIC_SLAB_MB",
+        "COPACK_ELASTIC_INIT_MB",
+    ):
+        raw = (env.get(key) or "").strip()
+        if raw and raw != "0":
+            return True
+    return False
+
+
+def _resolve_tier1_policy_mode(env: Mapping[str, str] | None = None) -> str:
+    """Resolve Tier-1 policy mode, auto-selecting `low_queue` whenever Tier-2 is configured."""
+    e = os.environ if env is None else env
+    explicit_tier1 = (e.get("COPACK_TIER1_POLICY_MODE") or "").strip()
+    if explicit_tier1:
+        return explicit_tier1
+    if _has_elastic_tier2_env(e):
+        return "low_queue"
+    return (
+        e.get("COPACK_POLICY_MODE")
+        or e.get("COLOC_POLICY_MODE")
+        or "auto_belady"
+    )
+
+
 if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
     class VLLMPhaseAwareCachePolicy(_VLLM_LRU_BASE):  # type: ignore[misc,valid-type]
         """Real out-of-tree vLLM 0.35.0 LRUCachePolicy subclass for TieringOffloadingSpec."""
@@ -645,17 +680,7 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
             # Tier-1 acts as a short-term DMA staging gateway (must protect actively-staging
             # THINKING blocks and cascade ACTING blocks into Tier-2 -> `low_queue`), while Tier-2
             # runs full `auto_belady` + QoS long-term DRAM retention.
-            has_tier2 = bool(
-                os.environ.get("COPACK_BUDGET_SHM_PATH")
-                or os.environ.get("COPACK_ELASTIC_STATS_OUT")
-            )
-            mode = (
-                os.environ.get("COPACK_TIER1_POLICY_MODE")
-                or ("low_queue" if has_tier2 else None)
-                or os.environ.get("COPACK_POLICY_MODE")
-                or os.environ.get("COLOC_POLICY_MODE")
-                or "auto_belady"
-            )
+            mode = _resolve_tier1_policy_mode()
             self._stats_out = (
                 os.environ.get("COPACK_POLICY_STATS_OUT")
                 or os.environ.get("COLOC_POLICY_STATS_OUT")

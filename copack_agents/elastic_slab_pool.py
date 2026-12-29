@@ -78,6 +78,21 @@ def _madvise_dontneed(mm: mmap.mmap, size: int) -> None:
         pass
 
 
+def _fadvise_dontneed_fd(fd: int, sync_dirty: bool = False) -> None:
+    """Evict file pages from the OS page cache via POSIX_FADV_DONTNEED (safe no-op on macOS)."""
+    if not (hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_DONTNEED")):
+        return
+    if sync_dirty and hasattr(os, "fdatasync"):
+        try:
+            os.fdatasync(fd)
+        except OSError:
+            pass
+    try:
+        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
+    except OSError:
+        pass
+
+
 def _canonical_key_hash(key: Hashable) -> str:
     """Produce a deterministic, collision-resistant SHA-256 hex digest for any KV chunk key."""
     if isinstance(key, bytes):
@@ -275,6 +290,9 @@ class ExclusiveDiskSpillStore:
       - Monotonic per-write generation (`write_gen`) embedded in spill filenames eliminates
         all delete-vs-respill unlink races.
       - Complete write/read length verification + `.tmp` error cleanup + startup orphan sweep.
+      - Optional `POSIX_FADV_DONTNEED` (`fadvise_dontneed=True` by default) evicts spilled
+        files from the Linux host page cache after writes and reads while remaining a
+        portable no-op on macOS.
       - Owner IDs are normalized via `normalize_agent_id()` so >32B UUIDs reap cleanly and
         `PHASE_SHARED` ownership is preserved across spill -> promote cycles.
     """
@@ -286,6 +304,7 @@ class ExclusiveDiskSpillStore:
         n_workers: int = 4,
         max_pending_bytes: int = 256 * 1024 * 1024,
         clean_on_start: bool = True,
+        fadvise_dontneed: bool = True,
     ) -> None:
         self.root = Path(spill_dir)
         self.root.mkdir(parents=True, exist_ok=True)
@@ -295,6 +314,7 @@ class ExclusiveDiskSpillStore:
             pass
         self.max_bytes = int(max_bytes) if max_bytes and max_bytes > 0 else None
         self.max_pending_bytes = max(1, int(max_pending_bytes))
+        self.fadvise_dontneed = bool(fadvise_dontneed)
         self._lock = threading.Lock()
         self._entries: collections.OrderedDict[Hashable, _SpillEntry] = collections.OrderedDict()
         self._pending: dict[Hashable, _PendingSpill] = {}
@@ -442,6 +462,8 @@ class ExclusiveDiskSpillStore:
                     if n <= 0:
                         raise OSError(f"Short write to spill file {tmp}: {written}/{total}")
                     written += n
+                if self.fadvise_dontneed:
+                    _fadvise_dontneed_fd(fd, sync_dirty=True)
             finally:
                 os.close(fd)
             os.replace(tmp, p)
@@ -546,6 +568,8 @@ class ExclusiveDiskSpillStore:
                     if n <= 0:
                         break
                     total += n
+                if self.fadvise_dontneed:
+                    _fadvise_dontneed_fd(f.fileno())
         except OSError:
             self._delete_if_gen(key, expected_gen)
             return 0, frozenset()
@@ -583,7 +607,10 @@ class ExclusiveDiskSpillStore:
             expected_gen = ent.write_gen
 
         try:
-            raw = path.read_bytes()
+            with open(path, "rb") as f:
+                raw = f.read()
+                if self.fadvise_dontneed:
+                    _fadvise_dontneed_fd(f.fileno())
         except OSError:
             self._delete_if_gen(key, expected_gen)
             return None, frozenset()
@@ -751,6 +778,7 @@ class ElasticSlabPool:
         max_spill_bytes: int | None = None,
         max_spill_pending_bytes: int = 256 * 1024 * 1024,
         promote_on_spill_hit: bool = True,
+        fadvise_dontneed: bool = True,
     ) -> None:
         if slab_size_bytes < 4096:
             raise ValueError(f"slab_size_bytes must be >= 4096, got {slab_size_bytes}")
@@ -787,6 +815,7 @@ class ElasticSlabPool:
         self.compact_threshold_frac = max(0.0, min(0.95, float(compact_threshold_frac)))
         self.max_compact_slabs_per_pass = max(0, int(max_compact_slabs_per_pass))
         self.promote_on_spill_hit = promote_on_spill_hit
+        self.fadvise_dontneed = bool(fadvise_dontneed)
 
         self.policy = PhaseAwareCachePolicy(
             phase_map_path=phase_map_path,
@@ -798,6 +827,7 @@ class ElasticSlabPool:
                 spill_dir=spill_dir,
                 max_bytes=max_spill_bytes,
                 max_pending_bytes=max_spill_pending_bytes,
+                fadvise_dontneed=self.fadvise_dontneed,
             )
             if spill_dir is not None
             else None

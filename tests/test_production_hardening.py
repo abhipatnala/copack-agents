@@ -32,6 +32,7 @@ import tempfile
 import threading
 import time
 import unittest
+from unittest import mock
 import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -77,6 +78,7 @@ from copack_agents.vllm_phase_policy import (
     PHASE_SHARED,
     PHASE_THINKING,
     PhaseAwareCachePolicy,
+    _resolve_tier1_policy_mode,
 )
 
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -335,6 +337,96 @@ class TestSlabPoolAndSpillHardeningC1ToC4C7(unittest.TestCase):
                     _, _, ph = pool.policy._classify_key("shared_blk", time.monotonic())
                     self.assertEqual(ph, PHASE_SHARED)
 
+    def test_exclusive_spill_fadvise_dontneed_portable_and_threaded(self) -> None:
+        """ExclusiveDiskSpillStore(fadvise_dontneed=True) works on Linux & macOS and advises kernel."""
+        with tempfile.TemporaryDirectory() as td:
+            # 1. Real portable write / read_into / read_bytes / cleanup on current OS
+            spill_dir = Path(td) / "spill_real"
+            payload = b"\x5A" * (16 * 1024)
+            store = ExclusiveDiskSpillStore(spill_dir=spill_dir, fadvise_dontneed=True)
+            try:
+                self.assertTrue(store.fadvise_dontneed)
+                self.assertTrue(store.spill_async("k1", payload, owners={"ag1"}, sync=True))
+                ent_path = store._entries["k1"].path
+                self.assertTrue(ent_path.exists())
+
+                dst = bytearray(len(payload))
+                self.assertEqual(store.read_into("k1", dst), len(payload))
+                self.assertEqual(bytes(dst), payload)
+                self.assertEqual(store.read_bytes("k1"), payload)
+
+                self.assertTrue(store.delete_key("k1"))
+                self.assertFalse(ent_path.exists())
+                self.assertEqual(store.stats()["spilled_chunks"], 0)
+            finally:
+                store.close()
+
+            # 2. Verify posix_fadvise(fd, 0, 0, POSIX_FADV_DONTNEED) calls on write & both read paths,
+            #    OSError resilience, and opt-out via fadvise_dontneed=False.
+            fake_dontneed = 4
+            with mock.patch.object(os, "POSIX_FADV_DONTNEED", fake_dontneed, create=True), mock.patch.object(
+                os, "posix_fadvise", create=True
+            ) as mock_fadvise:
+                s_on = ExclusiveDiskSpillStore(spill_dir=Path(td) / "spill_on", fadvise_dontneed=True)
+                try:
+                    self.assertTrue(s_on.spill_async("k_on", payload, sync=True))
+                    dst = bytearray(len(payload))
+                    self.assertEqual(s_on.read_into("k_on", dst), len(payload))
+                    self.assertEqual(s_on.read_bytes("k_on"), payload)
+                    self.assertEqual(mock_fadvise.call_count, 3)
+                    for call in mock_fadvise.call_args_list:
+                        fd_arg, off_arg, len_arg, advice_arg = call.args
+                        self.assertIsInstance(fd_arg, int)
+                        self.assertEqual((off_arg, len_arg, advice_arg), (0, 0, fake_dontneed))
+
+                    # OSError from posix_fadvise must be swallowed cleanly without breaking I/O
+                    mock_fadvise.side_effect = OSError("EINVAL")
+                    self.assertTrue(s_on.spill_async("k_err", payload, sync=True))
+                    self.assertEqual(s_on.read_bytes("k_err"), payload)
+                finally:
+                    s_on.close()
+
+                mock_fadvise.reset_mock(side_effect=True)
+                s_off = ExclusiveDiskSpillStore(spill_dir=Path(td) / "spill_off", fadvise_dontneed=False)
+                try:
+                    self.assertTrue(s_off.spill_async("k_off", payload, sync=True))
+                    self.assertEqual(s_off.read_bytes("k_off"), payload)
+                    self.assertEqual(mock_fadvise.call_count, 0)
+                finally:
+                    s_off.close()
+
+            # 3. Verify defaults & explicit opt-out thread through ElasticSlabPool & ElasticRAMSlabTierManager
+            with ElasticSlabPool(
+                slab_size_bytes=32 * 1024,
+                slot_size_bytes=16 * 1024,
+                initial_budget_bytes=32 * 1024,
+                spill_dir=Path(td) / "pool_def",
+            ) as pool_def:
+                assert pool_def._spill_store is not None
+                self.assertTrue(pool_def.fadvise_dontneed)
+                self.assertTrue(pool_def._spill_store.fadvise_dontneed)
+
+            with ElasticRAMSlabTierManager(
+                slab_size_bytes=32 * 1024,
+                slot_size_bytes=16 * 1024,
+                initial_budget_bytes=32 * 1024,
+                spill_dir=Path(td) / "tier_def",
+            ) as tier_def:
+                assert tier_def.pool._spill_store is not None
+                self.assertTrue(tier_def.pool.fadvise_dontneed)
+                self.assertTrue(tier_def.pool._spill_store.fadvise_dontneed)
+
+            with ElasticRAMSlabTierManager(
+                slab_size_bytes=32 * 1024,
+                slot_size_bytes=16 * 1024,
+                initial_budget_bytes=32 * 1024,
+                spill_dir=Path(td) / "tier_off",
+                fadvise_dontneed=False,
+            ) as tier_off:
+                assert tier_off.pool._spill_store is not None
+                self.assertFalse(tier_off.pool.fadvise_dontneed)
+                self.assertFalse(tier_off.pool._spill_store.fadvise_dontneed)
+
     def test_qos_high_slab_protected_over_normal_and_tp1_tier_guard(self) -> None:
         """Verify QOS_HIGH slab retention weight strictly dominates QOS_NORMAL (fixes 12.5x inversion)."""
         self.assertGreater(
@@ -579,6 +671,100 @@ class TestPolicyPacingRebalancerHardeningC6C8(unittest.TestCase):
             slab_reclaimable_bytes=1 * 1024**3,
         )
         self.assertEqual(cg_snap.effective_working_bytes, 5 * 1024**3)
+
+    def test_rebalancer_cgroup_none_post_resize_hook_false_aborts_sb_to_kv(self) -> None:
+        """copackd path (cgroup=None, post_resize_hook=driver.set_memory_max) aborts SB->KV on False."""
+        mb = 1024 * 1024
+        slab = 1 * mb
+        with tempfile.TemporaryDirectory() as td:
+            bshm = BudgetSHM(Path(td) / "budget_hook.shm", create=True)
+            try:
+                hook_result: dict[str, bool | None] = {"val": False}
+                calls: list[int] = []
+
+                def _hook(new_cap: int) -> bool | None:
+                    calls.append(new_cap)
+                    return hook_result["val"]
+
+                orch = ElasticMemoryOrchestrator(
+                    total_budget_bytes=8 * mb,
+                    kv_pinned_bytes=0,
+                    initial_sandbox_bytes=4 * mb,
+                    min_sandbox_bytes=2 * mb,
+                    slab_size_bytes=slab,
+                    step_slabs=1,
+                    min_interval_s=0.0,
+                    budget_shm=bshm,
+                    cgroup=None,
+                    post_resize_hook=_hook,
+                )
+                sb_cool = SandboxPressure(memory_current_bytes=1 * mb, memory_max_bytes=4 * mb)
+                kv_hot = VLLMMetricsSnapshot(kv_usage_perc=0.92)
+
+                # Explicit False -> MUST abort SB->KV shift and NOT grant KV slabs!
+                sb, kv, act = orch.step(sb_cool, kv_hot, now=1.0)
+                self.assertEqual(act, "abort_sb_cgroup_err")
+                self.assertEqual(sb, 4 * mb)
+                self.assertEqual(kv, 4 * mb)
+                self.assertEqual(orch.shifts_to_kv, 0)
+                self.assertEqual(orch.shrink_aborts_sandbox, 1)
+                self.assertEqual(bshm.read_request().target_kv_bytes, 4 * mb)
+                self.assertEqual(calls, [3 * mb])
+
+                # Backward-compatible None return -> treated as success!
+                hook_result["val"] = None
+                sb2, kv2, act2 = orch.step(sb_cool, kv_hot, now=2.0)
+                self.assertEqual(act2, "shift_sb_to_kv")
+                self.assertEqual(sb2, 3 * mb)
+                self.assertEqual(kv2, 5 * mb)
+                self.assertEqual(orch.shifts_to_kv, 1)
+                self.assertEqual(bshm.read_request().target_kv_bytes, 5 * mb)
+
+                # Explicit True return -> also succeeds!
+                hook_result["val"] = True
+                sb3, kv3, act3 = orch.step(
+                    SandboxPressure(memory_current_bytes=1 * mb, memory_max_bytes=3 * mb),
+                    kv_hot,
+                    now=3.0,
+                )
+                self.assertEqual(act3, "shift_sb_to_kv")
+                self.assertEqual(sb3, 2 * mb)
+                self.assertEqual(kv3, 6 * mb)
+                self.assertEqual(bshm.read_request().target_kv_bytes, 6 * mb)
+            finally:
+                bshm.close()
+
+    def test_tier1_policy_mode_auto_selects_low_queue_on_any_elastic_env(self) -> None:
+        """Tier-1 policy auto-selects low_queue when any elastic Tier-2 env var is set."""
+        for var, val in (
+            ("COPACK_BUDGET_SHM_PATH", "/dev/shm/copack_budget.shm"),
+            ("COPACK_ELASTIC_STATS_OUT", "/tmp/elastic_stats.json"),
+            ("COPACK_ELASTIC_MAX_MB", "16384"),
+            ("COPACK_ELASTIC_SLAB_MB", "256"),
+        ):
+            self.assertEqual(
+                _resolve_tier1_policy_mode({var: val, "COPACK_POLICY_MODE": "auto_belady"}),
+                "low_queue",
+                msg=f"Expected low_queue when {var}={val}",
+            )
+
+        # Explicit COPACK_TIER1_POLICY_MODE always takes precedence
+        self.assertEqual(
+            _resolve_tier1_policy_mode(
+                {"COPACK_ELASTIC_MAX_MB": "16384", "COPACK_TIER1_POLICY_MODE": "auto_belady"}
+            ),
+            "auto_belady",
+        )
+        self.assertEqual(
+            _resolve_tier1_policy_mode({"COPACK_TIER1_POLICY_MODE": "low_queue"}),
+            "low_queue",
+        )
+        # Single-tier (no Tier-2 env vars or zero numeric cap) preserves COPACK_POLICY_MODE / default
+        self.assertEqual(_resolve_tier1_policy_mode({}), "auto_belady")
+        self.assertEqual(
+            _resolve_tier1_policy_mode({"COPACK_ELASTIC_MAX_MB": "0", "COPACK_POLICY_MODE": "high_queue"}),
+            "high_queue",
+        )
 
 
 class TestMultimodalGeneralAdaptersAndCopackd(unittest.TestCase):
