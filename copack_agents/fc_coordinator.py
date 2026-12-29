@@ -1819,14 +1819,14 @@ class FCCoordinator:
         while time.monotonic() < deadline:
             cur = self.cgroup.read_effective_memory_bytes()
             with self._lock:
-                inflight = self._inflight_est_bytes
+                inflight = self._reserved_bytes_unlocked()
             if (cur + inflight) <= safe_ceiling:
                 return True
             if not self._reclaim_one_victim(emergency=True):
                 break
         cur = self.cgroup.read_effective_memory_bytes()
         with self._lock:
-            inflight = self._inflight_est_bytes
+            inflight = self._reserved_bytes_unlocked()
         return (cur + inflight) <= safe_ceiling
 
     def apply_memory_cap(self, new_bytes: int) -> bool:
@@ -1850,7 +1850,7 @@ class FCCoordinator:
                 "memory_current_bytes": snap.effective_working_bytes,
                 "memory_raw_bytes": snap.memory_current_bytes,
                 "memory_max_bytes": self.cgroup.memory_max_bytes,
-                "inflight_bytes": self._inflight_est_bytes,
+                "inflight_bytes": self._reserved_bytes_unlocked(),
                 "psi_some_avg10": snap.psi_some_avg10,
                 "psi_full_avg10": snap.psi_full_avg10,
                 "waiting_admitters": self._waiting_admitters,

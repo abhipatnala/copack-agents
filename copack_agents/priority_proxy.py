@@ -432,6 +432,7 @@ class PrioritySchedulerHelper:
                 tool_dur_ewma_s=self._tool_dur_ewma_s,
                 priority_enabled=self.priority_enabled,
                 eta_is_deadline=True,
+                qos_class=str(rec.get("qos_class", QOS_NORMAL)),
             )
         elif self.phase_map_path is not None:
             self._flush_locked()

@@ -85,7 +85,6 @@ from pathlib import Path
 from typing import Any, Hashable, Iterable, Mapping
 
 from .access_log import ACCESS_LOG_ENV, BlockAccessLog, access_log_path_from_env, block_id_for_key
-from .config import atomic_write_json
 from .phase_shm import (
     QOS_BATCH,
     QOS_HIGH,
