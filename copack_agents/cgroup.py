@@ -1,11 +1,14 @@
-"""Strict Linux cgroup v2 memory/swap controller, PSI monitor, and RSS telemetry."""
+"""Strict Linux cgroup v2 memory/swap controller, working-set accounting, PSI monitor, and RSS telemetry."""
 
 from __future__ import annotations
 
+import logging
 import os
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
+
+log = logging.getLogger("copack_agents.cgroup")
 
 
 @dataclass
@@ -16,10 +19,14 @@ class CgroupSnapshot:
     swap_peak_bytes: int = 0
     anon_bytes: int = 0
     file_bytes: int = 0
+    active_file_bytes: int = 0
+    inactive_file_bytes: int = 0
     shmem_bytes: int = 0
     kernel_bytes: int = 0
     pagetables_bytes: int = 0
     slab_bytes: int = 0
+    slab_reclaimable_bytes: int = 0
+    slab_unreclaimable_bytes: int = 0
     oom_events: int = 0
     oom_kill_events: int = 0
     psi_some_avg10: float = 0.0
@@ -28,8 +35,34 @@ class CgroupSnapshot:
     psi_full_total_us: int = 0
 
     @property
+    def reclaimable_cache_bytes(self) -> int:
+        """Clean file page cache + reclaimable kernel slab that Linux evicts on demand."""
+        return self.inactive_file_bytes + self.slab_reclaimable_bytes
+
+    @property
+    def effective_working_bytes(self) -> int:
+        """Non-reclaimable working-set bytes (excludes dead clean inactive_file/slab_reclaimable).
+
+        Prevents clean page cache left behind by exited sandboxes from ratcheting up
+        elastic memory requests or triggering spurious OOM backpressure.
+        """
+        if self.memory_current_bytes <= 0:
+            return 0
+        reclaimable = self.reclaimable_cache_bytes
+        if reclaimable <= 0:
+            return self.memory_current_bytes
+        return max(
+            self.anon_bytes + self.shmem_bytes,
+            max(0, self.memory_current_bytes - reclaimable),
+        )
+
+    @property
     def memory_current_mb(self) -> float:
         return self.memory_current_bytes / (1024.0 * 1024.0)
+
+    @property
+    def effective_working_mb(self) -> float:
+        return self.effective_working_bytes / (1024.0 * 1024.0)
 
     @property
     def memory_peak_mb(self) -> float:
@@ -84,8 +117,8 @@ class CgroupV2Controller:
         mock: bool = False,
     ) -> None:
         self.name = name
-        self.memory_max_bytes = memory_max_bytes
-        self.swap_max_bytes = swap_max_bytes
+        self.memory_max_bytes = int(memory_max_bytes)
+        self.swap_max_bytes = int(swap_max_bytes)
         self.root = Path(root)
         self.path = self.root / name
         self.mock = mock
@@ -96,7 +129,6 @@ class CgroupV2Controller:
     def setup(self) -> None:
         if self.mock:
             return
-        # Ensure memory & pids controllers are enabled in root subtree_control
         subtree = self.root / "cgroup.subtree_control"
         if subtree.exists():
             try:
@@ -113,6 +145,34 @@ class CgroupV2Controller:
             self._write("pids.max", "max")
         except OSError:
             pass
+
+    def set_memory_max(self, new_bytes: int) -> bool:
+        """Apply new memory.max to kernel cgroup v2. Returns False on OSError without mutating state."""
+        target = max(4096, int(new_bytes))
+        if self.mock:
+            self.memory_max_bytes = target
+            return True
+        try:
+            self._write("memory.max", str(target))
+        except OSError as exc:
+            log.warning("Failed to set cgroup %s memory.max=%d: %s", self.name, target, exc)
+            return False
+        self.memory_max_bytes = target
+        return True
+
+    def reclaim_clean_cache(self, target_bytes: int) -> bool:
+        """Proactively ask Linux 6.1+ cgroup v2 memory.reclaim to evict clean page cache."""
+        if self.mock or target_bytes <= 0:
+            return False
+        reclaim_file = self.path / "memory.reclaim"
+        if not reclaim_file.exists():
+            return False
+        try:
+            # Kernel returns EAGAIN if fewer bytes than requested were reclaimable; that is normal.
+            reclaim_file.write_text(f"{int(target_bytes)}\n", encoding="utf-8")
+            return True
+        except OSError:
+            return False
 
     def reset_peaks(self) -> None:
         if self.mock:
@@ -167,6 +227,12 @@ class CgroupV2Controller:
             return self._mock_current_bytes
         return self._read_int("memory.current", 0)
 
+    def read_effective_memory_bytes(self) -> int:
+        """Read non-reclaimable working-set bytes (anon/active, excluding dead inactive_file)."""
+        if self.mock:
+            return self._mock_current_bytes
+        return self.snapshot().effective_working_bytes
+
     def snapshot(self) -> CgroupSnapshot:
         if self.mock:
             return CgroupSnapshot(
@@ -182,7 +248,6 @@ class CgroupV2Controller:
             swap_peak_bytes=self._read_int("memory.swap.peak", 0),
         )
 
-        # Parse memory.stat
         stat_p = self.path / "memory.stat"
         if stat_p.exists():
             try:
@@ -193,14 +258,17 @@ class CgroupV2Controller:
                         kv[parts[0]] = int(parts[1])
                 snap.anon_bytes = kv.get("anon", 0)
                 snap.file_bytes = kv.get("file", 0)
+                snap.active_file_bytes = kv.get("active_file", 0)
+                snap.inactive_file_bytes = kv.get("inactive_file", 0)
                 snap.shmem_bytes = kv.get("shmem", 0)
                 snap.kernel_bytes = kv.get("kernel", 0)
                 snap.pagetables_bytes = kv.get("pagetables", 0)
                 snap.slab_bytes = kv.get("slab", 0)
+                snap.slab_reclaimable_bytes = kv.get("slab_reclaimable", 0)
+                snap.slab_unreclaimable_bytes = kv.get("slab_unreclaimable", 0)
             except OSError:
                 pass
 
-        # Parse memory.events
         ev_p = self.path / "memory.events"
         if ev_p.exists():
             try:
@@ -214,7 +282,6 @@ class CgroupV2Controller:
             except OSError:
                 pass
 
-        # Parse memory.pressure (PSI)
         psi_p = self.path / "memory.pressure"
         if psi_p.exists():
             try:

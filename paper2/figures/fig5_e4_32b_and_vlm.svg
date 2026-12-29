@@ -1,0 +1,117 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 345" width="920" height="345" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
+  <title>E4 Generality: 32B FP8 Model and Multimodal VLM Fleet</title>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-crimson" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="345" fill="#FFFFFF"/>
+  <text x="460.0" y="20.0" font-size="12.2" font-weight="700" fill="#1B365D" text-anchor="middle">E4: Generality Beyond 7B Text Coding — 32B FP8 (64-Layer, 32 MiB KV) &amp; Multimodal VLM via copackd</text>
+  <rect x="56.0" y="54.0" width="412.0" height="214.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="262.0" y="42.0" font-size="10.3" font-weight="700" fill="#0F172A" text-anchor="middle">(a) E4a: Qwen2.5-32B-FP8 (N=64, Matched 32.0 GiB Pool)</text>
+  <text x="66.0" y="71.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="start">NVMe Read (GiB)</text>
+  <text x="140.0" y="83.5" font-size="7.7" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="146.0" y="76.0" width="58.6" height="8.5" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="209.6" y="83.5" font-size="8.0" font-weight="500" fill="#475569" text-anchor="start">262.9 GiB</text>
+  <text x="140.0" y="94.5" font-size="7.7" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="146.0" y="87.0" width="222.0" height="8.5" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="373.0" y="94.5" font-size="8.0" font-weight="700" fill="#DC2626" text-anchor="start">996.1 GiB (13 err!)</text>
+  <text x="140.0" y="105.5" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="146.0" y="98.0" width="4.0" height="8.5" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="155.0" y="105.5" font-size="8.0" font-weight="700" fill="#0D9488" text-anchor="start">6.2 GiB</text>
+  <text x="66.0" y="121.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="start">Engine TTFT p50 (s)</text>
+  <text x="140.0" y="133.5" font-size="7.7" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="146.0" y="126.0" width="202.7" height="8.5" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="353.7" y="133.5" font-size="8.0" font-weight="500" fill="#475569" text-anchor="start">134.3 s</text>
+  <text x="140.0" y="144.5" font-size="7.7" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="146.0" y="137.0" width="182.6" height="8.5" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="333.6" y="144.5" font-size="8.0" font-weight="700" fill="#DC2626" text-anchor="start">120.9 s</text>
+  <text x="140.0" y="155.5" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="146.0" y="148.0" width="37.6" height="8.5" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="188.6" y="155.5" font-size="8.0" font-weight="700" fill="#0D9488" text-anchor="start">24.9 s</text>
+  <text x="66.0" y="171.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="start">HIGH QoS p50 (s)</text>
+  <text x="140.0" y="183.5" font-size="7.7" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="146.0" y="176.0" width="206.1" height="8.5" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="357.1" y="183.5" font-size="8.0" font-weight="500" fill="#475569" text-anchor="start">136.5 s</text>
+  <text x="140.0" y="194.5" font-size="7.7" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="146.0" y="187.0" width="10.0" height="8.5" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="161.0" y="194.5" font-size="8.0" font-weight="700" fill="#DC2626" text-anchor="start">6.6 s</text>
+  <text x="140.0" y="205.5" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="146.0" y="198.0" width="10.8" height="8.5" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="161.8" y="205.5" font-size="8.0" font-weight="700" fill="#0D9488" text-anchor="start">7.2 s</text>
+  <text x="66.0" y="221.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="start">HIGH QoS p95 (s)</text>
+  <text x="140.0" y="233.5" font-size="7.7" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="146.0" y="226.0" width="212.9" height="8.5" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="363.9" y="233.5" font-size="8.0" font-weight="500" fill="#475569" text-anchor="start">254.8 s</text>
+  <text x="140.0" y="244.5" font-size="7.7" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="146.0" y="237.0" width="13.3" height="8.5" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="164.3" y="244.5" font-size="8.0" font-weight="700" fill="#DC2626" text-anchor="start">15.9 s</text>
+  <text x="140.0" y="255.5" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="146.0" y="248.0" width="32.3" height="8.5" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="183.3" y="255.5" font-size="8.0" font-weight="700" fill="#0D9488" text-anchor="start">38.6 s</text>
+  <text x="262.0" y="282.0" font-size="8.6" font-weight="700" fill="#0D9488" text-anchor="middle">-97.7% NVMe Read vs Stock  |  19.0x faster HIGH p50</text>
+  <text x="262.0" y="295.0" font-size="8.0" font-weight="500" fill="#475569" text-anchor="middle">2.87 TiB served from Tier-2 (512 MiB slabs); 13-&gt;KV / 2-&gt;SB shifts</text>
+  <rect x="502.0" y="54.0" width="394.0" height="214.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="699.0" y="42.0" font-size="10.3" font-weight="700" fill="#0F172A" text-anchor="middle">(b) E4b: Qwen2.5-VL-7B Multimodal Fleet via copackd (0 Client Edits)</text>
+  <line x1="502.0" y1="268.0" x2="896.0" y2="268.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="496.0" y="271.5" font-size="8.8" font-weight="400" fill="#475569" text-anchor="end">0s</text>
+  <line x1="502.0" y1="229.8" x2="896.0" y2="229.8" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="496.0" y="233.3" font-size="8.8" font-weight="400" fill="#475569" text-anchor="end">10s</text>
+  <line x1="502.0" y1="191.6" x2="896.0" y2="191.6" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="496.0" y="195.1" font-size="8.8" font-weight="400" fill="#475569" text-anchor="end">20s</text>
+  <line x1="502.0" y1="153.4" x2="896.0" y2="153.4" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="496.0" y="156.9" font-size="8.8" font-weight="400" fill="#475569" text-anchor="end">30s</text>
+  <line x1="502.0" y1="115.1" x2="896.0" y2="115.1" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="496.0" y="118.6" font-size="8.8" font-weight="400" fill="#475569" text-anchor="end">40s</text>
+  <line x1="502.0" y1="76.9" x2="896.0" y2="76.9" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="496.0" y="80.4" font-size="8.8" font-weight="400" fill="#475569" text-anchor="end">50s</text>
+  <rect x="515.9" y="143.9" width="24.0" height="124.1" rx="2.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <rect x="542.9" y="264.0" width="24.0" height="4.0" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="527.9" y="139.9" font-size="8.2" font-weight="600" fill="#475569" text-anchor="middle">32.5</text>
+  <text x="554.9" y="260.0" font-size="8.2" font-weight="700" fill="#0D9488" text-anchor="middle">1.0</text>
+  <text x="541.4" y="281.0" font-size="8.6" font-weight="700" fill="#0F172A" text-anchor="middle">HIGH</text>
+  <text x="541.4" y="292.0" font-size="8.0" font-weight="500" fill="#475569" text-anchor="middle">p50</text>
+  <rect x="594.7" y="139.9" width="24.0" height="128.1" rx="2.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <rect x="621.7" y="263.0" width="24.0" height="5.0" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="606.7" y="135.9" font-size="8.2" font-weight="600" fill="#475569" text-anchor="middle">33.5</text>
+  <text x="633.7" y="259.0" font-size="8.2" font-weight="700" fill="#0D9488" text-anchor="middle">1.3</text>
+  <text x="620.2" y="281.0" font-size="8.6" font-weight="700" fill="#0F172A" text-anchor="middle">HIGH</text>
+  <text x="620.2" y="292.0" font-size="8.0" font-weight="500" fill="#475569" text-anchor="middle">p95</text>
+  <rect x="673.5" y="240.3" width="24.0" height="27.7" rx="2.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <rect x="700.5" y="240.7" width="24.0" height="27.3" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="685.5" y="236.3" font-size="8.2" font-weight="600" fill="#475569" text-anchor="middle">7.2</text>
+  <text x="712.5" y="236.7" font-size="8.2" font-weight="700" fill="#0D9488" text-anchor="middle">7.2</text>
+  <text x="699.0" y="281.0" font-size="8.6" font-weight="700" fill="#0F172A" text-anchor="middle">RAG</text>
+  <text x="699.0" y="292.0" font-size="8.0" font-weight="500" fill="#475569" text-anchor="middle">p50</text>
+  <rect x="752.3" y="156.6" width="24.0" height="111.4" rx="2.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <rect x="779.3" y="174.5" width="24.0" height="93.5" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="764.3" y="152.6" font-size="8.2" font-weight="600" fill="#475569" text-anchor="middle">29.2</text>
+  <text x="791.3" y="170.5" font-size="8.2" font-weight="700" fill="#0D9488" text-anchor="middle">24.5</text>
+  <text x="777.8" y="281.0" font-size="8.6" font-weight="700" fill="#0F172A" text-anchor="middle">BATCH</text>
+  <text x="777.8" y="292.0" font-size="8.0" font-weight="500" fill="#475569" text-anchor="middle">p50</text>
+  <rect x="831.1" y="137.8" width="24.0" height="130.2" rx="2.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <rect x="858.1" y="123.3" width="24.0" height="144.7" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="843.1" y="133.8" font-size="8.2" font-weight="600" fill="#475569" text-anchor="middle">34.1</text>
+  <text x="870.1" y="119.3" font-size="8.2" font-weight="700" fill="#0D9488" text-anchor="middle">37.9</text>
+  <text x="856.6" y="281.0" font-size="8.6" font-weight="700" fill="#0F172A" text-anchor="middle">BATCH</text>
+  <text x="856.6" y="292.0" font-size="8.0" font-weight="500" fill="#475569" text-anchor="middle">p95</text>
+  <rect x="512.0" y="62.0" width="166.0" height="34.0" rx="4.0" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.9"/>
+  <rect x="520.0" y="68.0" width="10.0" height="9.0" rx="1.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="534.0" y="76.0" font-size="8.1" font-weight="600" fill="#475569" text-anchor="start">direct_vllm (Stock FCFS)</text>
+  <rect x="520.0" y="81.0" width="10.0" height="9.0" rx="1.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="534.0" y="89.0" font-size="8.1" font-weight="700" fill="#0D9488" text-anchor="start">copackd_full (Elastic T2)</text>
+  <rect x="686.0" y="62.0" width="200.0" height="44.0" rx="4.0" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.0"/>
+  <text x="786.0" y="75.0" font-size="8.3" font-weight="700" fill="#0F766E" text-anchor="middle">31.0x / 25.4x faster HIGH p50/p95</text>
+  <text x="786.0" y="87.0" font-size="7.9" font-weight="600" fill="#0F766E" text-anchor="middle">88/88 TTL closed; 128 VLM chunks</text>
+  <text x="786.0" y="98.0" font-size="7.9" font-weight="600" fill="#0F766E" text-anchor="middle">&amp; 7 slabs (1.75 GiB) munmap()&#x27;d</text>
+  <text x="460.0" y="335.0" font-size="8.3" font-weight="400" fill="#475569" text-anchor="middle">E4a trades +11.3% makespan vs Stock (1,765 vs 1,586s) for -97.7% NVMe read &amp; 0 timeouts; E4b runs real 224x224 PNG base64 VLM requests.</text>
+</svg>

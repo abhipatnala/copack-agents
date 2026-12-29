@@ -2,9 +2,9 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, paper2-elastic-v0.0.2]
   pull_request:
-    branches: [main]
+    branches: [main, paper2-elastic-v0.0.2]
 
 jobs:
   build-c-helpers:
@@ -43,5 +43,7 @@ jobs:
             exit 1
           fi
           copack-agents gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ --max-prompt-tokens 24576 --cpu-gb 6.0 > /dev/null
-      - name: Verify data-driven paper figure generator
-        run: python3 paper/generate_figures.py
+      - name: Verify data-driven paper figure generators (Paper 1 & Paper 2)
+        run: |
+          python3 paper/generate_figures.py
+          python3 paper2/generate_figures.py

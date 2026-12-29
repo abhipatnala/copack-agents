@@ -32,9 +32,11 @@ check:
 
 figures:
 	python3 paper/generate_figures.py
+	python3 paper2/generate_figures.py
 
 pdf: figures
 	python3 paper/build_pdf.py
+	python3 paper2/build_pdf.py
 
 clean:
 	rm -rf $(BIN_DIR)

@@ -1,65 +1,47 @@
-# CoPack-Agents (`v0.0.1`)
+# CoPack-Agents (`v0.0.2`)
 
 [![CI](https://github.com/abhipatnala/copack-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/abhipatnala/copack-agents/actions/workflows/ci.yml)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 
-**`copack-agents` (`v0.0.1`)** is a Linux research prototype for packing stateful AI agents alongside a local `vLLM 0.35.0` server when both share the same tight physical RAM pool and local NVMe SSD (motivated by single-GPU Linux servers and future unified-memory workstations such as NVIDIA DGX Spark and AMD Strix Halo).
+**`copack-agents` (`v0.0.2`)** is a platform-agnostic elastic memory coordinator, phase-aware KV slab pool, and QoS admission proxy for packing hundreds of stateful AI agents alongside a local open-weights LLM on **single-node unified-memory workstations (`TP = 1`)** such as NVIDIA DGX Spark (`121 GiB`), AMD Strix Halo, and Apple Silicon.
 
-It combines a zero-swap Firecracker microVM memory coordinator, four small C11 memory/paging helpers, a lock-free shared-memory phase table, an out-of-tree `vLLM 0.35.0` KV-cache eviction plugin, and Virtual Finish Time (VFT) request scheduling.
-
-> **Technical Report & Runbook:** [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [BibTeX](paper/references.bib)) &middot; [Replication Guide](docs/REPLICATION_GUIDE.md)
-
----
-
-## Problem Summary
-
-Running stateful AI agents and a local LLM on one tight-RAM Linux host exposes three failure modes in stock Linux and stock `vLLM 0.35.0`:
-
-1. **Swap runs out of RAM due to kernel metadata.** Linux swap pages out anonymous guest memory, but idle microVMs stay alive as host processes whose page tables, KVM structures, and slab caches cannot be swapped. Inside a strict `5.0 GiB` cgroup v2 cap, even `32 GiB` of NVMe swap hits OOM at `N = 905` calibrated microVMs because kernel metadata alone reaches `2.81 GiB` (`56.1%` of the cap).
-2. **`vLLM` KV eviction is blind to agent state, and undersized CPU staging buffers thrash.** Default LRU eviction treats KV blocks from destroyed sandboxes the same as active turns. Separately, when `cpu_bytes_to_use` is smaller than `1.25×` a single prompt's KV footprint (`4.50 GiB` for `Qwen2.5-Coder-14B-AWQ` at 24k tokens, 48 layers), NVMe reloads run slower than cold recomputation (`0.79×–0.87×`).
-3. **Static priority queues starve long-context Turn-0 agents.** `vLLM`'s `--scheduling-policy priority` assigns a fixed arrival integer and never re-ages queued requests. Under mixed fleets (short 2-turn tasks alongside 22k-token multi-step runs), static shortest-prefill-first scheduling lets continuous short arrivals starve heavy Turn-0 requests past HTTP timeouts.
+> **Papers & Runbooks:**
+> - **Paper 2 (`v0.0.2`, Elastic Unified-Memory Co-Packing on DGX Spark):** [paper2/main.pdf](paper2/main.pdf) ([LaTeX](paper2/main.tex) | [BibTeX](paper2/references.bib) | [Raw `E1–E5` Data](results/paper2_dgx_spark/))
+> - **Paper 1 (`v0.0.1`, Zero-Swap Firecracker Density & Phase-Aware Scheduling):** [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) · [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [Replication Guide](docs/REPLICATION_GUIDE.md))
 
 ---
 
-## System Overview
+## System Overview (`v0.0.2`)
 
-![CoPack-Agents Architecture](paper/figures/fig1_architecture.svg)
+![CoPack-Agents v0.0.2 Architecture](paper2/figures/fig1_architecture.svg)
 
-`copack-agents` (`v0.0.1`) targets these bottlenecks on Linux (`cgroup v2`, `userfaultfd`, `O_DIRECT`, `vLLM 0.35.0`) with zero external Python runtime dependencies, no turn-count hints, and no artificial concurrency caps:
+`copack-agents` requires **zero external Python runtime dependencies**, **zero kernel patches**, and **zero core `vLLM` forks**, targeting single-node unified-memory machines (`TP = 1` enforced fail-fast):
 
-- **Zero-swap dirty-page freeze/thaw (`copack_agents/fc_coordinator.py`, `csrc/`):** MicroVMs fork from one shared read-only golden snapshot with fresh guest entropy (`PUT /entropy`). Under memory pressure, the coordinator kills the idle VM process immediately (reclaiming 100% of guest RAM and kernel page tables) and merges only changed 4 KiB dirty pages into sparse `mem.delta` via `merge_diff` (buffered `pwrite` + `fdatasync` + `POSIX_FADV_DONTNEED`, with a validated `.h128` golden-hash filter; `--direct` is opt-in). On restore, `uffd_daemon` faults back touched pages via `userfaultfd` and `O_DIRECT` (with optional 32 KiB clustering and hot-set prefetching).
-- **Hard RAM admission (`copack_agents/active_set.py`):** `SplitPhaseMemoryBudget` admits sandboxes only when `current + inflight + tool_burst + observed_VmRSS` stays within a Linux PSI-scaled cgroup v2 headroom cap.
-- **Lock-free phase table & `auto_belady` KV eviction (`copack_agents/phase_shm.py`, `copack_agents/vllm_phase_policy.py`):** A 256 KiB seqlock shared-memory table (`PhaseMapSHM`) publishes live agent phases (`CLOSED`, `IDLE`, `THINKING`, `ACTING`) to `vLLM`. `PHASE_CLOSED` is emitted strictly on `destroy_agent()` (and pruned from `SHARED` owner sets). The `vLLM` plugin computes quantized time-to-reuse estimates from observed queue-wait and tool-duration EWMAs.
-- **Virtual Finish Time (VFT) priority & per-agent `cache_salt` (`copack_agents/priority_proxy.py`):** Anchors `vLLM` priority integers to monotonic wall-clock milliseconds with bounded SRPF slack (`20 s`) and warm-KV affinity (`5 s`), bounding arrival cut-in to `50 s` inside `vLLM`'s static priority queue while enforcing 128-bit per-agent `HMAC-SHA256` `cache_salt` isolation.
-- **Shared NVMe coordination (`copack_agents/io_gate.py`, `copack_agents/nvme_kv_gc.py`):** A 64-byte atomic shared-memory I/O gate pauses background sandbox checkpoint writes during active `vLLM` KV prefills, and an `st_mtime`-based disk-quota GC keeps NVMe KV cache growth bounded (recorded `0` deletions in our runs since disk usage peaked at `23.9%`).
+- **Elastic `mmap`/`munmap` Tier-2 KV Slab Pool (`copack_agents/elastic_slab_pool.py`, `copack_agents/elastic_kv_tier.py`):** Out-of-tree `vLLM 0.35.0` `SecondaryTierManager` allocating OS-mapped slabs (`256–512 MiB`) aligned to each model's exact KV block geometry (`7 MiB` for 7B FP8, `14 MiB` for VL-7B BF16, `32 MiB` for 32B FP8 = `16/16` exact slots). Supports per-slot I/O pinning, hot-chunk evacuation, proactive `PHASE_CLOSED` reaping, lock-free dual-pinned sparse-slab compaction, and immediate kernel `munmap()`.
+- **Two-Phase Shrink-Before-Grow Conservation (`copack_agents/budget_shm.py`, `copack_agents/rebalancer.py`):** Dual 128 B cache-line seqlock channel (`BudgetSHM` v2) enforcing $M_{\text{sb}}(t) + M_{\text{T1}} + M_{\text{T2,alloc}}(t) \le M_{\text{total}}$ with proportional multi-slab bursts (`max_step_slabs`) and clean-cache-stripped cgroup working memory (`effective_working_bytes = memory.current - inactive_file`).
+- **Tier-Specialized Eviction (`copack_agents/vllm_phase_policy.py`):** Fixes the empirical **Two-Tier Policy Inversion** pathology by running `low_queue` on the Tier-1 DMA gateway (`COPACK_TIER1_POLICY_MODE=low_queue`) and `auto_belady` + overdue `ACTING -> IDLE` decay on Tier-2.
+- **Exclusive Write-on-Evict Disk Spill (`ExclusiveDiskSpillStore`):** Replaces `vLLM`'s inclusive write-through `fs` tier with write-on-evict-only NVMe spill (`0` write amplification for DRAM hits or closed sessions, per-generation filenames, bounded `256 MiB` pending queue, and `0 B` left on disk).
+- **Engine-Agnostic `copackd` OpenAI Proxy & Smooth WFQ `QueuePacingGate` (`copack_agents/copackd.py`, `copack_agents/priority_proxy.py`, `copack_agents/adapters.py`):** Zero-client-change HTTP/SSE proxy with reserved `HIGH` QoS lanes, smooth wait-credit aging (`batch_max_wait_s`), base64-stripped multimodal VLM token estimation, automatic `idle_close_ttl_s` reaping, `vLLM`/`SGLang`/`llama.cpp` adapters, and `PortablePosixDriver` (Linux `/proc` + zero-subprocess macOS `libSystem.proc_listchildpids`).
+- **Zero-Swap Firecracker MicroVM Foundation (`v0.0.1`):** Dirty-page delta freezing (`csrc/uffd_daemon.c`, `csrc/merge_diff.c`, `csrc/pagemap_trim.c`, `csrc/memtouch_vsock.c`), `PhaseMapSHM`, and `NVMeIOGate`.
 
 ---
 
-## Key Measured Results (GCP)
+## Key Measured Results on NVIDIA DGX Spark (`v0.0.2`, `E1–E5`)
 
-All datasets are checked into [`results/`](results/). Because GCP L4 GPU instances do not expose nested `/dev/kvm`, Firecracker KVM density (`n2-standard-32`) and live GPU co-location (`g2-standard-8`/`12`, NVIDIA L4, `--enforce-eager`, OS-process delta sandboxes) ran on separate VMs. See [`paper/main.pdf`](paper/main.pdf) for full methodology, regressions, and recorded-run caveats.
+All `E1–E5` runs executed on a live **NVIDIA DGX Spark** (`GB10`, `121 GiB` unified memory, `0 B` swap, `TP = 1`) with Docker `vllm/vllm-openai:v0.35.0`, **strictly matched total host RAM pools**, exact physical tenant NVMe telemetry (`dm-2`), and separated `engine_ttft` / `gate_wait` / `user_ttft` accounting. Raw CSVs, 48 stats JSONs, and 11 sub-second traces are checked into [`results/paper2_dgx_spark/`](results/paper2_dgx_spark/).
 
-### 1. Firecracker MicroVM Density in Strict `5.0 GiB` RAM (Nested KVM)
-- **Calibrated C microVMs (`512 GiB` nominal):** `1,024 / 1,024` intact, `0` OOM, `0` swap, `256–266 MiB` end (`321–331 MiB` mid-ramp peak) kernel RAM. Linux `32 GiB` swap OOM-killed at `N = 905` (`2.81 GiB` kernel RAM). Clustered mode saved `7.5%` SSD delta (`40.58 → 37.53 GiB`) but regressed wake p50 (`369.9 → 676.5 ms`) and sweep time (`729 → 1,149 s`) on uniform-random page touches.
-- **Real Alpine Python 3.14 microVMs:** `512 / 512` intact, `0` OOM, `0` swap. On spatially local Python heaps, clustering cut wake p50 (`223.2 → 185.7 ms`), SSD delta by `25.4%` (`24.65 → 18.40 GiB`), and sweep time by `2.42×` (`345.5 → 142.6 s`). Linux `8 GiB` swap OOM-killed at `N = 313` (`32 GiB` swap was not run on Python).
+| Experiment (Strictly Matched Pool) | Baseline vs. CoPack `v0.0.2` (`M2+M3 Full`) | Verified / Errors | **NVMe Read / Write (`dm-2`)** | **Engine TTFT p50 / p95** | **`HIGH` QoS p50 / p95** | Key Mechanism Proof |
+|---|---|---:|---:|---:|---:|---|
+| **E1:** `7B-FP8`, `N=192` (`24 GiB` pool) | Stock `vLLM` → **`M2+M3 Full`** | `192/192` (`0` err) | `105.1/42.3` → **`8.3/27.4 GiB`** (**-92.1% R**) | `20.5/80.4` → **`1.7/10.8 s`** (**11.8×**) | `20.5/83.8` → **`1.7/7.9 s`** (**12.0×**) | `4,064` reaped, `47` slabs freed, `99.96%` spill hit (`+6.5%` makespan trade-off) |
+| **E2:** Single-Factor Ablation (`N=192`) | `R0 (M2)` → `R2 (+Excl)` → `R4 (+Pace)` → **`R5 (+WFQ)`** | `192/192` (`0` err) | `47.9W` → **`14.1W (-71%)`** → **`5.1W (0 spill)`** → `27.4W` | `102.8` → **`9.4`** → `10.8 s` (p95) | `5.0` → **`3.9`** → `7.9 s` (p95) | Isolates every M3 feature; `batch_max_wait_s` cuts `BATCH` p95 **-64.3%** (`313 → 112 s`) |
+| **E3:** 3-Wave Phase Shift (`24 GiB` pool) | Static 50/50 → **`M2+M3 Full`** | `0` err / `0` OOM | `75.6/41.1` → **`0.53/5.82 GiB`** (**-99.3% R / -85.8% W**) | W3 p50: `32.5` → **`4.2 s`** (**7.7×**) | Makespan: `369.2` → **`338.3 s`** (**-8.4%**) | Full **`3.0 ↔ 17.0 GiB`** bidirectional swing in `4.2 s`, `112` slabs (`28 GiB`) freed, `2` `hot_evac` |
+| **E4a:** **`32B-FP8`**, `N=64` (`32 GiB` pool) | Stock (`0` err) / Static (**`13` err**) → **`M2+M3 Full`** | **`64/64` (`0` err)** | `262.9` / `996.1` → **`6.17 GiB`** (**-97.7% R**) | `134.3/240.0` → **`24.9/113.4 s`** (**5.4×**) | `136.5/254.8` → **`7.2/38.6 s`** (**19.0×**) | `512 MiB` slabs (`32 MiB` blocks), `2.87 TiB` Tier-2 DRAM hits, `13/2` shifts (`+11.3%` makespan) |
+| **E4b:** **`Qwen2.5-VL-7B`** (`copackd`, `20 GiB`) | `direct_vllm` → **`copackd_full`** | **`88/88` (`0` err)** | Zero client edits (live PNG base64 VLM) | — | `32.5/33.5` → **`1.05/1.32 s`** (**31.0× / 25.4×**) | `88/88` TTL closed, `24` aged `BATCH`, `128` VLM chunks / `7` slabs reaped standalone |
+| **E5a:** Open-Loop Poisson (`N=256`, `32 GiB`) | Stock `vLLM` → **`M2+M3 Full`** | `256/256` (`0` err) | `4.13/51.14` → **`0.96/2.83 GiB`** (**-94.5% W**) | `1.21/7.67` → **`1.05/4.46 s`** | `1.28/7.37` → **`0.97/3.22 s`** (**2.3×**) | Zero memory drift, **`0` evictions, `0` spills**, `103` slabs (`25.8 GiB`) recycled |
+| **E5b:** **`N = 512`** (`48 GiB`, `2,352` turns) | Stock (**`15` err**) / Static (**`109` err**) → **`M2+M3 Full`** | **`512/512` (`0` err)** | `634.7` → **`109.8 GiB`** (**-82.7% R**) | `93.4/345.5` → **`3.0/28.0 s`** (**30.9×**) | `93.2/353.2` → **`1.7/19.1 s`** (**53.5×**) | Only system completing `2,352/2,352` turns (`14/7` shifts, `13,509` reaped, `203` slabs freed) |
 
-### 2. Live `vLLM 0.35.0` Policy Sweep (`14B-AWQ` & `7B`, NVIDIA L4)
-- **`Qwen2.5-Coder-14B-Instruct-AWQ` (`8.0 GiB` CPU KV, 96 turns):** Against same-priority `ARC + Pri`, `auto_belady + Pri` reduced makespan by **`5.9%`** (`439.0 → 413.2 s`), TTFT p50 by **`17.1%`** (`8.39 → 6.95 s`), and NVMe reads by **`8.5%`** (`158.9 → 145.5 GiB`) with comparable TTFT p95 (`115.2` vs `114.5 s`). Against `LRU + FCFS` (no `LRU + Pri` run collected), combined gains were `-19.3%` makespan and `4.10×` TTFT p50. *(Recorded `T4` runs passed trace sleep into `expected_tool_s` and used `cache_salt=None`; the trace-sleep leak is fixed in `v0.0.1`.)*
-- **Staging-buffer cliff (`14B-AWQ`):** `2.0 GiB` CPU KV thrashed to `0.79×` (`16k`) and `0.87×` (`24k`); raising to `6.0 GiB` restored `2.60×` and `2.85×` reload speedups.
-
-### 3. Randomized Heterogeneous Coding Fleet (Live L4 `vLLM` + `3.0 GiB` SB + `3.0 GiB` CPU KV)
-*Both `LRU + FCFS` (control) and `CoPack-Agents (VFT)` run zero-swap delta checkpointing + `destroy_agent()` with per-agent `cache_salt` and `seed = 42`. Table compares the combined scheduler bundle (`VFT + auto_belady + PhaseMapSHM + NVMeIOGate + warm-session admit order`) against `LRU + FCFS`.*
-
-| Scheduler | `N` (Turns) | OK / OOM / Err | Makespan | Decode `tok/s` | TTFT p50 / p95 | Simple / Cplx Done | Cplx Cold / Warm p50 | Total KV Hit % | NVMe Read |
-|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| Unscheduled (no freeze) | 48 (`100/216`) | 28/48 / **20 OOM** / 20 | 160.6 s *(crash)* | 53.8 | 18.3 / 68.3 s | 97.2 s / *0 ok* | 34.0 s / *crash* | 44.6% | 5.4 GiB |
-| `LRU + FCFS` (control) | 48 (`216/216`) | 48/48 / 0 / 0 | 568.6 s | 36.5 | 21.6 / 73.7 s | 118.6 / 487.7 s | **33.1** / 11.5 s | 56.5% | 180.6 GiB |
-| **CoPack-Agents (`v0.0.1`, VFT)** | **48 (`216/216`)** | **48/48 / 0 / 0** | **493.4 s (`-13.2%`)** | **44.3 (`+21.4%`)** | **14.6 / 57.0 s** | **79.3 / 430.6 s** | 67.1 / **9.19 s** | **70.1% (`+13.6 pts`)** | **129.5 GiB (`-28.3%`)** |
-| `LRU + FCFS` (control) | 96 (`425/425`) | 96/96 / 0 / 0 | **1,293.7 s** | 29.8 | 97.8 / 158.0 s | 267.0 / **1,151.7 s** | **85.6** / 81.4 s | 25.8% | 523.9 GiB |
-| **CoPack-Agents (`v0.0.1`, VFT)** | **96 (`425/425`)** | **96/96 / 0 / 0** | 1,312.3 s (`+1.4%`) | **30.5 (`+2.3%`)** | **86.0 / 148.7 s** | **198.0** / 1,153.0 s | 115.2 / **75.2 s** | **28.7% (`+2.9 pts`)** | **500.9 GiB (`-4.4%`)** |
-
-![Messy Heterogeneous Scheduler Comparison](paper/figures/fig5_messy_pure_scheduler.svg)
+![E3 Live Bidirectional RAM Breathing on DGX Spark](paper2/figures/fig4_e3_bidirectional_trace.svg)
 
 ---
 
@@ -72,72 +54,45 @@ cd copack-agents
 # Install editable (Python >= 3.11, stdlib only)
 pip install -e .
 
-# Run compile checks and all 27 unit & regression tests
+# Run compile checks and all 62 unit & production-hardening tests
 make check
 
-# On Linux: compile all 4 C11 helpers (-O2 -Wall -Wextra -Werror)
+# On Linux: compile all 4 C11 Firecracker helpers (-O2 -Wall -Wextra -Werror)
 make build
 ```
 
-### CLI Commands (`copack-agents`)
+### Generate Elastic `vLLM 0.35.0` Config & Launch `copackd`
 ```bash
-# Check Linux host prerequisites (KVM, cgroup v2, XFS -o discard, sysctls, stale /dev/shm)
-copack-agents doctor --nvme-mount /mnt/nvme
-
-# Generate cliff-safe vLLM 0.35.0 TieringOffloadingSpec JSON (rejects undersized CPU buffers)
-copack-agents gen-vllm-config \
-  --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ \
-  --max-prompt-tokens 24576 \
-  --cpu-gb 6.0 \
-  --nvme-dir /mnt/nvme/coloc/kvcache \
-  --policy-mode auto_belady
-
-# Validate a CoordinatorConfig JSON file
-copack-agents validate config.json
-
-# Clean stale /dev/shm/vllm_offload_*.mmap* segments after abnormal vLLM shutdown
-copack-agents cleanup-shm
-```
-
-### Running `vLLM 0.35.0` with the Phase-Aware Policy
-```bash
+# 1. Generate cliff-safe Tier-1 (low_queue) + Tier-2 Elastic Slab + Exclusive Spill config
 KV_CFG=$(copack-agents gen-vllm-config \
   --model Qwen/Qwen2.5-Coder-7B-Instruct \
   --max-prompt-tokens 28672 \
-  --cpu-gb 3.0 \
+  --cpu-gb 4.0 \
+  --kv-cache-dtype fp8 \
+  --elastic-init-gb 12.0 \
+  --elastic-max-gb 24.0 \
+  --elastic-slab-mb 256 \
+  --exclusive-spill-dir /workspace/kvcache_spill \
   --policy-mode auto_belady)
 
-COPACK_PHASE_SHM_PATH=/dev/shm/coloc_phase_table.shm \
-COPACK_POLICY_MODE=auto_belady \
-COPACK_POLICY_STATS_OUT=results/policy_stats.json \
-vllm serve Qwen/Qwen2.5-Coder-7B-Instruct \
-  --host 127.0.0.1 --port 8000 \
-  --max-model-len 28672 \
-  --scheduling-policy priority \
-  --enable-prefix-caching \
-  --enforce-eager \
-  --kv-transfer-config "$KV_CFG"
+# 2. Launch engine-agnostic OpenAI proxy with smooth WFQ QoS pacing & idle-TTL reaping
+copack-agents serve \
+  --backend-url http://127.0.0.1:8000 \
+  --backend-type vllm \
+  --listen-port 8080 \
+  --max-inflight 48 \
+  --high-qos-reserve 12 \
+  --batch-max-wait-s 60 \
+  --idle-close-ttl-s 300
 ```
 
----
-
-## Current Limitations & Roadmap
-
-1. **Static CPU KV Buffer in Stock `vLLM 0.35.0`:** `TieringOffloadingSpec` allocates one fixed `pin_memory=True` CPU buffer at startup. At `N = 96` (`70.1% → 28.7%` KV hits once live KV reaches `~15 GiB`), idle RAM in the sandbox cgroup cannot yet shift to CPU KV (`copack_agents/rebalancer.py` is currently an experimental, unwired prototype). Future goal: **elastic slab-based KV ↔ sandbox RAM swapping** (`128–256 MiB` slabs).
-2. **Engine & OS Coupling:** `v0.0.1` is Linux-only (`cgroup v2`, `/dev/kvm`, `userfaultfd`, 4 KiB pages) and binds tightly to `vLLM 0.35.0`'s internal `LRUCachePolicy` hooks (`_iter_evictable`, `_unindex`). Next engineering milestone: clean `SandboxBackend` and `InferenceEngineAdapter` abstractions + OpenAI-compatible proxy server.
-3. **Separate KVM and L4 Hosts & Open Single-Factor Ablations:** GCP's L4 VMs lack nested `/dev/kvm`, so Firecracker and live GPU runs used separate instances; follow-up runs on combined bare-metal Linux+GPU hardware will also add `LRU + VFT` and `auto_belady + FCFS` single-factor ablations.
-
----
-
-## Reproducing Results, Figures, & Paper
-
-See [docs/REPLICATION_GUIDE.md](docs/REPLICATION_GUIDE.md) for full Linux/GCP instructions.
+### Regenerating Figures & Papers
 
 ```bash
-# Regenerate all 5 vector SVG figures from raw CSV/JSON data
+# Regenerate all Paper 1 (5) and Paper 2 (6) vector SVG figures from raw CSV/JSON/traces
 make figures
 
-# Rebuild paper/main.pdf (or compile paper/main.tex directly in TeX Live / Overleaf)
+# Rebuild paper/main.pdf and paper2/main.pdf (or compile *.tex directly in TeX Live / Overleaf)
 make pdf
 ```
 

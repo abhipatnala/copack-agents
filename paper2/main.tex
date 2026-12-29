@@ -1,0 +1,369 @@
+\documentclass[sigconf,nonacm,10pt]{acmart}
+
+\usepackage{amsmath,amssymb}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{microtype}
+\usepackage{xcolor}
+
+\title{Elastic Unified-Memory Co-Packing: Bidirectional KV--Sandbox Slab Swapping and Lifecycle-Aware Admission for Local AI Agent Fleets}
+
+\author{Avinash Patnala}
+\affiliation{%
+  \institution{Independent Researcher --- CoPack-Agents (\texttt{v0.0.2}) Technical Report}
+}
+\email{copack-agents@users.noreply.github.com}
+
+\begin{document}
+
+\begin{abstract}
+Single-node unified-memory workstations such as NVIDIA DGX Spark ($121\text{ GiB}$), AMD Strix Halo, and Apple Silicon eliminate discrete PCIe copy walls between CPU and GPU, making it practical to run a local open-weights LLM alongside hundreds of stateful AI agent sandboxes. Yet stock inference engines still carve host DRAM into a rigid, startup-pinned KV cache pool disconnected from co-located sandboxes. In our prior work (\texttt{CoPack-Agents v0.0.1}~\cite{patnala2026copack}), this static boundary caused KV hit rates to collapse from $70.1\%$ to $28.7\%$ at $N=96$ agents even while sandbox RAM sat under-utilized.
+
+We present \texttt{CoPack-Agents v0.0.2}, a platform-agnostic elastic memory and admission system for single-node unified-memory hosts ($\text{TP}=1$). Four mechanisms close the static-KV gap without kernel patches or core \texttt{vLLM} forks: (1) an OS \texttt{mmap}/\texttt{munmap} elastic Tier-2 KV slab pool (\texttt{ElasticRAMSlabTierManager}) paired with a two-phase shrink-before-grow conservation protocol (\texttt{BudgetSHM}~v2) that shifts physical memory bidirectionally between KV slabs and sandbox \texttt{cgroup v2} ceilings; (2) proactive \texttt{PHASE\_CLOSED} KV reaping, lock-free dual-pinned slab compaction, and write-on-evict \texttt{ExclusiveDiskSpillStore} replacing inclusive write-through SSD mirroring; (3) tier-specialized eviction (\texttt{low\_queue} on the Tier-1 DMA gateway, \texttt{auto\_belady} on Tier-2), resolving an empirical \emph{Two-Tier Policy Inversion} pathology that otherwise caused $142{,}223$ Tier-1 evictions and a $1{,}010\text{ s}$ thrash loop; and (4) an engine-agnostic OpenAI proxy (\texttt{copackd}) with an adaptive, smooth-WFQ \texttt{QueuePacingGate}, multimodal token estimation, and idle-TTL reaping.
+
+We evaluate \texttt{v0.0.2} on a live NVIDIA DGX Spark (\texttt{GB10}, $121\text{ GiB}$ unified RAM, zero swap) running \texttt{vLLM 0.35.0} across strictly matched host-RAM pools, spanning \texttt{Qwen2.5-Coder-7B} (FP8), \texttt{Qwen2.5-32B-FP8} ($64$ layers, $32\text{ MiB}$ KV blocks), and multimodal \texttt{Qwen2.5-VL-7B}. At $N=192$ ($24\text{ GiB}$ matched pool), full elastic co-packing cuts physical NVMe reads by $92.1\%$ ($105.1 \to 8.3\text{ GiB}$), NVMe writes by $35.1\%$, engine TTFT p50/p95 by $11.8\times$/$7.4\times$, and \texttt{HIGH} QoS p50/p95 by $12.0\times$/$10.6\times$ over stock \texttt{vLLM}, trading $+6.5\%$ makespan for Tier-1$\leftrightarrow$Tier-2 DRAM copies. A six-rung single-factor ablation isolates each mechanism: exclusive spill cuts NVMe writes by $71.0\%$ ($48.6 \to 14.1\text{ GiB}$), proportional steps cut resizes $3.6\times$ ($32 \to 9$), pacing reaches zero evictions and zero disk spills, and smooth WFQ aging cuts \texttt{BATCH} p95 by $64.3\%$ ($313 \to 112\text{ s}$). Under a live three-wave phase-shifting burst, memory breathes bidirectionally across the full $3.0 \leftrightarrow 17.0\text{ GiB}$ range in $4.2\text{ s}$, cutting NVMe reads by $99.3\%$, NVMe writes by $85.8\%$, and total makespan by $8.4\%$. On \texttt{Qwen2.5-32B-FP8} ($N=64$, $32\text{ GiB}$ pool), static 50/50 partitioning suffers $13$ timeouts and $996\text{ GiB}$ of NVMe reads, whereas \texttt{v0.0.2} completes $64/64$ cleanly with $-97.7\%$ NVMe reads vs.\ stock \texttt{vLLM} and $19.0\times$ lower \texttt{HIGH} p50 ($+11.3\%$ makespan). Through \texttt{copackd} on live multimodal \texttt{Qwen2.5-VL-7B} with zero client edits, \texttt{HIGH} alerts improve $31.0\times$ p50 / $25.4\times$ p95 while reaping $88/88$ sessions and $128$ VLM KV chunks ($7$ slabs). Finally, in open-loop Poisson steady state ($N=256$, $0.5\text{ agents/s}$), \texttt{v0.0.2} sustains zero memory drift, zero evictions, and $-94.5\%$ NVMe writes; and at $N=512$ ($48\text{ GiB}$ matched pool, $2{,}352$ turns), it is the only configuration to complete $512/512$ ($0$ errors vs.\ $15$ stock and $109$ static timeouts), with $30.9\times$ lower engine TTFT p50, $53.5\times$ lower \texttt{HIGH} p50, and $-82.7\%$ NVMe reads.
+\end{abstract}
+
+\maketitle
+
+\section{Introduction}
+\label{sec:intro}
+
+Local deployment of multi-agent AI fleets---combining coding workers, browser/GUI automation agents, document-analysis RAG sessions, stateless monitors, and latency-sensitive real-time alerts---is shifting onto high-memory unified-memory workstations such as NVIDIA DGX Spark ($121\text{ GiB}$), AMD Ryzen AI Max (Strix Halo), and Apple Silicon Mac Studio. On these single-node machines ($\text{TP}=1$), the GPU and CPU draw from the same physical DRAM pool. A single operator runs one local frontier model (7B--32B or multimodal VLM) alongside dozens or hundreds of isolated agent sandboxes on the same host.
+
+In our prior work (\texttt{CoPack-Agents v0.0.1}~\cite{patnala2026copack}), we eliminated swap-induced kernel metadata exhaustion via zero-swap dirty-page freezing and introduced phase-aware KV eviction (\texttt{auto\_belady}) plus Virtual Finish Time (VFT) scheduling inside \texttt{vLLM 0.35.0}. However, that evaluation exposed a hard architectural wall: stock \texttt{vLLM} pins a single static CPU KV buffer (\texttt{cpu\_bytes\_to\_use}) at startup. Once a fleet's live KV working set outgrew that static buffer at $N=96$ agents, KV hit rates collapsed from $70.1\%$ to $28.7\%$, even when gigabytes of host DRAM sat idle inside the sandbox cgroup---and conversely, static KV-heavy splits starved concurrent sandbox bursts.
+
+Fixing that boundary on live unified-memory hardware turns out to require more than resizing a buffer. Four coupled systems problems emerge immediately when we try to share physical RAM dynamically between an inference engine and an agent sandbox fleet:
+\begin{enumerate}
+  \item \textbf{Physical reclamation vs.\ logical accounting:} Standard Python allocations rarely return freed arenas to the Linux kernel. Shifting RAM from KV cache to a zero-swap sandbox cgroup without triggering OOM kills requires slab-granular \texttt{mmap}/\texttt{munmap} reclamation verified by a strict shrink-before-grow handshake.
+  \item \textbf{Two-Tier Policy Inversion:} Placing a phase-aware eviction policy (\texttt{auto\_belady}) on a small pinned Tier-1 DMA gateway backed by a larger Tier-2 DRAM slab pool causes a pathological re-promotion thrash loop ($142{,}223$ Tier-1 evictions, $139{,}966$ of them active \texttt{PHASE\_THINKING} blocks), doubling makespan.
+  \item \textbf{Inclusive write-through NVMe amplification \& dead KV zombies:} Stock \texttt{vLLM}'s \texttt{fs} secondary tier mirrors every offloaded block to NVMe even when DRAM serves $>99\%$ of hits, while finished agents' KV blocks sit occupying DRAM slabs until overwritten by LRU pressure.
+  \item \textbf{Unpaced concurrency \& multi-class starvation:} Submitting hundreds of heterogeneous turns straight into \texttt{vLLM} causes KV thrashing and timeouts ($15$--$109$ timeouts at $N=512$ and 32B), whereas naive QoS pacing without smooth aging starves background \texttt{BATCH} agents to $>300\text{ s}$ tails.
+\end{enumerate}
+
+This paper presents \texttt{CoPack-Agents v0.0.2}, a production-hardened, platform-agnostic system targeting single-node unified-memory hosts ($\text{TP}=1$). We avoid vendor-locked tricks (such as NVIDIA-only NVFP4 kernels), relying strictly on standard FP8/BF16 serving, POSIX \texttt{mmap}/\texttt{munmap}, Linux \texttt{cgroup v2} (with a portable POSIX/macOS process-tree driver), and an engine-agnostic OpenAI proxy (\texttt{copackd}). We evaluate the full system on a real NVIDIA DGX Spark (\texttt{GB10}, $121\text{ GiB}$ unified RAM, zero swap) across five matched-memory experiments (\texttt{E1}--\texttt{E5}) spanning 7B coding fleets, a six-rung single-factor ablation, a three-wave bidirectional phase-shifting burst, a $32\text{B}$ 64-layer model, a live multimodal VLM fleet, open-loop Poisson arrivals, and an $N=512$ scaling showdown. Alongside every gain, we report honest trade-offs: where Tier-1$\leftrightarrow$Tier-2 DRAM copying adds $+6.5\%$--$11.3\%$ makespan on compute-bound single waves, and how smooth WFQ aging trades exclusive disk spills for bounded \texttt{BATCH} tails.
+
+\section{Failure Modes of Multi-Tier Co-Location}
+\label{sec:failure-modes}
+
+Before describing \texttt{v0.0.2}, we summarize three concrete pathologies we measured on live DGX Spark hardware under \texttt{vLLM 0.35.0}.
+
+\subsection{The Static Partition Trap}
+Suppose an operator budgets $24\text{ GiB}$ of host DRAM (outside GPU weights and GPU KV) for co-located sandboxes and offloaded KV cache. In Experiment~\texttt{E1} ($N=192$, \texttt{Qwen2.5-Coder-7B} FP8), every static split loses on at least one axis:
+\begin{itemize}
+  \item A \textbf{sandbox-heavy split} ($16\text{ GiB}$ SB / $8\text{ GiB}$ KV) keeps freezes low ($236$) but explodes physical NVMe reads to $233.3\text{ GiB}$ ($28.1\times$ worse than elastic).
+  \item A \textbf{KV-heavy split} ($6\text{ GiB}$ SB / $18\text{ GiB}$ KV) suffers $588$ sandbox freezes and the slowest makespan of all six configurations ($615.2\text{ s}$).
+  \item A \textbf{50/50 split} ($12\text{ GiB}$ SB / $12\text{ GiB}$ KV) still reads $122.4\text{ GiB}$ from NVMe at $N=192$, and collapses with $13$ request timeouts ($996\text{ GiB}$ NVMe reads) on \texttt{Qwen2.5-32B-FP8} ($N=64$) and $109$ timeouts at $N=512$.
+\end{itemize}
+Worse, agent workloads shift phase over time: long-context LLM reasoning waves leave sandbox RAM nearly empty, while sudden build/test or browser tool bursts demand $14$--$18\text{ GiB}$ of anonymous sandbox memory within seconds. No static ratio fits both phases.
+
+\subsection{Two-Tier Policy Inversion (Empirical Discovery)}
+\label{sec:inversion}
+
+Our initial DGX Spark deployment attached a $1.5\text{ GiB}$ pinned Tier-1 CPU staging buffer running \texttt{auto\_belady} directly above a $10.5\text{ GiB}$ Tier-2 \texttt{ElasticSlabPool} also running \texttt{auto\_belady} (same $24\text{ GiB}$ total host pool, $N=192$). Unexpectedly, makespan nearly doubled from $549.6\text{ s}$ (stock \texttt{vLLM}) to $1{,}009.7\text{ s}$, Tier-2 DRAM traffic ballooned to $596.2\text{ GiB}$, and physical NVMe reads spiked to $262.4\text{ GiB}$.
+
+Inspecting \texttt{policy\_stats\_e1\_static\_50\_50.json} exposed the mechanism: Tier-1 recorded $142{,}223$ evictions, of which $139{,}966$ ($98.4\%$) were \texttt{PHASE\_THINKING} blocks! Because \texttt{auto\_belady} classifies queued \texttt{THINKING} turns with high queue wait $W_q$ as farther-in-future than short \texttt{ACTING} turns, a small Tier-1 staging buffer eagerly evicted \texttt{THINKING} blocks that were \emph{actively being staged for prefill} in order to protect \texttt{ACTING} blocks that were \emph{already durably cached in Tier-2 DRAM}. Every evicted \texttt{THINKING} block had to be re-promoted from Tier-2 or Tier-3 moments later, creating a self-sustaining thrash loop.
+
+\paragraph{Fix: Tier-Specialized Eviction.} Tier-1 and Tier-2 serve opposite roles. Tier-1 is a transient DMA staging gateway whose priority is never evicting an in-flight or imminent \texttt{THINKING} request; Tier-2 is the multi-gigabyte retention cache whose priority is holding \texttt{ACTING} tool-execution contexts across turns. Assigning \texttt{COPACK\_TIER1\_POLICY\_MODE=low\_queue} (protecting \texttt{THINKING} on Tier-1, sized at $4.0\text{ GiB}$ inside the exact same $24.0\text{ GiB}$ pool) while keeping \texttt{auto\_belady} on Tier-2 immediately eliminated the inversion: Tier-1 evictions dropped by $74.3\%$ ($142.2\text{k} \to 36.6\text{k}$), makespan dropped by $42.0\%$ ($1{,}009.7 \to 585.3\text{ s}$), and NVMe reads fell by $96.8\%$ ($262.4 \to 8.3\text{ GiB}$), as shown in Figure~\ref{fig:e1}(b).
+
+\subsection{Inclusive Write Amplification and Unpaced Collapse}
+Stock \texttt{vLLM 0.35.0}'s \texttt{fs} secondary tier is write-through inclusive: every KV chunk offloaded from GPU is mirrored to NVMe regardless of whether Tier-2 DRAM can serve it. On $N=192$ (Experiment~\texttt{E2} Rung~1), even with proactive reaping reclaiming $20.5\text{ GiB}$ of DRAM slabs, inclusive \texttt{fs} still wrote $48.56\text{ GiB}$ to NVMe. Separately, submitting all $512$ concurrent agents without admission pacing saturates both GPU KV and host offloading queues, driving stock \texttt{vLLM} to $345.5\text{ s}$ p95 TTFT, $634.7\text{ GiB}$ of NVMe reads, and $15$ client timeouts.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig1_architecture.pdf}
+  \caption{Architecture of \texttt{CoPack-Agents v0.0.2} on single-node unified-memory hardware ($\text{TP}=1$). \texttt{copackd} enforces QoS pacing, smooth WFQ aging, and idle-TTL lifecycle tracking across engine adapters. \texttt{ElasticMemoryOrchestrator} enforces strict physical conservation ($M_{\text{sb}}(t) + M_{\text{T1}} + M_{\text{T2,alloc}}(t) \le M_{\text{total}}$) via two-phase shrink-before-grow handshakes over \texttt{BudgetSHM}~v2, while \texttt{vLLM} runs tier-specialized eviction (\texttt{low\_queue} on Tier-1, \texttt{auto\_belady} + proactive reap + exclusive disk spill on Tier-2).}
+  \label{fig:arch}
+\end{figure*}
+
+\section{Design of CoPack-Agents (\texttt{v0.0.2})}
+\label{sec:design}
+
+Figure~\ref{fig:arch} presents the architecture of \texttt{CoPack-Agents v0.0.2}. Every component is designed for zero external Python runtime dependencies and operates strictly on a single unified-memory node ($\text{TP}=1$).
+
+\subsection{Elastic \texttt{mmap}/\texttt{munmap} Slab Pool and Two-Phase Conservation}
+\label{sec:design-slabs}
+
+To return memory reliably to Linux without heap fragmentation, \texttt{ElasticRAMSlabTierManager} implements \texttt{vLLM 0.35.0}'s out-of-tree \texttt{SecondaryTierManager} interface atop \texttt{ElasticSlabPool}. Memory is allocated and freed strictly in anonymous OS \texttt{mmap} slabs (\texttt{mmap(-1, slab\_size)}). Each slab is subdivided into fixed-size slots matched to the model's exact 256-token KV chunk size ($7\text{ MiB}$ for 7B FP8 in $256\text{ MiB}$ slabs; $32\text{ MiB}$ for 32B FP8 in $512\text{ MiB}$ slabs, achieving $16/16$ slots per slab = $100\%$ packing efficiency; $14\text{ MiB}$ for \texttt{Qwen2.5-VL-7B} BF16). When a slab drains, calling \texttt{mm.close()} triggers an immediate kernel \texttt{munmap()}, visibly dropping \texttt{vLLM}'s OS RSS within milliseconds.
+
+\paragraph{Per-Slot Pinning and Safe Drain.} Concurrent \texttt{vLLM} I/O worker threads read and write slab slices while the background watcher thread shrinks or compacts slabs. Each slab maintains a per-slot pin reference count (\texttt{slot\_pins}) plus an aggregate \texttt{in\_flight} counter and a \texttt{draining} flag. Before releasing a slab, the pool marks it \texttt{draining}, waits only for active I/O copies on that slab to finish, evacuates live high-value chunks (such as \texttt{SHARED} or active survivor blocks) into non-draining slabs (or \texttt{ExclusiveDiskSpillStore} if urgent), and only then invokes \texttt{munmap()}. Duplicate concurrent puts to the same key are deduplicated via an \texttt{\_inflight\_puts} gate and exact \texttt{(slab\_id, slot\_idx)} drain checks so a racing store can never orphan a slot.
+
+\paragraph{BudgetSHM v2 and Shrink-Before-Grow Protocol.} The coordinator (\texttt{ElasticMemoryOrchestrator}) and the \texttt{vLLM} worker process communicate through \texttt{BudgetSHM}~v2, a $256\text{-byte}$ shared-memory region split into two isolated $128\text{-byte}$ cache lines (preventing false sharing on ARM64 Grace and x86-64):
+\begin{itemize}
+  \item \textbf{Line 0 (Coordinator $\to$ KV):} seqlock-protected \texttt{req\_seq}, \texttt{target\_kv\_bytes}, \texttt{sandbox\_cap\_bytes}, $64\text{-bit}$ \texttt{slab\_size\_bytes}, and an \texttt{urgent} drain flag.
+  \item \textbf{Line 1 (KV $\to$ Coordinator):} seqlock-protected \texttt{ack\_seq}, \texttt{acked\_kv\_bytes}, physical \texttt{allocated\_kv\_bytes}, \texttt{used\_kv\_bytes}, \texttt{active\_slabs}, live hit/miss/eviction counters, and \texttt{kv\_pid} (enforcing single-rank $\text{TP}=1$ ownership via PID liveness checks).
+\end{itemize}
+
+Let $M_{\text{total}}$ be the matched host RAM budget, $M_{\text{T1}}$ the fixed Tier-1 DMA gateway, $M_{\text{sb}}(t)$ the sandbox cgroup \texttt{memory.max}, and $M_{\text{T2,alloc}}(t)$ the physically mapped Tier-2 slab bytes. Every memory transfer obeys strict two-phase conservation:
+\begin{equation}
+  M_{\text{sb}}(t) + M_{\text{T1}} + M_{\text{T2,alloc}}(t) \;\le\; M_{\text{total}} \quad \forall t.
+  \label{eq:conservation}
+\end{equation}
+\begin{itemize}
+  \item \textbf{Sandbox $\to$ KV ($\Delta$ slabs):} First, \texttt{pre\_shrink\_hook} freezes \texttt{IDLE} sandboxes so effective working memory fits inside $M_{\text{sb}} - \Delta$, and the kernel must accept the tightened \texttt{memory.max} write (returning \texttt{bool}). Only then does the orchestrator publish $M_{\text{T2}} + \Delta$ to \texttt{BudgetSHM}. If sandboxes are busy, the orchestrator steps down to a single slab or safely aborts.
+  \item \textbf{KV $\to$ Sandbox ($\Delta$ slabs):} First, the orchestrator publishes $M_{\text{T2}} - \Delta$ and waits for \texttt{BudgetSHM} acknowledgment verifying \emph{both} logical \texttt{acked\_kv\_bytes} $\le M_{\text{T2}} - \Delta$ \emph{and} physical \texttt{allocated\_kv\_bytes} $\le M_{\text{T2}} - \Delta$. Only after physical \texttt{munmap()} completes does it raise \texttt{cgroup.memory.max}. If \texttt{vLLM} cannot drain within \texttt{shrink\_ack\_timeout\_s} (e.g., all chunks are actively pinned), the orchestrator rolls back its target cleanly (\texttt{abort\_kv\_timeout}) without violating Eq.~\eqref{eq:conservation}.
+\end{itemize}
+
+\paragraph{Proportional Multi-Slab Control and Clean-Cache Accounting.} Fixed $1\text{-slab}$ steps ($256\text{ MiB/s}$) lag severely behind $14\text{ GiB}$ sandbox surges. \texttt{ElasticMemoryOrchestrator} computes a proportional step $\Delta \in [1, \text{max\_step\_slabs}]$ from queued admitter demand (\texttt{waiting\_admitters} $\times \hat{r}_{\text{sb}}$) or Tier-2 pressure, bypassing cooldown when \texttt{waiting\_admitters} $> 0$ or PSI spikes. Critically, Linux \texttt{cgroup v2}'s \texttt{memory.current} includes clean reclaimable page cache (\texttt{inactive\_file}); reading raw \texttt{memory.current} fools a naive controller into believing finished sandboxes still hold RAM. Our \texttt{CgroupV2Controller} therefore reads \texttt{memory.stat} and computes
+\begin{equation}
+  M_{\text{eff}} = \max\!\big(0,\; \texttt{memory.current} - \texttt{inactive\_file}\big),
+  \label{eq:eff-ram}
+\end{equation}
+while decoupling Tier-2 DRAM pressure from GPU HBM occupancy whenever a live Tier-2 peer is attached (adding host DRAM slabs cannot relieve GPU HBM pressure).
+
+\subsection{Proactive Reaping, Compaction, and Exclusive Disk Spill}
+\label{sec:design-m3}
+
+Waiting for LRU eviction to overwrite KV blocks from exited agents wastes gigabytes of DRAM and blocks slab reclamation. \texttt{ElasticSlabPool} maintains an $O(k_{\text{agent}})$ inverted index (\texttt{\_agent\_to\_keys}) in \texttt{PhaseAwareCachePolicy} plus a bounded \texttt{\_closed\_history} set (preventing \texttt{PhaseMapSHM} slot reuse from reverting closed chunks to \texttt{UNKNOWN}). Every \texttt{reap\_interval\_s} ($0.25\text{ s}$), the watcher thread checks the lock-free \texttt{PhaseMapSHM} sequence counter in $\approx 20\text{ ns}$ (running even in standalone \texttt{copackd} deployments with no \texttt{BudgetSHM}):
+\begin{enumerate}
+  \item \textbf{Proactive Reap:} Removes all exclusively-owned chunks belonging to \texttt{PHASE\_CLOSED} agents while preserving \texttt{PHASE\_SHARED} prefix blocks owned by any remaining active agent.
+  \item \textbf{Lock-Free Dual-Pinned Compaction:} When slabs fall below \texttt{compact\_threshold\_frac} ($50\%$), surviving chunks are copied into fuller slabs using dual-pinned source/destination slots (outside the global lock during \texttt{memcpy}) and emptied slabs are immediately \texttt{munmap()}'d back to Linux.
+  \item \textbf{Exclusive Write-on-Evict Spill (\texttt{ExclusiveDiskSpillStore}):} Replaces vLLM's inclusive \texttt{fs} tier. Chunks are written to NVMe \emph{only} when evicted live from Tier-2 DRAM (never while DRAM-resident, and never for \texttt{PHASE\_CLOSED} chunks). Each write carries a monotonic generation ID (\texttt{<hash>.<gen>.kv}) eliminating delete-vs-respill unlink races, verifies exact read/write lengths, enforces a bounded pending-RAM queue ($256\text{ MiB}$) to prevent heap spikes under urgent shrinks, preserves \texttt{PHASE\_SHARED} normalized owner sets across spill$\to$promote cycles, and sweeps orphans on startup and shutdown.
+\end{enumerate}
+
+\subsection{Smooth WFQ \texttt{QueuePacingGate} and Engine-Agnostic \texttt{copackd}}
+\label{sec:design-pacing}
+
+To keep vLLM's active KV working set bounded without starving background jobs, \texttt{QueuePacingGate} bounds in-flight requests to $C(t) \in [C_{\min}, C_{\max}]$ (optionally adapting via TCP Vegas~\cite{brakmo1995vegas} latency gradients) while reserving $R_{\text{high}}$ dedicated slots exclusively for \texttt{QOS\_HIGH} requests.
+
+Among waiting non-\texttt{HIGH} requests, admission order uses \textbf{smooth WFQ wait-credit aging} rather than a discontinuous timeout cliff. Given wait duration $w_i = t - t_{\text{arr},i}$, tier threshold $W_{\text{batch}}$ (\texttt{batch\_max\_wait\_s}) or $W_{\text{cold}}$ (\texttt{cold\_max\_wait\_s}), and whether the session has warm offloaded KV, the gate computes an effective wait credit:
+\begin{equation}
+  c_i(t) = \begin{cases}
+    w_i + W_{\text{warm}} & \text{if } \texttt{NORMAL} \land \text{warm}, \\
+    \max(0,\; w_i - W_{\text{cold}}) & \text{if } \texttt{NORMAL} \land \text{cold}, \\
+    \max(0,\; w_i - W_{\text{batch}}) & \text{if } \texttt{BATCH}.
+  \end{cases}
+  \label{eq:smooth-wfq}
+\end{equation}
+Waiters dispatch in descending $c_i(t)$ order (breaking ties by \texttt{vLLM} VFT priority). Unlike a binary promotion flag---which lets a newly-aged \texttt{BATCH} request jump ahead of a \texttt{NORMAL} request that has already waited longer---Eq.~\eqref{eq:smooth-wfq} provides continuous fairness while exposing $W_{\text{batch}}$ as an explicit latency-vs-spill Pareto knob. Slot acquisition uses \texttt{BaseException}-safe cleanup so client disconnects or task cancellations can never leak gate slots.
+
+\paragraph{Engine-Agnostic \texttt{copackd} Proxy.} To serve non-coding, multimodal, and multi-engine fleets with zero client changes, \texttt{copackd} exposes a standard OpenAI-compatible HTTP/SSE proxy (\texttt{/v1/chat/completions}, \texttt{/v1/completions}) plus optional bearer-authenticated admin endpoints (\texttt{DELETE /v1/copack/agents/<id>}). Key hardening features include:
+\begin{itemize}
+  \item \textbf{Incremental multimodal token estimation:} Strips base64 image payloads before character-length estimation and adds standard ViT tile estimates ($85$ low-detail / $765$ high-detail tokens), preventing $100\times$--$500\times$ SRPF distortion on VLM screenshots.
+  \item \textbf{Rolling-prefix warm detection:} Tracks prefix hashes across turns so stateless/rolling-context GUI agents are correctly marked \texttt{warm=False}, while growing multi-turn RAG/coding chats earn \texttt{warm=True}.
+  \item \textbf{Idle-TTL reaping:} Automatically emits \texttt{PHASE\_CLOSED} after \texttt{idle\_close\_ttl\_s} for stateless API agents that never call \texttt{DELETE}, preventing zombie \texttt{PHASE\_ACTING} accumulation.
+  \item \textbf{Multi-engine adapters \& portable driver:} \texttt{VLLMAdapter} (injecting \texttt{priority}, \texttt{cache\_salt}, and \texttt{kv\_transfer\_params=\{"agent\_id":...\}}), \texttt{SGLangAdapter} (negating priority sign to match SGLang's higher-is-higher convention), \texttt{LlamaCppAdapter}, and \texttt{PortablePosixDriver} (measuring full child-process trees via \texttt{/proc} on Linux or zero-subprocess \texttt{libSystem.proc\_listchildpids} on macOS).
+\end{itemize}
+
+\section{Evaluation Setup}
+\label{sec:eval-setup}
+
+All experiments run on a rented single-node \textbf{NVIDIA DGX Spark} (\texttt{GB10} Blackwell, $121\text{ GiB}$ unified LPDDR5X, $0\text{ B}$ swap, $20$ ARM64 Grace cores, Ubuntu Linux, \texttt{cgroup v2}) hosting Docker \texttt{vllm/vllm-openai:v0.35.0} ($\text{TP}=1$, \texttt{--enable-prefix-caching}, \texttt{--enforce-eager}). All $62/62$ unit and adversarial hardening tests pass natively on the Spark Linux ARM64 host ($12.0\text{ s}$).
+
+\paragraph{Zero-Confounder Controls.}
+\begin{enumerate}
+  \item \textbf{Strictly Matched Host RAM Pools:} In every A/B comparison, total host RAM ($M_{\text{sb}} + M_{\text{T1}} + M_{\text{T2}}$) is held identical across stock \texttt{vLLM}, static splits, and elastic \texttt{v0.0.2} ($24.0\text{ GiB}$ in \texttt{E1}--\texttt{E3}, $32.0\text{ GiB}$ in \texttt{E4a}/\texttt{E5a}, $20.0\text{ GiB}$ KV in \texttt{E4b}, and $48.0\text{ GiB}$ in \texttt{E5b}).
+  \item \textbf{Exact Physical NVMe Telemetry:} \texttt{detect\_block\_device()} resolves \texttt{/workspace} via \texttt{findmnt} and \texttt{/sys/block/dm-*/dm/name} to the exact tenant block device (\texttt{dm-2}), capturing true physical SSD reads and writes from \texttt{/sys/block/dm-2/stat} (avoiding zero-count parent-device bugs).
+  \item \textbf{Separated Latency Reporting:} Every paced run reports \texttt{engine\_ttft} (inside \texttt{vLLM}), \texttt{gate\_wait} (inside \texttt{QueuePacingGate}), and end-to-end \texttt{user\_ttft} separately, alongside per-QoS tails (\texttt{HIGH} $10\%$, \texttt{NORMAL} $70\%$, \texttt{BATCH} $20\%$).
+  \item \textbf{Real Workloads \& Clean Cold Starts:} Between every run, \texttt{spark\_vllm\_ctl.py} stops the container, clears \texttt{/dev/shm/*} and \texttt{/workspace/kvcache*}, and starts a fresh \texttt{vLLM} server. Coding fleets run real AST-indexed Python sandboxes executing real \texttt{pytest} mutations across four cloned OSS repositories (\texttt{click}, \texttt{flask}, \texttt{requests}, \texttt{httpx}) inside a zero-swap \texttt{cgroup v2} slice with SHA-256 end-of-run integrity verification.
+\end{enumerate}
+
+\section{Experimental Results}
+\label{sec:results}
+
+\subsection{E1: Strictly Matched 24 GiB Static vs.\ Elastic A/B ($N=192$)}
+\label{sec:eval-e1}
+
+Experiment~\texttt{E1} evaluates six configurations under a matched $24.0\text{ GiB}$ host pool on \texttt{Qwen/Qwen2.5-Coder-7B-Instruct} (FP8 weights and FP8 KV, \texttt{--gpu-memory-utilization 0.16}, $N=192$ randomized messy agents, $858$ turns, $24.66\text{ GiB}$ nominal sandbox RAM, \texttt{seed=42}). All six conditions verify $192/192$ agents with $0$ errors and $0$ OOM kills. Table~\ref{tab:e1} and Figure~\ref{fig:e1} summarize the results.
+
+\begin{table*}[t]
+\centering
+\caption{Experiment \texttt{E1}: Strictly matched $24.0\text{ GiB}$ host pool at $N=192$ ($858$ turns, \texttt{Qwen2.5-Coder-7B} FP8, $0$ errors and $0$ OOMs across all rows). \texttt{M2+M3 Full} runs $4\text{ GiB}$ Tier-1 (\texttt{low\_queue}) + $20\text{ GiB}$ elastic pool with proactive reap, compaction, exclusive spill, and smooth WFQ pacing.}
+\label{tab:e1}
+\small
+\begin{tabular}{@{}lrrrrrrrrr@{}}
+\toprule
+\textbf{Condition ($24.0\text{ GiB}$ matched)} & \textbf{Makespan} & \textbf{Eng p50/p95} & \textbf{User p50/p95} & \textbf{HIGH p50/p95} & \textbf{BATCH p95} & \textbf{NVMe R/W} & \textbf{T2 Read} & \textbf{Frz} & \textbf{Shf} \\
+\midrule
+Stock \texttt{vLLM} (12G SB / 12G T1 + \texttt{fs}) & \textbf{549.6 s} & 20.5 / 80.4 s & 20.5 / 80.4 s & 20.5 / 83.8 s & \textbf{77.6 s} & 105.1 / 42.3 GiB & 0.0 GiB & 477 & 0 \\
+Static 50/50 (12G SB / 4G+8G + \texttt{fs}) & 599.6 s & 4.6 / 26.1 s & 14.9 / 94.4 s & 2.1 / 4.4 s & 108.3 s & 122.4 / 40.7 GiB & 151.1 GiB & 356 & 0 \\
+Static KV-Hvy (6G SB / 4G+14G + \texttt{fs}) & 615.2 s & 4.7 / 21.8 s & 14.1 / 91.5 s & 2.0 / \textbf{4.3 s} & 112.2 s & 107.7 / 45.3 GiB & 217.1 GiB & 588 & 0 \\
+Static SB-Hvy (16G SB / 4G+4G + \texttt{fs}) & 597.0 s & 4.3 / 23.1 s & 13.3 / 90.7 s & 1.9 / 4.4 s & 105.2 s & 233.3 / 39.8 GiB & 72.0 GiB & \textbf{236} & 0 \\
+M2 Elastic (step=1, lazy, \texttt{fs}, unpaced) & 590.5 s & 8.3 / 102.7 s & \textbf{8.3} / 102.7 s & 2.6 / 5.0 s & 252.1 s & 26.0 / 47.9 GiB & 206.3 GiB & 621 & 32 \\
+\textbf{M2+M3 Full (Hardened \texttt{v0.0.2})} & 585.3 s & \textbf{1.7 / 10.8 s} & 20.9 / 93.8 s & \textbf{1.7} / 7.9 s & 111.7 s & \textbf{8.3 / 27.4 GiB} & 213.9 GiB & 676 & \textbf{9} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig2_e1_matched_and_inversion.pdf}
+  \caption{Experiment \texttt{E1} ($N=192$, matched $24.0\text{ GiB}$ pool) and empirical proof of Two-Tier Policy Inversion. (a) Full \texttt{M2+M3} cuts physical NVMe reads by $92.1\%$ vs.\ stock \texttt{vLLM} and $96.4\%$ vs.\ static SB-heavy. (b) Running \texttt{auto\_belady} on a $1.5\text{ GiB}$ Tier-1 staging buffer caused $142.2\text{k}$ Tier-1 evictions ($140\text{k}$ \texttt{PHASE\_THINKING}) and a $1{,}010\text{ s}$ thrash loop; tier-specialized \texttt{low\_queue} eliminates it.}
+  \label{fig:e1}
+\end{figure*}
+
+Relative to stock \texttt{vLLM}, \texttt{M2+M3 Full} reduces physical NVMe reads by \textbf{92.1\%} ($105.13 \to 8.30\text{ GiB}$), NVMe writes by \textbf{35.1\%} ($42.31 \to 27.44\text{ GiB}$), vLLM engine TTFT p50/p95 by \textbf{11.8$\times$ / 7.4$\times$} ($20.46/80.43\text{ s} \to 1.73/10.84\text{ s}$), and \texttt{HIGH} QoS p50/p95 by \textbf{12.0$\times$ / 10.6$\times$} ($20.46/83.75\text{ s} \to 1.70/7.91\text{ s}$). Inside Tier-2, \texttt{M2+M3 Full} served $213.9\text{ GiB}$ from DRAM, proactively reaped $4{,}064$ closed chunks, compacted $499$, \texttt{munmap()}'d $47$ slabs ($11.75\text{ GiB}$ cumulative), achieved $2{,}251/2{,}252$ ($99.96\%$) exclusive spill hit efficiency, and left $0\text{ B}$ on disk at exit.
+
+Honest trade-off: Stock \texttt{vLLM} finished $35.6\text{ s}$ ($6.5\%$) faster in wall-clock makespan ($549.6$ vs.\ $585.3\text{ s}$) because stock \texttt{vLLM} avoids Tier-1$\leftrightarrow$Tier-2 DRAM copies ($213.9\text{ GiB}$ copied in Tier-2) while DGX Spark's fast local NVMe was uncontended during a single closed wave. \texttt{M2+M3 Full} nonetheless beat every static CoPack split on makespan ($585.3$ vs.\ $597.0$--$615.2\text{ s}$) while slashing NVMe reads by $92.3\%$--$96.4\%$.
+
+\subsection{E2: Single-Factor M3 Ablation Ladder}
+\label{sec:eval-e2}
+
+To isolate the causal contribution of each Milestone-3 mechanism, Experiment~\texttt{E2} adds one feature at a time from \texttt{R0} (\texttt{M2 Elastic}) to \texttt{R5} (\texttt{M2+M3 Full}) on the identical $N=192$ workload and $24.0\text{ GiB}$ pool. Table~\ref{tab:e2} and Figure~\ref{fig:e2} report all six rungs ($192/192$ verified, $0$ errors on every rung).
+
+\begin{table*}[t]
+\centering
+\caption{Experiment \texttt{E2}: Six-rung single-factor ablation ladder ($N=192$, matched $24.0\text{ GiB}$ pool, $0$ errors across all rungs). Every mechanism exhibits an isolated causal signature; \texttt{R4}$\to$\texttt{R5} exposes \texttt{batch\_max\_wait\_s} as a clean Pareto knob between zero disk spill and bounded \texttt{BATCH} tails.}
+\label{tab:e2}
+\small
+\begin{tabular}{@{}lrrrrrrrr@{}}
+\toprule
+\textbf{Ablation Rung} & \textbf{Makespan} & \textbf{Eng p50/p95} & \textbf{HIGH p50/p95} & \textbf{BATCH p95} & \textbf{NVMe R/W} & \textbf{T2 Evict / Spill} & \textbf{Reap / Slabs} & \textbf{Shf} \\
+\midrule
+R0: M2 Elastic (\texttt{step=1}, lazy, \texttt{fs}) & 590.5 s & 8.31 / 102.8 s & 2.56 / 4.99 s & 252.1 s & 26.0 / 47.9 GiB & --- / \texttt{fs} & 0 / 0 & 32 \\
+R1: +Proactive Reap \& Compact & 625.6 s & 10.50 / 84.9 s & 2.42 / 5.23 s & 263.4 s & 24.4 / 48.6 GiB & 331 / \texttt{fs} & 4,349 / 82 & 32 \\
+R2: +Exclusive Spill (no \texttt{fs}) & 605.2 s & 9.24 / 93.0 s & 1.79 / \textbf{3.85 s} & 251.9 s & 8.6 / 14.1 GiB & 417 / 411 (100\%) & 4,480 / 78 & 32 \\
+R3: +Proportional Steps (\texttt{max=8}) & 592.1 s & 8.01 / 87.1 s & 2.08 / 4.13 s & 246.7 s & 7.7 / 12.5 GiB & 361 / 358 (93\%) & 4,126 / 74 & \textbf{9} \\
+R4: +QueuePacingGate (unaged) & 614.6 s & \textbf{1.44 / 9.4 s} & \textbf{1.38} / 4.93 s & 313.3 s & \textbf{3.2 / 5.1 GiB} & \textbf{0 / 0} & 5,004 / \textbf{90} & \textbf{9} \\
+R5: +Smooth WFQ Aging (\texttt{Full}) & \textbf{585.3 s} & 1.73 / 10.8 s & 1.70 / 7.91 s & \textbf{111.7 s} & 8.3 / 27.4 GiB & 2,340 / 2,252 (99.96\%) & 4,064 / 47 & \textbf{9} \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig3_e2_ablation_ladder.pdf}
+  \caption{Experiment \texttt{E2}: Single-factor causal ablation ladder across \texttt{R0}--\texttt{R5}. (a) Exclusive spill (\texttt{R1}$\to$\texttt{R2}) eliminates write-through duplication ($-71.0\%$ NVMe writes), proportional control (\texttt{R3}) cuts shifts $3.6\times$, and pacing (\texttt{R4}) hits zero evictions and zero KV spills. (b) Unaged pacing starves \texttt{BATCH} to $313.3\text{ s}$, whereas smooth WFQ aging (\texttt{R5}) cuts \texttt{BATCH} p95 by $64.3\%$ and achieves the fastest makespan ($585.3\text{ s}$).}
+  \label{fig:e2}
+\end{figure*}
+
+Five sharp causal effects emerge:
+\begin{enumerate}
+  \item \textbf{Proactive Reap + Compact (\texttt{R0}$\to$\texttt{R1})} reaps $4{,}349$ closed chunks, compacts $908$, and \texttt{munmap()}'s $82$ slabs ($20.5\text{ GiB}$ cumulative), but inclusive \texttt{fs} still blindly mirrors $48.56\text{ GiB}$ of NVMe writes.
+  \item \textbf{Exclusive Write-on-Evict Spill (\texttt{R1}$\to$\texttt{R2})} collapses physical NVMe writes by \textbf{71.0\%} ($48.56 \to 14.07\text{ GiB}$) and reads by \textbf{64.7\%} ($24.38 \to 8.61\text{ GiB}$) with $411/411$ ($100\%$) spill hit rate.
+  \item \textbf{Proportional Steps (\texttt{R2}$\to$\texttt{R3})} cuts control-plane resizes $3.56\times$ ($32 \to 9$), shortens makespan ($605.2 \to 592.1\text{ s}$), and lifts complex warm KV speedup to $13.72\times$ ($42.3 \to 3.08\text{ s}$).
+  \item \textbf{QueuePacingGate unaged (\texttt{R3}$\to$\texttt{R4})} cuts engine TTFT p50/p95 $5.6\times$/$9.2\times$ ($8.01/87.07\text{ s} \to 1.44/9.42\text{ s}$) and shrinks peak active KV to $12.53\text{ GiB}$, hitting \textbf{0 Tier-2 evictions and 0 KV spills} ($3.19/5.10\text{ GiB}$ total NVMe I/O: $-97.0\%$ read / $-88.0\%$ write vs.\ stock \texttt{vLLM})---at the cost of starving \texttt{BATCH} p95 to $313.3\text{ s}$.
+  \item \textbf{Smooth WFQ Aging (\texttt{R4}$\to$\texttt{R5})} cuts \texttt{BATCH} p95 by \textbf{64.3\%} ($313.3 \to 111.7\text{ s}$) and hits the fastest overall makespan ($585.3\text{ s}$), trading $0$ spills for $2{,}252$ exclusive spills ($99.96\%$ hit) as \texttt{BATCH} enters concurrently with \texttt{NORMAL}.
+\end{enumerate}
+
+\subsection{E3: Live 3-Wave Bidirectional Phase-Shift Burst}
+\label{sec:eval-e3}
+
+In \texttt{E1}/\texttt{E2}, sandbox working sets remained modest enough that elastic transfers moved predominantly \texttt{SB}$\to$\texttt{KV}. Experiment~\texttt{E3} tests full \textbf{bidirectional} breathing under a matched $24.0\text{ GiB}$ pool ($4\text{ GiB}$ Tier-1 + $20\text{ GiB}$ shared, initialized $12\text{ GiB}$ SB / $8\text{ GiB}$ Tier-2, min SB $3\text{ GiB}$):
+\begin{itemize}
+  \item \textbf{Wave 1:} $56$ long-context LLM agents ($\sim 12$--$16\text{k}$ tokens $\times 3$ turns), minimal sandboxes; $48$ mark \texttt{PHASE\_CLOSED} at wave end while $8$ hot survivors stay open.
+  \item \textbf{Wave 2:} Sudden burst of $80$ concurrent real $180\text{ MiB}$ AST/\texttt{pytest} coding sandboxes ($\sim 14.4\text{ GiB}$ live anonymous RSS) alongside the $8$ hot LLM survivors.
+  \item \textbf{Wave 3:} Sandboxes exit; $56$ new long-context LLM agents arrive, demanding KV DRAM again.
+\end{itemize}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig4_e3_bidirectional_trace.pdf}
+  \caption{Experiment \texttt{E3}: Live 3-wave bidirectional KV$\leftrightarrow$Sandbox breathing on DGX Spark ($24.0\text{ GiB}$ matched pool). (a) Sub-second trace of \texttt{M2+M3 Full} showing full-range $3.0 \leftrightarrow 17.0\text{ GiB}$ swings in both directions and real \texttt{vLLM} OS RSS dropping in lockstep with slab \texttt{munmap()}. (b) Outcome comparison across all three conditions.}
+  \label{fig:e3}
+\end{figure*}
+
+Figure~\ref{fig:e3} shows the live sub-second DGX Spark trace and outcomes (all 3 runs $0$ errors, $0$ OOMs):
+\begin{itemize}
+  \item \textbf{Full-range bidirectional breathing ($3.0 \leftrightarrow 17.0\text{ GiB}$):} During Wave~1, \texttt{M2+M3 Full} shifted $9\text{ GiB}$ \texttt{SB}$\to$\texttt{KV} in five $2\text{ GiB}$ proportional steps ($t=44.9 \to 87.3\text{ s}$), driving \texttt{vLLM} OS RSS from $6.5 \to 23.8\text{ GiB}$. When Wave~2's $80$ sandboxes surged at $t=169.1\text{ s}$, proactive reaping had already purged closed Wave-1 KV down to $3.14\text{ GiB}$ ($14.4\text{ GiB}$ RSS); within \textbf{4.2 seconds} ($t=169.1 \to 173.3\text{ s}$, $7$ steps), the orchestrator swung \texttt{sb\_cap} from $3.0 \to 17.0\text{ GiB}$ while shrinking Tier-2 KV to $3.0\text{ GiB}$ ($12.3\text{ GiB}$ RSS), executing $2$ live survivor \texttt{hot\_evacuations} with $0$ KV misses, and safely triggering one \texttt{abort\_kv\_timeout} rollback at $t=173.9\text{ s}$ when an emergency shrink hit pinned chunks. In Wave~3 ($t=194.4 \to 260.6\text{ s}$), memory flowed smoothly back to $17.0\text{ GiB}$ KV ($12$ total \texttt{SB}$\to$\texttt{KV} and $7$ \texttt{KV}$\to$\texttt{SB} shifts; $4{,}037$ reaped chunks; $112$ slabs / $28\text{ GiB}$ \texttt{munmap()}'d).
+  \item \textbf{Wins on every metric simultaneously:} Compared to \texttt{static\_50\_50} ($369.2\text{ s}$, $75.60/41.07\text{ GiB}$ NVMe R/W, W1/W3 TTFT p50 $36.3/32.5\text{ s}$), \texttt{M2+M3 Full} achieves \textbf{-8.4\% shorter total makespan} ($338.3\text{ s}$), \textbf{-99.3\% NVMe reads} ($0.53\text{ GiB}$), \textbf{-85.8\% NVMe writes} ($5.82\text{ GiB}$), and \textbf{5.1$\times$ / 7.7$\times$ lower W1/W3 TTFT p50} ($7.15 / 4.20\text{ s}$). Compared to \texttt{M2 Elastic} (\texttt{step=1}, lazy reap, which only clawed back $13$ slabs to $12.0\text{ GiB}$ SB cap during Wave~2), \texttt{M2+M3 Full} cuts Wave-2 sandbox freezes by \textbf{38.6\%} ($44 \to 27$), Wave-2 wake p50 by \textbf{35.4\%} ($1.19 \to 0.77\text{ s}$), and NVMe writes by \textbf{86.2\%} ($42.29 \to 5.82\text{ GiB}$).
+\end{itemize}
+
+\subsection{E4: Generality Beyond 7B Coding (32B FP8 \& Multimodal VLM)}
+\label{sec:eval-e4}
+
+A central critique of 7B coding benchmarks is whether elastic slab co-packing generalizes to larger model geometries and non-coding multimodal agents. Experiment~\texttt{E4} tests both directly on DGX Spark (Figure~\ref{fig:e4} and Table~\ref{tab:e4}).
+
+\begin{table*}[t]
+\centering
+\caption{Experiment \texttt{E4}: Generality across (top) a $32\text{B}$ 64-layer model (\texttt{Qwen2.5-32B-FP8}, $32\text{ MiB}$ KV blocks / $512\text{ MiB}$ slabs, $N=64$, $32.0\text{ GiB}$ matched pool) and (bottom) a live multimodal VLM + non-coding fleet (\texttt{Qwen2.5-VL-7B-Instruct}, $88$ agents, $20\text{ GiB}$ KV pool) served through \texttt{copackd} with zero client changes.}
+\label{tab:e4}
+\small
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+\textbf{Suite} & \textbf{Condition} & \textbf{OK / Err} & \textbf{Makespan} & \textbf{Eng p50/p95} & \textbf{HIGH p50/p95} & \textbf{NVMe R/W} & \textbf{Shf} & \textbf{Reap / Freed} \\
+\midrule
+E4a (32B) & Stock \texttt{vLLM} (16G/16G+\texttt{fs}) & 64/64 (0) & \textbf{1,585.8 s} & 134.3 / 240.0 s & 136.5 / 254.8 s & 262.9 / 53.9 GiB & 0/0 & 0 / 0 \\
+E4a (32B) & Static 50/50 (16G/4G+12G+\texttt{fs}) & 51/64 (\textbf{13}) & 1,980.7 s & 120.9 / 240.7 s & 6.6 / 15.9 s & 996.1 / 46.4 GiB & 0/0 & 0 / 0 \\
+E4a (32B) & \textbf{M2+M3 Full (512M slabs)} & \textbf{64/64 (0)} & 1,765.4 s & \textbf{24.9 / 113.4 s} & \textbf{7.2 / 38.6 s} & \textbf{6.2 / 39.7 GiB} & \textbf{13/2} & \textbf{1,484 / 65 (32.5G)} \\
+\midrule
+E4b (VLM) & \texttt{direct\_vllm} (Stock FCFS, 20G) & 88/88 (0) & \textbf{52.8 s} & --- & 32.5 / 33.5 s & --- & --- & 0 / 0 \\
+E4b (VLM) & \textbf{\texttt{copackd\_full} (Standalone)} & \textbf{88/88 (0)} & 61.8 s$^\dagger$ & --- & \textbf{1.05 / 1.32 s} & --- & --- & \textbf{128 / 7 (1.75G)} \\
+\bottomrule
+\multicolumn{9}{@{}l@{}}{\footnotesize $^\dagger$Includes $4.5\text{ s}$ post-run sleep verifying \texttt{idle\_close\_ttl\_s=4.0} reaps all $16$ stateless API monitors ($88/88$ closed, $0$ active after TTL).}
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig5_e4_32b_and_vlm.pdf}
+  \caption{Experiment \texttt{E4}: Generality beyond 7B coding. (a) On \texttt{Qwen2.5-32B-FP8} ($N=64$, $32\text{ GiB}$ pool), \texttt{M2+M3 Full} avoids Static 50/50's $13$ timeouts and $996\text{ GiB}$ NVMe thrash, cutting NVMe reads $-97.7\%$ vs.\ stock and \texttt{HIGH} p50 by $19.0\times$. (b) On live multimodal \texttt{Qwen2.5-VL-7B} via \texttt{copackd}, \texttt{HIGH} alerts improve $31.0\times$ p50 / $25.4\times$ p95 while reaping $88/88$ sessions and $128$ VLM KV chunks.}
+  \label{fig:e4}
+\end{figure*}
+
+\paragraph{E4a: 32B Frontier Local Model (\texttt{RedHatAI/Qwen2.5-32B-Instruct-FP8-dynamic}).} With $64$ layers and $8$ KV heads, FP8 KV footprints grow $4.6\times$ over 7B ($128\text{ KiB/tok} \Rightarrow 32\text{ MiB}$ per 256-token block). Even $N=64$ agents ($270$ turns) generate $\approx 47\text{ GiB}$ of KV inside a matched $32.0\text{ GiB}$ host pool (\texttt{--gpu-memory-utilization 0.36}), while sandbox peak RAM is only $8.45\text{ GiB}$ ($7.55\text{ GiB}$ stranded under static 50/50!).
+\begin{itemize}
+  \item \textbf{Stock \texttt{vLLM}} thrashed $262.9\text{ GiB}$ of NVMe reads, yielding $1.00\times$ complex warm speedup ($78.5$ vs.\ $78.8\text{ s}$) and $136.5\text{ s}$ \texttt{HIGH} p50.
+  \item \textbf{Static 50/50} ($16\text{ GiB}$ SB / $4\text{ GiB}$ T1 + $12\text{ GiB}$ T2 + \texttt{fs}) choked with \textbf{13 request timeouts} ($51/64$ verified) and $996.1\text{ GiB}$ of NVMe reads.
+  \item \textbf{M2+M3 Full} ($512\text{ MiB}$ slabs = exact $16 \times 32\text{ MiB}$ slots, $100\%$ packing) expanded Tier-2 dynamically to $24\text{ GiB}$ ($13$ \texttt{SB}$\to$\texttt{KV} and $2$ \texttt{KV}$\to$\texttt{SB} shifts), served \textbf{2.87 TiB} directly from Tier-2 DRAM ($91{,}544$ hits, $0$ misses), reaped $1{,}484$ closed chunks, freed $65$ slabs ($32.5\text{ GiB}$), completed \textbf{64/64 with 0 errors}, slashed NVMe reads by \textbf{97.7\%} vs.\ stock ($262.9 \to 6.17\text{ GiB}$), cut engine TTFT p50 by \textbf{5.4$\times$} ($134.3 \to 24.9\text{ s}$), and cut \texttt{HIGH} p50/p95 by \textbf{19.0$\times$ / 6.6$\times$} ($136.5/254.8 \to 7.17/38.6\text{ s}$), trading $+11.3\%$ makespan ($1{,}765.4$ vs.\ $1{,}585.8\text{ s}$) for the $2.87\text{ TiB}$ Tier-1$\leftrightarrow$Tier-2 DRAM traffic and \texttt{max\_inflight=32} pacing.
+\end{itemize}
+
+\paragraph{E4b: Multimodal VLM + Non-Coding Fleet via \texttt{copackd}.} Serving \texttt{Qwen/Qwen2.5-VL-7B-Instruct} ($28$ layers, BF16 KV = $14\text{ MiB}$ blocks, $20\text{ GiB}$ matched host KV) to $88$ heterogeneous non-coding agents ($12$ GUI browser agents sending unique $224\times 224$ base64 PNG screenshots, $24$ multi-turn financial RAG analysts, $16$ stateless API monitors that never call \texttt{DELETE}, $12$ mid-wave \texttt{HIGH} trading alerts, and $24$ \texttt{BATCH} multimodal archive jobs) with zero client modifications:
+\begin{itemize}
+  \item \texttt{copackd\_full} slashes \texttt{HIGH} p50/p95 by \textbf{31.0$\times$ / 25.4$\times$} ($32.47/33.52\text{ s} \to 1.05/1.32\text{ s}$) while keeping \texttt{RAG} p50 identical ($7.15$ vs.\ $7.24\text{ s}$) and promoting $24$ aged \texttt{BATCH} requests ($24.5\text{ s}$ p50 vs.\ $29.2\text{ s}$ direct).
+  \item All $88/88$ sessions close cleanly ($0$ active after TTL, including all $16$ stateless monitors), and standalone proactive reaping (running without \texttt{BudgetSHM}) reaps $128$ multimodal VLM KV chunks, compacts $33$, and \texttt{munmap()}'s $7$ slabs ($1.75\text{ GiB}$).
+\end{itemize}
+
+\subsection{E5: Open-Loop Poisson Steady State \& $N=512$ Showdown}
+\label{sec:eval-e5}
+
+Finally, Experiment~\texttt{E5} evaluates sustained open-loop arrivals (\texttt{E5a}) and high-density $N=512$ scaling (\texttt{E5b}), summarized in Table~\ref{tab:e5} and Figure~\ref{fig:e5}.
+
+\begin{table*}[t]
+\centering
+\caption{Experiment \texttt{E5}: (top) Open-loop Poisson steady state ($N=256$, $0.5\text{ agents/s}$, $1{,}162$ turns, $32.0\text{ GiB}$ pool) proving zero memory drift; (bottom) High-density $N=512$ showdown ($2{,}352$ turns, $66.3\text{ GiB}$ nominal sandbox RAM in a matched $48.0\text{ GiB}$ host pool) where only \texttt{M2+M3 Full} completes $512/512$ cleanly.}
+\label{tab:e5}
+\small
+\begin{tabular}{@{}llrrrrrrrr@{}}
+\toprule
+\textbf{Suite} & \textbf{Condition} & \textbf{OK / Err} & \textbf{Makespan} & \textbf{Eng p50/p95} & \textbf{HIGH p50/p95} & \textbf{NVMe R/W} & \textbf{Shf} & \textbf{Reap / Freed} \\
+\midrule
+E5a (Pois) & Stock \texttt{vLLM} (16G/16G+\texttt{fs}) & 256/256 (0) & \textbf{735.9 s} & 1.21 / 7.67 s & 1.28 / 7.37 s & 4.13 / 51.14 GiB & 0/0 & 0 / 0 \\
+E5a (Pois) & \textbf{M2+M3 Full (32G matched)} & \textbf{256/256 (0)} & 755.3 s & \textbf{1.05 / 4.46 s} & \textbf{0.97 / 3.22 s} & \textbf{0.96 / 2.83 GiB} & 3/0 & \textbf{6,031 / 103 (25.8G)} \\
+\midrule
+E5b ($N$=512) & Stock \texttt{vLLM} (24G/24G+\texttt{fs}) & 500/512 (\textbf{15}) & 1,356.7 s$^\ddagger$ & 93.4 / 345.5 s & 93.2 / 353.2 s & 634.7 / 119.6 GiB & 0/0 & 0 / 0 \\
+E5b ($N$=512) & Static 50/50 (24G/4G+20G+\texttt{fs}) & 403/512 (\textbf{109}) & 1,243.8 s$^\ddagger$ & 55.3 / 274.0 s & 2.3 / \textbf{5.8 s} & 319.0 / 95.8 GiB & 0/0 & 0 / 0 \\
+E5b ($N$=512) & \textbf{M2+M3 Full (48G matched)} & \textbf{512/512 (0)} & 1,540.3 s & \textbf{3.0 / 28.0 s} & \textbf{1.7 / 19.1 s} & \textbf{109.8} / 141.6 GiB & \textbf{14/7} & \textbf{13,509 / 203 (50.8G)} \\
+\bottomrule
+\multicolumn{9}{@{}l@{}}{\footnotesize $^\ddagger$Aborted early by client timeouts ($2{,}288/2{,}352$ turns for Stock; $1{,}863/2{,}352$ for Static 50/50). Only \texttt{M2+M3 Full} completed all $2{,}352/2{,}352$ turns.}
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{figures/fig6_e5_poisson_and_n512.pdf}
+  \caption{Experiment \texttt{E5}: Steady-state open-loop Poisson (\texttt{E5a}) and high-density $N=512$ scaling (\texttt{E5b}). (a) Under continuous $0.5\text{ agents/s}$ arrivals, proactive reaping recycles $103$ slabs ($25.75\text{ GiB}$) to hold Tier-2 usage below $13.6\text{ GiB}$ with $0$ evictions, $0$ spills, and $-94.5\%$ NVMe writes. (b) At $N=512$, only \texttt{M2+M3 Full} finishes $512/512$ with $0$ errors while cutting NVMe reads $-82.7\%$ and \texttt{HIGH} p50 by $53.5\times$.}
+  \label{fig:e5}
+\end{figure*}
+
+\paragraph{E5a: Open-Loop Poisson Steady State ($N=256$ @ $0.5\text{ agents/s}$, $32.0\text{ GiB}$ pool).} Over an $8.5\text{-minute}$ open-loop arrival stream ($1{,}162$ turns storing $7{,}111$ KV chunks $\approx 50\text{ GiB}$ total KV), \texttt{M2+M3 Full} continuously reaped $6{,}031$ closed chunks, compacted $1{,}035$, and recycled $103$ slabs ($25.75\text{ GiB}$ cumulative). As Figure~\ref{fig:e5}(a) illustrates, active Tier-2 memory remained bounded below $13.6\text{ GiB}$ with \textbf{zero memory drift, 0 evictions, and 0 KV spills}, slashing NVMe writes by \textbf{94.5\%} ($51.14 \to 2.83\text{ GiB}$) and NVMe reads by \textbf{76.8\%} ($4.13 \to 0.96\text{ GiB}$), while cutting \texttt{HIGH} p95 by \textbf{2.3$\times$} ($7.37 \to 3.22\text{ s}$) and \texttt{NORMAL} p95 by \textbf{25.1\%} ($7.61 \to 5.69\text{ s}$).
+
+\paragraph{E5b: High-Density $N=512$ Showdown ($48.0\text{ GiB}$ Matched Pool, $2{,}352$ Turns).} Pushing nominal sandbox RAM to $66.33\text{ GiB}$ inside a matched $48.0\text{ GiB}$ host pool (\texttt{--gpu-memory-utilization 0.25}) breaks both baselines:
+\begin{itemize}
+  \item \textbf{Stock \texttt{vLLM}} suffered \textbf{15 request timeouts} ($500/512$ verified), $93.4/345.5\text{ s}$ engine TTFT p50/p95, $93.2/353.2\text{ s}$ \texttt{HIGH} p50/p95, and \textbf{634.7 GiB} of physical NVMe reads.
+  \item \textbf{Static 50/50} suffered \textbf{109 timeouts} ($403/512$ verified, only $1{,}863/2{,}352$ turns completed) and $319.0\text{ GiB}$ of NVMe reads.
+  \item \textbf{M2+M3 Full} completed \textbf{512/512 agents and 2,352/2,352 turns (100\%, 0 errors, 0 OOMs, 0 KV misses)}, executing true bidirectional sharing mid-run ($14$ \texttt{SB}$\to$\texttt{KV} and $7$ \texttt{KV}$\to$\texttt{SB} shifts, visibly stepping \texttt{vLLM} RSS down $45.7 \to 42.6\text{ GiB}$ in $0.5\text{ GiB}$ increments during a mid-run sandbox surge at $t=713$--$719\text{ s}$ before returning slabs to KV). It served $526.2\text{ GiB}$ from Tier-2 DRAM, reaped $13{,}509$ chunks, freed $203$ slabs ($50.75\text{ GiB}$), cut engine TTFT p50/p95 by \textbf{30.9$\times$ / 12.4$\times$} ($93.4/345.5 \to 3.02/27.95\text{ s}$), cut \texttt{HIGH} p50/p95 by \textbf{53.5$\times$ / 18.5$\times$} ($93.2/353.2 \to 1.74/19.14\text{ s}$), and cut NVMe reads by \textbf{82.7\%} ($634.7 \to 109.8\text{ GiB}$). Exclusive spill served $13{,}873/14{,}424$ ($96.2\%$) spilled chunks with $0\text{ B}$ remaining on disk (accounting for $141.6\text{ GiB}$ total NVMe writes vs.\ $119.6\text{ GiB}$ on stock's aborted run).
+\end{itemize}
+
+\section{Honest Trade-Offs, Limitations, and Related Work}
+\label{sec:discussion}
+
+\paragraph{Honest Trade-Offs.} We highlight three real system trade-offs observed in our data:
+\begin{enumerate}
+  \item \textbf{Tier-1$\leftrightarrow$Tier-2 DRAM Copy Tax:} Because \texttt{vLLM 0.35.0}'s \texttt{TieringOffloadingSpec} stages blocks through a pinned Tier-1 buffer before invoking \texttt{SecondaryTierManager}, moving $214\text{ GiB}$ (\texttt{E1}) to $2.87\text{ TiB}$ (\texttt{E4a}) through Tier-2 adds $+6.5\%$ to $+11.3\%$ makespan over stock \texttt{vLLM} on single closed waves when NVMe is fast and uncontended. Integrating slab-backed allocation directly into \texttt{vLLM}'s primary CPU connector would eliminate this extra DRAM copy.
+  \item \textbf{Fairness-vs-Spill Pareto Knob:} \texttt{E2} (\texttt{R4} vs.\ \texttt{R5}) shows that tighter \texttt{BATCH} aging (\texttt{batch\_max\_wait\_s=60 s}) improves \texttt{BATCH} p95 by $64.3\%$ and cuts makespan by $29.3\text{ s}$, at the cost of admitting more concurrent sessions into Tier-2 ($0 \to 2{,}252$ exclusive disk spills). Operators can tune this knob explicitly for SSD endurance vs.\ batch SLA.
+  \item \textbf{Single-Seed Evaluation \& $\text{TP}=1$ Scope:} Due to GPU rental runtime ($\approx 9$ hours of live Spark runs across \texttt{E1}--\texttt{E5}), each condition ran at a fixed deterministic seed (\texttt{seed=42}). Multi-seed confidence intervals and AMD Strix Halo / Apple Silicon hardware sweeps are planned follow-ups. Multi-GPU $\text{TP}>1$ sharding is explicitly out of scope and rejected fail-fast.
+\end{enumerate}
+
+\paragraph{Related Work.} PagedAttention~\cite{kwon2023vllm}, SGLang RadixAttention~\cite{zheng2024sglang}, CachedAttention~\cite{gao2024cachedattention}, Mooncake~\cite{qin2025mooncake}, and LMCache~\cite{cheng2025lmcache} advance multi-tier prefix caching and disaggregated KV transfer across dedicated inference clusters, assuming static host memory budgets per node. Firecracker~\cite{agache2020firecracker} and REAP~\cite{ustiugov2021reap} optimize serverless sandbox density independently of LLM inference. Our prior report (\texttt{CoPack-Agents v0.0.1}~\cite{patnala2026copack}) bridged zero-swap sandbox reclamation and phase-aware KV eviction on a single host, but left the CPU KV buffer static. \texttt{CoPack-Agents v0.0.2} removes that static boundary via physical \texttt{mmap}/\texttt{munmap} slab swapping, two-phase conservation, tier-specialized eviction, proactive reaping with exclusive disk spill, and engine-agnostic QoS admission across 7B, 32B, and multimodal VLM workloads.
+
+\section{Conclusion}
+\label{sec:conclusion}
+
+Static memory partitions are fundamentally mismatched to dense, phase-shifting AI agent fleets co-located on unified-memory workstations. \texttt{CoPack-Agents v0.0.2} demonstrates on live NVIDIA DGX Spark hardware that coordinating OS-level \texttt{mmap}/\texttt{munmap} KV slabs, shrink-before-grow \texttt{cgroup v2} resizing, tier-specialized eviction, proactive \texttt{PHASE\_CLOSED} reaping with exclusive disk spill, and smooth-WFQ admission eliminates $82.7\%$--$99.3\%$ of NVMe read traffic, improves interactive \texttt{HIGH} QoS latency by $12\times$--$53.5\times$, generalizes cleanly to 32B models and live multimodal VLMs with zero client changes, and scales reliably to $N=512$ concurrent agents where both stock \texttt{vLLM} and static partitions fail. Code, tests, figures, and raw DGX Spark traces are available at \url{https://github.com/abhipatnala/copack-agents}.
+
+\bibliographystyle{ACM-Reference-Format}
+\bibliography{references}
+
+\end{document}

@@ -16,9 +16,12 @@ import concurrent.futures
 import csv
 import json
 import time
+import urllib.parse
 import urllib.request
 from pathlib import Path
 from typing import Any
+
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 from copack_agents.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
 from copack_agents.vllm_phase_policy import PHASE_ACTING, PHASE_IDLE, PHASE_THINKING
@@ -72,7 +75,13 @@ def stream_vllm_completion(
         io_gate.enter_kv_read()
         gate_entered = True
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        host = (urllib.parse.urlparse(req.full_url).hostname or "").lower()
+        ctx = (
+            _DIRECT_OPENER.open(req, timeout=timeout_s)
+            if host in ("127.0.0.1", "localhost", "::1")
+            else urllib.request.urlopen(req, timeout=timeout_s)
+        )
+        with ctx as resp:
             for raw in resp:
                 line = raw.decode("utf-8", errors="ignore").strip()
                 if not line.startswith("data: "):
