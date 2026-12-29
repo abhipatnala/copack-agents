@@ -1,33 +1,75 @@
 # CoPack-Agents
 
 [![CI](https://github.com/abhipatnala/copack-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/abhipatnala/copack-agents/actions/workflows/ci.yml)
+[![arXiv Paper 1](https://img.shields.io/badge/arXiv-2612.35695-b31b1b.svg)](https://arxiv.org/abs/2612.35695)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
 
-**`copack-agents`** is the code and the data of the paper *Freeze and Exit: Parking Idle Agent MicroVMs Beside a Local LLM Server*. The paper asks where the plain way to pack idle agent sandboxes on a Linux host stops, and why more swap stops helping. The code is a Linux research prototype for packing stateful AI agents alongside a local `vLLM 0.35.0` server when both share the same tight physical RAM pool and local NVMe SSD (motivated by single-GPU Linux servers and future unified-memory workstations such as NVIDIA DGX Spark and AMD Strix Halo).
+**`copack-agents`** packs stateful AI agent sandboxes alongside a local LLM server (`vLLM 0.35.0`, SGLang, llama.cpp) when both share one tight physical RAM pool and local NVMe SSD — built for single-GPU Linux hosts and single-node unified-memory workstations (`TP = 1`: NVIDIA DGX Spark, AMD Strix Halo, Apple Silicon).
 
-The plain way keeps each Firecracker microVM alive and lets Linux swap its memory out. The answer is a floor of host-kernel memory that swap leaves in RAM for each live VM: the memory limit divided by that memory is where swap stops adding VMs. A short check of `16` VMs, made before the runs at the paper's setting, put that stop at `1,566` live VMs, and the runs with enough swap then stopped at `1,568` to `1,584` ([part 1 of the results](#1-idle-microvms-under-swap-the-kernel-memory-floor-c5dmetal)). Then the paper describes CoPack, which *freezes* an idle microVM: it ends the VM process and keeps the pages that the guest wrote as a delta over one base image. One run created `2,048` sandboxes, its target and not a limit that it found: `95` live and `1,953` frozen. The VM process ends before the new pages are committed, and the paper says what a failure or a crash then loses ([part 2](#2-the-freeze-under-the-same-limit-c5dmetal)). A table of agent phases connects the sandboxes to the KV cache of the LLM server. The measurements are pilots on AWS and a study in a simulator ([Results](#results-pilots-on-aws-and-a-simulator)).
+![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](docs/assets/ram_breathing.gif)
+
+*Reproducible live NVIDIA DGX Spark (`GB10`) trace ([`e3_m2m3_full_trace.csv`](results/paper2_dgx_spark/traces/e3_m2m3_full_trace.csv)): inside one fixed `20 GiB` elastic host pool, RAM shifts bidirectionally between `3 ↔ 17 GiB` across an LLM wave, an 80-sandbox burst, and a second LLM wave with `0` conservation violations and `0` OOMs. Regenerate with `python3 scripts/make_breathing_gif.py`.*
+
+## Try It in 60 Seconds (No GPU, No vLLM, No Root)
+
+Run the stdlib-only local simulation on any macOS or Linux laptop — it exercises the real `ElasticSlabPool` (`mmap`/`munmap`), `BudgetSHM` two-phase conservation, `ElasticMemoryOrchestrator`, `PhaseMapSHM`, and proactive `PHASE_CLOSED` slab reaping through a 3-wave workload (local simulation with real `mmap`/`munmap`; no GPU/LLM):
+
+```bash
+git clone https://github.com/abhipatnala/copack-agents.git
+cd copack-agents
+python3 -m copack_agents.demo          # ~34 s full 3-wave breathing demo (or --fast for ~10 s)
+# or after `pip install --no-deps -e .`:
+copack-agents demo --fast
+```
+
+> **Papers & Datasets**
+> - **Paper 1 (`v0.0.1`, *Freeze and Exit: Parking Idle Agent MicroVMs Beside a Local LLM Server*):** [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [arXiv bundle](paper/arxiv/main.tex) | [v0.0.1 report](paper-v0.0.1/main.pdf) | [AWS pilots](results/aws-pilots/))
+> - **Paper 2 (`v0.0.2`, *Elastic Unified-Memory Co-Packing*):** [paper2/main.pdf](paper2/main.pdf) ([LaTeX](paper2/main.tex) | [BibTeX](paper2/references.bib) | [DGX Spark dataset](results/paper2_dgx_spark/))
+> - **Guides:** [Replication Guide](docs/REPLICATION_GUIDE.md) &middot; [Kits and their code versions](docs/kits.md)
+
+---
+
+## What Changed from `v0.0.1` → `v0.0.2`
+
+| Dimension | `v0.0.1` (Paper 1: *Freeze and Exit*) | `v0.0.2` (Paper 2: *Elastic Unified-Memory Co-Packing*) |
+|---|---|---|
+| **Host RAM boundary** | Static RAM split between Firecracker sandboxes and `vLLM`'s fixed CPU KV tier | **Bidirectional elastic shared pool:** `BudgetSHM` v2 seqlock + `ElasticMemoryOrchestrator` two-phase shrink-before-grow protocol + `ElasticSlabPool` (`mmap`/`munmap` slabs) + `effective_working_bytes` stripping dead cgroup v2 `inactive_file` |
+| **KV eviction & NVMe tier** | Single-tier `auto_belady` / `phase_eta_v1` over write-through `fs` tier | **Tier-specialized hierarchy:** `COPACK_TIER1_POLICY_MODE=low_queue` on the small Tier-1 DMA gateway (fixes Two-Tier Policy Inversion), workload-adaptive `auto_belady_v2` + QoS classes on Tier-2, proactive `PHASE_CLOSED` slab reaping + sparse compaction, and write-on-evict `ExclusiveDiskSpillStore` (`POSIX_FADV_DONTNEED` default on Linux) |
+| **Request pacing (`QueuePacingGate`)** | Removed active-agent SLA concurrency cap so CoPack never caps running agents; static deadline key (`vft`) only | **Zero active-agent cap** (all `N` agent sandboxes remain live/running concurrently). Adds `QueuePacingGate` (smooth WFQ pacing on in-flight *LLM HTTP calls* only, with reserved `HIGH` QoS lanes + `BATCH` wait-credit aging) to prevent `192–512` simultaneous prefills from swamping `vLLM`'s internal queue; also benchmarked against pure unpaced elastic RAM (`--pacing-max-inflight 0`) |
+| **Models & inference engines** | `vLLM 0.35.0` text-only coding agents | Engine-agnostic `copackd` OpenAI reverse proxy, multimodal VLM prompt/image token estimator, and `VLLMAdapter` / `SGLangAdapter` / `LlamaCppAdapter` / `GenericOpenAIAdapter` (`TP = 1` unified-memory workstations) |
+| **Hardware validation** | AWS `c5d.metal` / `g4dn.metal` / `g6.8xlarge` pilots + KV simulator | Live **NVIDIA DGX Spark (`GB10`, 121 GiB unified memory, `0 B` swap)** across `7B` FP8, `32B` FP8, `7B` VLM, `N = 32..512`, and open-loop Poisson steady state |
+
+---
+
+## Observed Improvements in Paper 2 (Live NVIDIA DGX Spark `GB10`)
+
+Every row compares **strictly matched total host RAM pools** (sandbox cgroup `memory.max` + Tier-1 CPU + Tier-2 Elastic DRAM) on live `vllm/vllm-openai:v0.35.0` ([`results/paper2_dgx_spark/`](results/paper2_dgx_spark/)).
+
+| Experiment | Matched Host Pool | Baseline | CoPack `v0.0.2` (`Elastic`) | Observed Improvement & Honest Trade-Off |
+|---|---|---|---|---|
+| **E1: Mixed fleet (`N = 192`, `7B` FP8)** | `24.0 GiB` | `Stock vLLM`: `549.6 s` makespan, `20.5 / 80.4 s` Eng TTFT, `83.8 s` `HIGH` p95, `105.1 / 42.3 GiB` `dm-2` R/W | `585.3 s` makespan, `1.73 / 10.84 s` Eng TTFT, `7.91 s` `HIGH` p95, `8.30 / 27.44 GiB` `dm-2` R/W (`47` slabs reaped) | **-92.1% NVMe reads, -35.1% writes, 10.6× lower `HIGH` p95.** Trade-off: `+6.5%` makespan (Tier-1↔Tier-2 copy tax); paced `User TTFT p95` `93.8 s` vs. Stock's `80.4 s` |
+| **E2: Single-factor ablation (`N = 192`)** | `24.0 GiB` | `Elastic-Basic` (`R0`, unpaced, inclusive `fs`): `26.0 / 47.9 GiB` R/W, `252.1 s` `BATCH` p95, `32` shifts | `R3` (unpaced + Reap + ExclSpill + PropStep): `7.7 / 12.5 GiB` R/W, `9` shifts; `R5` (+WFQ Pacing): `111.7 s` `BATCH` p95 | Exclusive spill cuts writes **-71.0%** (`R1→R2`); proportional steps cut resizes **3.6×**; WFQ aging cuts `BATCH` p95 **-64.3%** vs. unaged pacing (`R4→R5`) |
+| **E3: 3-wave phase shift (`56 → 80 SB → 56`)** | `24.0 GiB` | `Static 50/50`: `369.2 s`, `75.6 / 41.1 GiB` R/W, `57.1%` KV hit, fixed `12 / 8 GiB` | `338.3 s` (`-8.4%`), `0.53 / 5.82 GiB` R/W, `63.2%` KV hit, `3 ↔ 17 GiB` elastic swing (`112` slabs freed, `0` violations) | **-99.3% NVMe reads, -85.8% writes, 5.1× / 7.7× lower W1 / W3 engine TTFT p50**, full bidirectional RAM breathing with `0` OOMs |
+| **E4a: Frontier `Qwen2.5-32B-FP8` (`N = 64`)** | `32.0 GiB` | `Stock vLLM`: `1,585.8 s`, `254.8 s` `HIGH` p95, `262.9 / 53.9 GiB` R/W; `Static 50/50`: **`13/64` timeouts**, `996.1 GiB` reads | **`64/64` (`0` errors)**, `1,765.4 s`, `38.6 s` `HIGH` p95, `6.17 / 39.72 GiB` R/W (`65 × 512 MiB` slabs freed) | **-97.7% NVMe reads, -26.3% writes, 6.6× lower `HIGH` p95** vs. Stock; eliminates Static 50/50's `20.3%` failure cliff. Trade-off: `+11.3%` makespan vs. Stock |
+| **E4b: Multimodal `Qwen2.5-VL-7B` (`copackd`, `88` agents)** | `20.0 GiB` KV | `Direct vLLM`: `52.8 s`, `32.5 / 33.5 s` `HIGH` p50/p95, `0` slabs reaped | `61.8 s`, `1.05 / 1.32 s` `HIGH` p50/p95, `88/88` TTL-closed, `128` VLM chunks / `7` slabs reaped | **31.0× / 25.4× lower `HIGH` p50/p95** with zero client changes. Trade-off: `+17%` makespan and higher `GUI`/`API` p50 under `max_inflight=16` |
+| **E5a: Open-loop Poisson (`N = 256`, `0.5/s`)** | `32.0 GiB` | `Stock vLLM`: `735.9 s`, `7.37 s` `HIGH` p95, `4.13 / 51.14 GiB` R/W | `755.3 s`, `3.22 s` `HIGH` p95, `5.69 s` `NORMAL` p95, `0.96 / 2.83 GiB` R/W (`0` spills, `103` slabs reaped) | **-76.8% NVMe reads, -94.5% writes, 2.3× lower `HIGH` p95, -25.1% `NORMAL` p95** (`+2.6%` makespan, `BATCH` p95 `37.3 s`) |
+| **E5b: High-density `N = 512` (`66.3 GiB` nominal SB)** | `48.0 GiB` | `Static 50/50`: **`509/512` failed (`99.4%` failure)**, `92.8 s` `HIGH` p95 | **`512/512` (`100%` verified, `0` errors)**, `34.1 s` `HIGH` p95, `37.1 / 12.1 GiB` R/W (`202` slabs reaped) | **Survives `N = 512` with `0` errors where Static 50/50 collapses**, `2.7×` lower `HIGH` p95 |
+
+> **Honest Trade-Offs & Confounder Fixes:**
+> 1. **Tier-1↔Tier-2 copy tax:** Out-of-tree elasticity behind `vLLM 0.35.0`'s startup-pinned Tier-1 buffer adds CPU↔CPU `memcpy` overhead (`+2.6%` to `+11.3%` makespan vs. Stock in `E1`/`E4a`/`E5a`); removing it requires an in-tree elastic CPU allocator in `vLLM`.
+> 2. **Buffered spill page-cache disclosure & fix:** In the original `E1–E5` runs, `ExclusiveDiskSpillStore` used buffered POSIX file I/O (reporting both logical `spill_stats` `-83.3%` to `-90.8%` and physical `dm-2`). `v0.0.2` now enables `fdatasync` + `POSIX_FADV_DONTNEED` (`fadvise_dontneed=True`) by default on Linux so physical `dm-2` measurements cannot be masked by the OS page cache.
+> 3. **Real-SLO 60 s Density Verification (`spark-63a7`, `fadvise_dontneed=True`, unified 60 s deadline including gate wait):** In our live matched `32.0 GiB` closed-wave sweep (`N = 32, 64, 96`), `copack_v2_elastic` cut **real physical `dm-2` SSD writes by `91.8%–93.7%`** (`0.54–1.00 GiB` vs. `6.50–15.90 GiB` Stock) with `fadvise_dontneed=True`, passed `HIGH <= 5 s` (`1.58 s` vs. Stock's `11.0 s`), and hit the fastest `N = 64` makespan (`202.9 s`, `64/64` zero-error vs. Stock's `63/64`); all 4 configs hit the single-GPU compute wall at `N = 96` (`t = 0` burst). Open-loop Poisson (`λ = 0.5..2.0/s`) and pure unpaced elastic (`copack_v2_elastic_unpaced`, `--pacing-max-inflight 0`) results are being appended in `scripts/run_density_sweep_spark.sh`.
+
+---
+
+## Paper 1 Overview (*Freeze and Exit*, `v0.0.1`)
+
+**`copack-agents`** began as the code and data of Paper 1 (*Freeze and Exit: Parking Idle Agent MicroVMs Beside a Local LLM Server*, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695)). That paper asks where the plain way to pack idle agent sandboxes on a Linux host stops, and why more swap stops helping.
+
+The plain way keeps each Firecracker microVM alive and lets Linux swap its memory out. The answer is a floor of host-kernel memory that swap leaves in RAM for each live VM: the memory limit divided by that memory is where swap stops adding VMs. A short check of `16` VMs, made before the runs at the paper's setting, put that stop at `1,566` live VMs, and the runs with enough swap then stopped at `1,568` to `1,584` ([part 1 of the results](#1-idle-microvms-under-swap-the-kernel-memory-floor-c5dmetal)). Then the paper describes CoPack, which *freezes* an idle microVM: it ends the VM process and keeps the pages that the guest wrote as a delta over one base image. One run created `2,048` sandboxes, its target and not a limit that it found: `95` live and `1,953` frozen. The VM process ends before the new pages are committed, and the paper says what a failure or a crash then loses ([part 2](#2-the-freeze-under-the-same-limit-c5dmetal)). A table of agent phases connects the sandboxes to the KV cache of the LLM server. The Paper 1 measurements are pilots on AWS and a study in a simulator ([Results](#results-pilots-on-aws-and-a-simulator)).
 
 The code combines a zero-swap Firecracker microVM memory coordinator, four small C11 memory/paging helpers, a lock-free shared-memory phase table, an out-of-tree `vLLM 0.35.0` KV-cache eviction plugin, a deadline key for `vLLM`'s request queue (label `vft` in code and result rows), and (in `v0.0.2`) elastic `mmap`/`munmap` Tier-2 KV slabs, `BudgetSHM` two-phase memory conservation, smooth WFQ `QueuePacingGate`, and the `copackd` OpenAI proxy. The package version is `0.0.2`.
-
-> **Paper 1 (IEEE *Freeze and Exit*):** [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [BibTeX](paper/references.bib) | [how to build it](#the-paper))
->
-> **Paper 2 (`v0.0.2`, Elastic Unified-Memory Co-Packing):** [paper2/main.pdf](paper2/main.pdf) ([LaTeX](paper2/main.tex) | [BibTeX](paper2/references.bib) | [DGX Spark dataset](results/paper2_dgx_spark/) | [v0.0.2 overview](#v002-elastic-unified-memory-co-packing-paper-2))
->
-> **arXiv source (Paper 1):** [paper/arxiv/main.tex](paper/arxiv/main.tex) with [paper/arxiv/main.bbl](paper/arxiv/main.bbl): one TeX file of the same PDF for a plain `pdflatex main.tex`, written by `paper/make_arxiv.py`. It holds the text that the paper prints, the values of its numbers files and two error messages for a missing value ([paper/BUILD.md](paper/BUILD.md), "The arXiv source").
->
-> **Earlier version:** the technical report of `v0.0.1`, [paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf). The paper supersedes it. [Earlier runs](#7-earlier-runs-of-v001-the-record-of-the-earlier-report) says what the paper keeps of its runs.
->
-> **Guides:** [Replication Guide](docs/REPLICATION_GUIDE.md) of the `v0.0.1` runs &middot; [Kits and their code versions](docs/kits.md)
-
-## v0.0.2: Elastic Unified-Memory Co-Packing (Paper 2)
-
-`v0.0.2` extends `copack-agents` with bidirectional elastic RAM sharing between agent sandboxes and `vLLM`'s offloaded KV cache, validated on live NVIDIA DGX Spark (`GB10`, 121 GiB unified memory, `E1`–`E5`; full report in [paper2/main.pdf](paper2/main.pdf) and data in [`results/paper2_dgx_spark/`](results/paper2_dgx_spark/)):
-
-- **Elastic Tier-2 KV slab pool** (`copack_agents/elastic_slab_pool.py`, `copack_agents/elastic_kv_tier.py`): out-of-tree `vLLM 0.35.0` `SecondaryTierManager` backed by slot-aligned `mmap`/`munmap` slabs, proactive `PHASE_CLOSED` reaping, sparse-slab compaction, and write-on-evict `ExclusiveDiskSpillStore` (with `POSIX_FADV_DONTNEED` default on Linux).
-- **Two-phase shrink-before-grow conservation** (`copack_agents/budget_shm.py`, `copack_agents/rebalancer.py`, `copack_agents/cgroup.py`): lock-free `BudgetSHM` v2 seqlock protocol, proportional multi-slab bursts, and `effective_working_bytes` stripping clean `inactive_file` from cgroup v2.
-- **Tier-specialized eviction (`COPACK_TIER1_POLICY_MODE=low_queue`)** (`copack_agents/vllm_phase_policy.py`): auto-selects `low_queue` on the small Tier-1 DMA gateway whenever elastic Tier-2 is configured while keeping workload-adaptive `auto_belady` + QoS classes on Tier-2.
-- **Engine-agnostic `copackd` OpenAI proxy & smooth WFQ `QueuePacingGate`** (`copack_agents/copackd.py`, `copack_agents/priority_proxy.py`, `copack_agents/adapters.py`): reserved `HIGH` QoS lanes, smooth `BATCH` wait-credit aging, multimodal VLM token estimation, and `VLLMAdapter`/`SGLangAdapter`/`LlamaCppAdapter`.
 
 This file has two parts. The first part is the design, the results and the [Quickstart](#quickstart). The second part starts at [Checks](#checks). It tells you how to check the tree, set up a host, start each kind of run and read a result row. [What ran on a real host](#what-ran-on-a-real-host) gives the limits of the second part.
 
