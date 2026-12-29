@@ -115,16 +115,57 @@ def get_block_rw_bytes(block_dev: str) -> tuple[int, int]:
 
 
 def detect_block_device(mount_path: str) -> str:
+    """Resolve the underlying physical block device (e.g. nvme0n1) for any path or mountpoint.
+
+    Uses `findmnt -T` (handles subdirectories on root/LVM/dm-crypt mounts) and peels
+    device-mapper / partition layers via `lsblk -no PKNAME` until `/sys/block/<dev>/stat` exists.
+    """
     try:
         out = subprocess.check_output(
-            ["findmnt", "-n", "-o", "SOURCE", mount_path], text=True
+            ["findmnt", "-T", mount_path, "-n", "-o", "SOURCE"],
+            stderr=subprocess.DEVNULL,
+            text=True,
         ).strip()
-        dev = Path(out).name
-        if Path(f"/sys/block/{dev}/stat").exists():
-            return dev
-        # Strip partition suffix (e.g., nvme0n1p1 -> nvme0n1, md0)
-        for cand in (dev.rstrip("0123456789").rstrip("p"), dev):
-            if Path(f"/sys/block/{cand}/stat").exists():
+        if not out:
+            return ""
+        # Handle btrfs/bind source syntax like /dev/mapper/gwt-i-49014a913b[/ws]
+        src = out.split("[", 1)[0].strip()
+        src_name = Path(src).name
+
+        # 1. Check device-mapper names (/sys/block/dm-*/dm/name) first — gives exact per-volume
+        #    I/O counters on LVM/dm-crypt/multi-tenant NVMe mounts (e.g., DGX Spark /workspace).
+        sys_block = Path("/sys/block")
+        if sys_block.exists():
+            for dm_dir in sorted(sys_block.glob("dm-*")):
+                try:
+                    if (dm_dir / "dm" / "name").read_text(encoding="utf-8").strip() == src_name:
+                        if (dm_dir / "stat").exists():
+                            return dm_dir.name
+                except OSError:
+                    continue
+
+        cur = src
+        for _ in range(6):
+            name = Path(cur).name
+            try:
+                pk = subprocess.check_output(
+                    ["lsblk", "-no", "PKNAME", cur],
+                    stderr=subprocess.DEVNULL,
+                    text=True,
+                ).strip().splitlines()
+                parent = pk[0].strip() if pk else ""
+            except Exception:
+                parent = ""
+            if parent:
+                cur = f"/dev/{parent}" if not parent.startswith("/") else parent
+                continue
+            if Path(f"/sys/block/{name}/stat").exists():
+                return name
+            break
+
+        dev = Path(cur).name
+        for cand in (dev, dev.rstrip("0123456789").rstrip("p")):
+            if cand and Path(f"/sys/block/{cand}/stat").exists():
                 return cand
     except Exception:
         pass

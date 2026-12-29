@@ -39,9 +39,11 @@ analysis:
 # The paper in paper/ has its own build: paper/build.sh, see paper/BUILD.md.
 figures:
 	python3 paper-v0.0.1/generate_figures.py
+	python3 paper2/generate_figures.py
 
 pdf: figures
 	python3 paper-v0.0.1/build_pdf.py
+	python3 paper2/build_pdf.py
 
 clean:
 	rm -rf $(BIN_DIR)

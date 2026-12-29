@@ -12,6 +12,13 @@ Implements:
                            IDLE always goes before THINKING or ACTING. It makes no
                            claim to be optimal and has never been compared with MIN
                            online; `benchmarks/kv_replay.py` does that offline.
+  - auto_belady_v2:        v0.0.2 (Paper 2) workload-adaptive variant of auto_belady
+                           (default for Tier-2 `ElasticSlabPool`): scales the prefill
+                           reference by the live median prompt size, scales bucket
+                           cutoffs by the live turn scale (`queue_wait + tool_dur`),
+                           and decays overdue/abandoned THINKING and ACTING turns
+                           (`ACTING -> IDLE` past `max(4 * expected_tool_s, 60 s)`).
+                           Also a heuristic, not optimal.
   - phase_eta_v1:          v1, the same idea with four changes to the estimator.
                            Learned idle times: it learns each agent's idle
                            times from the phase table, as phases end.
@@ -55,9 +62,13 @@ stamp is older than `stale_after_s`. The stats file counts the blocks evicted
 in such calls (`evicted_stale_table`), for every mode that uses the table
 (all but lru_logged).
 
-Includes a standalone cache policy core (`PhaseAwareCachePolicy`) for unit tests and
-the calibrated simulator, plus `VLLMPhaseAwareCachePolicy` which subclasses vLLM 0.35.0's
-`LRUCachePolicy` for `TieringOffloadingSpec`.
+QoS classes (v0.0.2): every table-driven mode but the v1 family and the rule
+modes moves blocks of HIGH agents behind all NORMAL blocks and blocks of BATCH
+agents ahead of them (`qos_class` of the phase table; missing = NORMAL).
+
+Includes a standalone cache policy core (`PhaseAwareCachePolicy`) for unit tests,
+`ElasticSlabPool`, and the calibrated simulator, plus `VLLMPhaseAwareCachePolicy`
+which subclasses vLLM 0.35.0's `LRUCachePolicy` for `TieringOffloadingSpec`.
 """
 
 from __future__ import annotations
@@ -71,10 +82,17 @@ import time
 from collections import OrderedDict, deque
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any, Hashable, Iterable
+from typing import Any, Hashable, Iterable, Mapping
 
 from .access_log import ACCESS_LOG_ENV, BlockAccessLog, access_log_path_from_env, block_id_for_key
-from .phase_shm import PhaseMapSHM, normalize_agent_id
+from .config import atomic_write_json
+from .phase_shm import (
+    QOS_BATCH,
+    QOS_HIGH,
+    QOS_NORMAL,
+    PhaseMapSHM,
+    normalize_agent_id,
+)
 
 # Dynamically bind strictly to vLLM 0.35.0's LRUCachePolicy (verifying expected internal hooks).
 _VLLM_LRU_BASE: type | None = None
@@ -113,8 +131,8 @@ RULE_MODES = ("ttl_hold", "idle_share")
 # stock `lru` policy, which writes no log.
 LOGGED_LRU_MODE = "lru_logged"
 VALID_MODES = (
-    ("high_queue", "low_queue", "eta_s", "auto_belady", "closed_only") + V1_MODES + RULE_MODES + (LOGGED_LRU_MODE,)
-    + (THINK_AS_ACTING_MODE,)
+    ("high_queue", "low_queue", "eta_s", "auto_belady", "auto_belady_v2", "closed_only")
+    + V1_MODES + RULE_MODES + (LOGGED_LRU_MODE,) + (THINK_AS_ACTING_MODE,)
 )
 # Offset of `updated_ns` in the phase table's header (phase_shm.py: "uint64 updated_ns (56..63)").
 _SHM_UPDATED_NS_OFFSET = 56
@@ -134,6 +152,12 @@ class AgentPhaseEntry:
     # True when the table said THINKING and the level think_as_acting
     # reads the entry as ACTING (`phase` then holds ACTING).
     read_as_acting: bool = False
+    # QoS class from the phase table (v0.0.2); a missing value is NORMAL.
+    qos_class: str = QOS_NORMAL
+
+
+_CLOSED_SENTINEL = AgentPhaseEntry(phase=PHASE_CLOSED)
+_MAX_CLOSED_HISTORY = 32_768
 
 
 @dataclass
@@ -322,14 +346,20 @@ class PhaseAwareCachePolicy:
         self._lru: OrderedDict[Hashable, None] = OrderedDict()
         # key -> set of agent_ids that have referenced this KV block (len >= 2 => SHARED)
         self._owners: dict[Hashable, set[str]] = {}
+        # Secondary inverted index: normalized agent_id -> set of owned keys (for O(k_agent) reaping)
+        self._agent_to_keys: dict[str, set[Hashable]] = {}
         # Active lease refcounts (never evict blocks with active leases)
         self._leases: dict[Hashable, int] = {}
 
         # Reloaded phase state
         self._agent_phases: dict[str, AgentPhaseEntry] = {}
+        # Bounded history of recently observed CLOSED agent IDs so PhaseMapSHM slot
+        # recycling never causes old closed chunks to regress to UNKNOWN / SHARED.
+        self._closed_history: OrderedDict[str, None] = OrderedDict()
         self._meta_queue_wait_s: float = 1.0
         self._meta_tool_dur_s: float = 3.0
         self._meta_priority_enabled: bool = False
+        self._prefill_ref_toks: float = 4096.0
         self._last_mtime_ns: int = -1
         self._last_check_ts: float = 0.0
 
@@ -353,7 +383,11 @@ class PhaseAwareCachePolicy:
         # part of `stats`, whose keys are fixed; the stats file holds all three.
         self.table_stats: dict[str, int] = {"evicted_stale_table": 0}
 
-    # --- Phase map updates (atomic JSON reload or direct in-process push) ---
+    @property
+    def _shm_reader(self) -> PhaseMapSHM | None:
+        return self._phase_shm
+
+    # --- Phase map updates (lock-free SHM, atomic JSON reload, or direct in-process push) ---
 
     def set_phases_direct(
         self,
@@ -376,13 +410,14 @@ class PhaseAwareCachePolicy:
         parsed: dict[str, AgentPhaseEntry] = {}
         if now is None:
             now = time.monotonic()
+        active_prefills: list[int] = []
         for aid, val in agents.items():
             if aid == "_meta":
                 continue
             if isinstance(val, str):
-                parsed[aid] = AgentPhaseEntry(phase=val.upper(), ts=now)
+                ent = AgentPhaseEntry(phase=val.upper(), ts=now)
             elif isinstance(val, dict):
-                parsed[aid] = AgentPhaseEntry(
+                ent = AgentPhaseEntry(
                     phase=str(val.get("phase", PHASE_UNKNOWN)).upper(),
                     ts=float(val.get("ts", now)),
                     eta_s=float(val["eta_s"]) if val.get("eta_s") is not None else None,
@@ -392,7 +427,23 @@ class PhaseAwareCachePolicy:
                         float(val["queue_wait_s"]) if val.get("queue_wait_s") is not None else None
                     ),
                     eta_is_deadline=bool(val.get("eta_is_deadline", False)),
+                    qos_class=str(val.get("qos_class", QOS_NORMAL)).upper(),
                 )
+            else:
+                continue
+
+            parsed[aid] = ent
+            norm = normalize_agent_id(aid)
+            if ent.phase == PHASE_CLOSED:
+                self._closed_history[norm] = None
+                self._closed_history.move_to_end(norm)
+                while len(self._closed_history) > _MAX_CLOSED_HISTORY:
+                    self._closed_history.popitem(last=False)
+            else:
+                self._closed_history.pop(norm, None)
+                if ent.phase in (PHASE_THINKING, PHASE_ACTING) and ent.est_prefill_toks > 0:
+                    active_prefills.append(ent.est_prefill_toks)
+
         if self.mode == THINK_AS_ACTING_MODE:
             # The level's one change to v1: an agent in a request is read as an
             # agent in a tool call that began when the request began. Its time
@@ -411,6 +462,13 @@ class PhaseAwareCachePolicy:
             self._observe_phase_ends(parsed)
         self._agent_phases = parsed
         self._v1_ctx = None
+        if active_prefills:
+            active_prefills.sort()
+            med = float(active_prefills[len(active_prefills) // 2])
+            # Smoothly track workload token scale so 32k-128k / VLM prompts don't saturate
+            if med > 0.0:
+                self._prefill_ref_toks = max(512.0, min(512_000.0, 0.4 * med + 0.6 * self._prefill_ref_toks))
+
         if queue_wait_ewma_s is not None:
             self._meta_queue_wait_s = max(0.01, float(queue_wait_ewma_s))
         if tool_dur_ewma_s is not None:
@@ -592,19 +650,28 @@ class PhaseAwareCachePolicy:
         iota = self._idle_share(active_owners[0], now)
         return (2 if phase == PHASE_THINKING else 1, -iota, phase)
 
-    def _drop_owners(self, key: Hashable) -> None:
-        """Forget the owners of a block that left the tier."""
+    def _drop_owners(self, key: Hashable) -> set[str]:
+        """Forget the owners of a block that left the tier, and return them."""
         owners = self._owners.pop(key, None)
-        if owners:
-            cnt = self._own_cnt
-            for aid in owners:
-                if len(aid) > 8:
-                    aid = normalize_agent_id(aid)
-                left = cnt.get(aid, 0) - 1
-                if left > 0:
-                    cnt[aid] = left
-                else:
-                    cnt.pop(aid, None)
+        if not owners:
+            return set()
+        cnt = self._own_cnt
+        a2k = self._agent_to_keys
+        for aid in owners:
+            norm = normalize_agent_id(aid)
+            kset = a2k.get(norm)
+            if kset is not None:
+                kset.discard(key)
+                if not kset:
+                    a2k.pop(norm, None)
+            if len(aid) > 8:
+                aid = norm
+            left = cnt.get(aid, 0) - 1
+            if left > 0:
+                cnt[aid] = left
+            else:
+                cnt.pop(aid, None)
+        return set(owners)
 
     def _count_owner(self, aid: str) -> None:
         if len(aid) > 8:
@@ -727,7 +794,7 @@ class PhaseAwareCachePolicy:
         return (2, -qe, entry.phase)
 
     def maybe_reload_phases(self, force: bool = False) -> bool:
-        # v2.3 fastpath: lock-free mmap shared-memory phase table (sub-microsecond visibility!)
+        # Fastpath: lock-free mmap shared-memory phase table (sub-microsecond visibility)
         if self.phase_shm_path is not None:
             if self._phase_shm is None and self.phase_shm_path.exists():
                 try:
@@ -793,6 +860,12 @@ class PhaseAwareCachePolicy:
         else:
             owners.add(agent_id)
         self._count_owner(agent_id)
+        norm = normalize_agent_id(agent_id)
+        kset = self._agent_to_keys.get(norm)
+        if kset is None:
+            self._agent_to_keys[norm] = {key}
+        else:
+            kset.add(key)
         if self._use_index and key in self._seq_of:
             self._idx_place(key, self._seq_of[key])
 
@@ -860,6 +933,20 @@ class PhaseAwareCachePolicy:
                 return heap[0]
         return None
 
+    def keys_for_agents(self, agent_ids: Iterable[str]) -> set[Hashable]:
+        """Return all chunk keys currently indexed for any of the given agent IDs in O(k_agent)."""
+        out: set[Hashable] = set()
+        for aid in agent_ids:
+            norm = normalize_agent_id(aid)
+            kset = self._agent_to_keys.get(norm)
+            if kset:
+                out.update(kset)
+        return out
+
+    def _unindex_owners(self, key: Hashable) -> set[str]:
+        """Forget the owners of a block that left the tier and return them (v0.0.2 name)."""
+        return self._drop_owners(key)
+
     def put(self, key: Hashable, agent_id: str | None = None) -> None:
         self._lru[key] = None
         self._lru.move_to_end(key)
@@ -878,7 +965,6 @@ class PhaseAwareCachePolicy:
             self._idx_touch(key)
         self.stats["touches"] += 1
 
-    # Alias used by vLLM's LRUCachePolicy
     def on_access(self, key: Hashable, agent_id: str | None = None) -> None:
         self.touch(key, agent_id=agent_id)
 
@@ -901,6 +987,11 @@ class PhaseAwareCachePolicy:
         self._leases.pop(key, None)
         self._idx_drop(key)
 
+    def clear_owners(self) -> None:
+        self._owners.clear()
+        self._agent_to_keys.clear()
+        self._own_cnt.clear()
+
     def __contains__(self, key: object) -> bool:
         return key in self._lru
 
@@ -911,11 +1002,16 @@ class PhaseAwareCachePolicy:
 
     def _lookup_entry(self, aid: str) -> AgentPhaseEntry | None:
         entry = self._agent_phases.get(aid)
-        if entry is None:
-            norm = normalize_agent_id(aid)
-            if norm != aid:
-                entry = self._agent_phases.get(norm)
-        return entry
+        if entry is not None:
+            return entry
+        norm = normalize_agent_id(aid)
+        if norm != aid:
+            entry = self._agent_phases.get(norm)
+            if entry is not None:
+                return entry
+        if norm in self._closed_history:
+            return _CLOSED_SENTINEL
+        return None
 
     def _classify_key(self, key: Hashable, now: float) -> tuple[int, float, str]:
         """Return (bucket_priority_asc_evict_first, neg_eta_or_tiebreak, phase_label).
@@ -959,7 +1055,7 @@ class PhaseAwareCachePolicy:
             active_owners.append(owner_id)
 
         if not active_owners:
-            return (-1, -7200.0, PHASE_CLOSED)
+            return (-10, -7200.0, PHASE_CLOSED)
         if self.mode in RULE_MODES:
             return self._rule_classify(active_owners, now)
         if len(active_owners) >= 2:
@@ -971,42 +1067,52 @@ class PhaseAwareCachePolicy:
             return (1, -1800.0, PHASE_UNKNOWN)
 
         phase = entry.phase
+        qos = entry.qos_class
 
-        # Authoritative sandbox-destroy signal: ALWAYS evict closed sandboxes first (rank -1)
         if phase == PHASE_CLOSED:
-            return (-1, -7200.0, PHASE_CLOSED)
+            return (-10, -7200.0, PHASE_CLOSED)
+
+        def _apply_qos(bucket: int, tie: float, ph: str) -> tuple[int, float, str]:
+            if qos == QOS_HIGH:
+                if ph in (PHASE_IDLE, PHASE_UNKNOWN):
+                    return (10 if ph == PHASE_IDLE else 11, tie, ph)
+                return (bucket + 20, tie, ph)
+            if qos == QOS_BATCH:
+                if ph == PHASE_IDLE:
+                    return (-2, tie, ph)
+                if ph == PHASE_UNKNOWN:
+                    return (-1, tie, ph)
+                return (1, tie, ph)
+            return (bucket, tie, ph)
 
         if self.mode == "high_queue":
-            # IDLE < UNKNOWN < THINKING < ACTING < SHARED
             order = {
                 PHASE_IDLE: 0,
                 PHASE_UNKNOWN: 1,
                 PHASE_THINKING: 2,
                 PHASE_ACTING: 3,
             }
-            return (order.get(phase, 1), 0.0, phase)
+            return _apply_qos(order.get(phase, 1), 0.0, phase)
 
         if self.mode == "low_queue":
-            # IDLE < UNKNOWN < ACTING < THINKING < SHARED
             order = {
                 PHASE_IDLE: 0,
                 PHASE_UNKNOWN: 1,
                 PHASE_ACTING: 2,
                 PHASE_THINKING: 3,
             }
-            return (order.get(phase, 1), 0.0, phase)
+            return _apply_qos(order.get(phase, 1), 0.0, phase)
 
         if self.mode in _V1_FAMILY:
             return self._v1_classify(aid, entry, now)
 
         if self.mode == "eta_s":
             if phase == PHASE_IDLE:
-                return (0, -3600.0, PHASE_IDLE)
+                return _apply_qos(0, -3600.0, PHASE_IDLE)
             # A published deadline is not a time to next use.
             eta = None if entry.eta_is_deadline else entry.eta_s
             if eta is None:
-                return (1, -1800.0, PHASE_UNKNOWN)
-            # Discrete 4-bucket quantization: >15s (evict early), 5-15s, 1-5s, <1s (keep!)
+                return _apply_qos(1, -1800.0, PHASE_UNKNOWN)
             if eta >= 15.0:
                 bucket = 2
             elif eta >= 5.0:
@@ -1015,56 +1121,113 @@ class PhaseAwareCachePolicy:
                 bucket = 4
             else:
                 bucket = 5
-            return (bucket, -eta, phase)
+            return _apply_qos(bucket, -eta, phase)
 
-        # mode == "auto_belady": a guess of the time to the agent's next GPU use,
-        # cut into buckets (a heuristic, not Belady's MIN).
+        if self.mode == "auto_belady":
+            # mode == "auto_belady" (df43d56 v0): a guess of the time to the agent's
+            # next GPU use, cut into fixed buckets (a heuristic, not Belady's MIN).
+            if phase == PHASE_IDLE:
+                return _apply_qos(0, -3600.0, PHASE_IDLE)
+            if phase == PHASE_UNKNOWN:
+                return _apply_qos(1, -1800.0, PHASE_UNKNOWN)
+
+            elapsed = max(0.0, now - entry.ts) if entry.ts > 0 else 0.0
+            q_wait = entry.queue_wait_s if entry.queue_wait_s is not None else self._meta_queue_wait_s
+
+            if phase == PHASE_THINKING:
+                if self._meta_priority_enabled:
+                    tok_factor = min(2.0, max(0.25, entry.est_prefill_toks / 4096.0))
+                    est_q = q_wait * tok_factor
+                else:
+                    est_q = q_wait
+                eta = max(0.05, est_q - elapsed)
+            else:
+                rem_tool = max(0.05, entry.expected_tool_s - elapsed)
+                if self._meta_priority_enabled:
+                    tok_factor = min(1.5, max(0.15, entry.est_prefill_toks / 6144.0))
+                    ret_wait = q_wait * tok_factor
+                else:
+                    ret_wait = q_wait
+                eta = rem_tool + ret_wait
+
+            if eta >= 12.0:
+                bucket = 2
+            elif eta >= 4.0:
+                bucket = 3
+            elif eta >= 1.2:
+                bucket = 4
+            else:
+                bucket = 5
+            return _apply_qos(bucket, -round(eta, 1), phase)
+
+        # mode == "auto_belady_v2" (v0.0.2 Paper 2): workload-adaptive guess of the
+        # time to the agent's next GPU use, with turn-scaled buckets and overdue decay.
         if phase == PHASE_IDLE:
-            return (0, -3600.0, PHASE_IDLE)
+            return _apply_qos(0, -3600.0, PHASE_IDLE)
         if phase == PHASE_UNKNOWN:
-            return (1, -1800.0, PHASE_UNKNOWN)
+            return _apply_qos(1, -1800.0, PHASE_UNKNOWN)
 
         elapsed = max(0.0, now - entry.ts) if entry.ts > 0 else 0.0
         q_wait = entry.queue_wait_s if entry.queue_wait_s is not None else self._meta_queue_wait_s
+        ref_toks = max(512.0, self._prefill_ref_toks)
 
         if phase == PHASE_THINKING:
-            # If priority scheduling is on, long-prefill thinking requests wait longer
-            # than short-prefill requests in the GPU queue.
             if self._meta_priority_enabled:
-                tok_factor = min(2.0, max(0.25, entry.est_prefill_toks / 4096.0))
+                tok_factor = min(2.5, max(0.25, entry.est_prefill_toks / ref_toks))
                 est_q = q_wait * tok_factor
             else:
                 est_q = q_wait
-            eta = max(0.05, est_q - elapsed)
+            # Survival-tail decay for stalled/abandoned THINKING turns instead of pinning at 0.05s
+            stale_think_s = max(3.0 * est_q, 60.0)
+            if elapsed > stale_think_s:
+                eta = max(est_q, elapsed - est_q)
+            else:
+                eta = max(0.05, est_q - elapsed)
         else:
-            # PHASE_ACTING: finishes remaining tool time, then waits in GPU queue on return
-            rem_tool = max(0.05, entry.expected_tool_s - elapsed)
+            # PHASE_ACTING: finishes remaining tool time, then waits in GPU queue on return.
+            # Guard against zombie agents (e.g. stateless API/human-in-the-loop never returning):
+            # demote smoothly once overdue past max(2*expected_tool_s, 15s) and to IDLE past max(4*expected, 60s).
+            exp_tool = max(0.05, entry.expected_tool_s)
+            idle_cutoff_s = max(4.0 * exp_tool, 60.0)
+            if elapsed >= idle_cutoff_s:
+                return _apply_qos(0, -max(3600.0, elapsed), PHASE_IDLE)
+            tail_cutoff_s = max(2.0 * exp_tool, 15.0)
+            if elapsed > tail_cutoff_s:
+                rem_tool = 0.5 * (elapsed - exp_tool)
+            else:
+                rem_tool = max(0.05, exp_tool - elapsed)
+
             if self._meta_priority_enabled:
-                tok_factor = min(1.5, max(0.15, entry.est_prefill_toks / 6144.0))
+                tok_factor = min(1.5, max(0.15, entry.est_prefill_toks / (1.5 * ref_toks)))
                 ret_wait = q_wait * tok_factor
             else:
                 ret_wait = q_wait
             eta = rem_tool + ret_wait
 
-        # Quantize ETA into fine buckets so LRU still breaks ties cleanly within close ETAs
-        # Higher ETA -> lower bucket number -> evicted FIRST!
-        if eta >= 12.0:
+        # Dimensionless ETA bucket scaling anchored to live workload turn scale
+        # T_scale = clamp(queue_wait + tool_dur, 0.25s..60s).
+        # At default (1s + 3s = 4s): cutoffs are (12.0s, 4.0s, 1.2s).
+        # On 34B-70B (15s + 10s = 25s): cutoffs scale to (75s, 25s, 7.5s).
+        # On fast 0.2s API tools: cutoffs tighten to (1.5s, 0.5s, 0.15s).
+        t_scale = max(0.25, min(60.0, self._meta_queue_wait_s + self._meta_tool_dur_s))
+        if eta >= 3.0 * t_scale:
             bucket = 2
-        elif eta >= 4.0:
+        elif eta >= 1.0 * t_scale:
             bucket = 3
-        elif eta >= 1.2:
+        elif eta >= 0.3 * t_scale:
             bucket = 4
         else:
             bucket = 5
-        return (bucket, -round(eta, 1), phase)
+        return _apply_qos(bucket, -round(eta, 2), phase)
 
-    def select_victims(
+    def select_victims_with_meta(
         self,
         count: int = 1,
         candidates: Iterable[Hashable] | None = None,
         now: float | None = None,
-    ) -> list[Hashable]:
-        """Select up to `count` eviction victims (evicting lowest-priority / furthest-ETA first).
+    ) -> list[tuple[Hashable, str, set[str]]]:
+        """Select up to `count` eviction victims (evicting lowest-priority / furthest-ETA first),
+        returning `(key, phase, owners)` with the owners as they were before the block left.
 
         `now` is the time.monotonic() value to score with. The default, None,
         reads the clock. The access log and the offline replay pass
@@ -1080,15 +1243,25 @@ class PhaseAwareCachePolicy:
         else:
             chosen = self._order_sorted(count, now, candidates)
         stale = self.evicts_under_stale_table(now)
-        victims: list[Hashable] = []
+        victims: list[tuple[Hashable, str, set[str]]] = []
         for k, phase in chosen:
-            victims.append(k)
             self._lru.pop(k, None)
-            self._drop_owners(k)
+            owners = self._drop_owners(k)
             self._idx_drop(k)
             self._count_eviction(phase, stale)
+            victims.append((k, phase, owners))
         self._note_evict_time(time.perf_counter_ns() - t0)
         return victims
+
+    def select_victims(
+        self,
+        count: int = 1,
+        candidates: Iterable[Hashable] | None = None,
+        now: float | None = None,
+    ) -> list[Hashable]:
+        """Select up to `count` eviction victims (evicting lowest-priority / furthest-ETA first).
+        See `select_victims_with_meta` for `now`."""
+        return [k for k, _, _ in self.select_victims_with_meta(count=count, candidates=candidates, now=now)]
 
     def _order_sorted(
         self, count: int, now: float, candidates: Iterable[Hashable] | None = None
@@ -1101,8 +1274,6 @@ class PhaseAwareCachePolicy:
             if self._leases.get(k, 0) > 0:
                 continue
             bucket, neg_eta, phase = self._classify_key(k, now)
-            # In static modes (high_queue / low_queue), pure LRU breaks ties within bucket
-            # (neg_eta == 0.0). In eta_s / auto_belady, furthest ETA goes first, then LRU.
             scored.append((bucket, neg_eta, lru_pos, k, phase))
         scored.sort(key=lambda item: (item[0], item[1], item[2]))
         return [(k, phase) for _, _, _, k, phase in scored[:count]]
@@ -1251,7 +1422,6 @@ class ARCCachePolicy:
         return None
 
     def access(self, key: Hashable) -> tuple[bool, Hashable | None]:
-        """Return (is_hit, evicted_key_or_None)."""
         if key in self.t1:
             self.t1.pop(key)
             self.t2[key] = None
@@ -1305,7 +1475,6 @@ def _extract_agent_id_from_req(req_context: Any) -> str | None:
             return str(aid)
     req_id = getattr(req_context, "req_id", None)
     if isinstance(req_id, str) and req_id:
-        # Support optional prefix convention: "agent:<aid>:..."
         if req_id.startswith("agent:"):
             parts = req_id.split(":", 2)
             if len(parts) >= 2 and parts[1]:
@@ -1382,6 +1551,41 @@ def hold_reload_s_from_env() -> float | None:
     return val
 
 
+def _has_elastic_tier2_env(env: Mapping[str, str]) -> bool:
+    """Return True when any elastic Tier-2 env var indicates Tier-2 backing is active."""
+    for key in (
+        "COPACK_BUDGET_SHM_PATH",
+        "COPACK_ELASTIC_STATS_OUT",
+        "COPACK_ELASTIC_SPILL_DIR",
+    ):
+        if env.get(key):
+            return True
+    for key in (
+        "COPACK_ELASTIC_MAX_MB",
+        "COPACK_ELASTIC_SLAB_MB",
+        "COPACK_ELASTIC_INIT_MB",
+    ):
+        raw = (env.get(key) or "").strip()
+        if raw and raw != "0":
+            return True
+    return False
+
+
+def _resolve_tier1_policy_mode(env: Mapping[str, str] | None = None) -> str:
+    """Resolve Tier-1 policy mode, auto-selecting `low_queue` whenever Tier-2 is configured."""
+    e = os.environ if env is None else env
+    explicit_tier1 = (e.get("COPACK_TIER1_POLICY_MODE") or "").strip()
+    if explicit_tier1:
+        return explicit_tier1
+    if _has_elastic_tier2_env(e):
+        return "low_queue"
+    return (
+        e.get("COPACK_POLICY_MODE")
+        or e.get("COLOC_POLICY_MODE")
+        or "auto_belady"
+    )
+
+
 if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
     class VLLMPhaseAwareCachePolicy(_VLLM_LRU_BASE):  # type: ignore[misc,valid-type]
         """Real out-of-tree vLLM 0.35.0 LRUCachePolicy subclass for TieringOffloadingSpec.
@@ -1390,6 +1594,9 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
           - COPACK_PHASE_SHM_PATH (or COLOC_PHASE_SHM_PATH):     lock-free mmap PhaseMapSHM (preferred)
           - COPACK_PHASE_MAP_PATH (or COLOC_PHASE_MAP_PATH):     fallback atomic 0600 JSON phase map
           - COPACK_POLICY_MODE (or COLOC_POLICY_MODE):           one of VALID_MODES (default auto_belady)
+          - COPACK_TIER1_POLICY_MODE:                            Tier-1 mode override; when unset and an elastic
+                                                                 Tier-2 is configured (COPACK_BUDGET_SHM_PATH,
+                                                                 COPACK_ELASTIC_*), Tier-1 runs low_queue
           - COPACK_ACCESS_LOG:                                   optional block access log (off if unset)
           - COPACK_KV_CHUNK_BYTES:                               bytes of one CPU-tier chunk; required with COPACK_ACCESS_LOG
           - COPACK_POLICY_STATS_OUT (or COLOC_POLICY_STATS_OUT): optional JSON stats file
@@ -1434,11 +1641,11 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
                 or os.environ.get("COLOC_PHASE_SHM_PATH")
                 or ""
             ) or None
-            mode = (
-                os.environ.get("COPACK_POLICY_MODE")
-                or os.environ.get("COLOC_POLICY_MODE")
-                or "auto_belady"
-            )
+            # Two-tier policy specialization: when Tier-2 ElasticRAMSlabTierManager backs Tier-1,
+            # Tier-1 acts as a short-term DMA staging gateway (must protect actively-staging
+            # THINKING blocks and cascade ACTING blocks into Tier-2 -> `low_queue`), while Tier-2
+            # runs full `auto_belady` + QoS long-term DRAM retention.
+            mode = _resolve_tier1_policy_mode()
             self._stats_out = (
                 os.environ.get("COPACK_POLICY_STATS_OUT")
                 or os.environ.get("COLOC_POLICY_STATS_OUT")
@@ -1562,8 +1769,7 @@ if _HAS_VLLM_035_LRU and _VLLM_LRU_BASE is not None:
 
         def clear(self) -> None:
             super().clear()
-            self._core._owners.clear()
-            self._core._own_cnt.clear()
+            self._core.clear_owners()
             if self._alog is not None:
                 self._alog.clear()
 

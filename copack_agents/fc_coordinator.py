@@ -1477,9 +1477,10 @@ class FCCoordinator:
 
     def _compute_reserve_bytes(self) -> int:
         if self.cfg.smart_mode:
-            # Clamp dynamic EWMA reservation between 48 MiB and 140 MiB
+            # Scale reservation cap with configured guest_mem_mb so 1-4 GiB browser/container
+            # sandboxes are not artificially clamped to 140 MiB.
             lo = 48 * 1024 * 1024
-            hi = 140 * 1024 * 1024
+            hi = max(140 * 1024 * 1024, int(self.cfg.guest_mem_mb * 1024 * 1024 * 0.90))
             return int(max(lo, min(hi, self._rss_ewma_bytes * 1.15)))
         return int(self.cfg.inflight_reserve_mb * 1024 * 1024)
 
@@ -1629,7 +1630,6 @@ class FCCoordinator:
         if self.admission_reserve:
             return self._reserve_admission_per_vm(timeout_s)
         reserve = self._compute_reserve_bytes()
-        cap_bytes = int(self.cgroup.memory_max_bytes * self.cfg.admit_cap_frac)
         deadline = (time.monotonic() + timeout_s) if timeout_s is not None else None
 
         with self._admit_cond:
@@ -1641,7 +1641,10 @@ class FCCoordinator:
                 while True:
                     if waited:
                         self._raise_if_stopped("a wake waited for room")
-                    cur = self.cgroup.read_memory_current()
+                    # Re-read memory_max_bytes dynamically so elastic RAM growth/shrink
+                    # takes effect immediately on blocked admission waiters.
+                    cap_bytes = int(self.cgroup.memory_max_bytes * self.cfg.admit_cap_frac)
+                    cur = self.cgroup.read_effective_memory_bytes()
                     fits = cur + self._inflight_est_bytes + reserve <= cap_bytes
                     if fits or (self.live_vm_count() == 0 and self._inflight_est_bytes == 0):
                         if not fits:
@@ -1700,7 +1703,10 @@ class FCCoordinator:
                         # stop() makes room by ending every VM. A wake that was
                         # waiting must not go in after it.
                         self._raise_if_stopped("a wake waited for room")
-                    cur = self.cgroup.read_memory_current()
+                    # Elastic RAM: follow a resized memory.max and count only the
+                    # non-reclaimable working set (clean inactive_file excluded).
+                    cap_bytes = int(self.cgroup.memory_max_bytes * self.cfg.admit_cap_frac)
+                    cur = self.cgroup.read_effective_memory_bytes()
                     reserved = self._reserved_bytes_unlocked()
                     fits = cur + reserved + need <= cap_bytes
                     if fits or (self.live_vm_count() == 0 and reserved == 0):
@@ -1765,7 +1771,7 @@ class FCCoordinator:
             self._admit_cond.notify_all()
 
     def _reaper_needs_reclaim(self, wm_bytes: int, cap_bytes: int) -> bool:
-        cur = self.cgroup.read_memory_current()
+        cur = self.cgroup.read_effective_memory_bytes()
         with self._lock:
             # With the admission reserve on this is the sum of all reservations,
             # so the reaper makes room for what admitted VMs will still grow.
@@ -1779,8 +1785,8 @@ class FCCoordinator:
         return False
 
     def _reaper_loop(self) -> None:
-        cap_bytes = int(self.cgroup.memory_max_bytes * self.cfg.admit_cap_frac)
         while not self._stop_event.is_set():
+            cap_bytes = int(self.cgroup.memory_max_bytes * self.cfg.admit_cap_frac)
             wm_frac = self._effective_high_wm_frac()
             wm_bytes = int(self.cgroup.memory_max_bytes * wm_frac)
 
@@ -1794,11 +1800,65 @@ class FCCoordinator:
                 reclaimed_any = True
                 with self._admit_cond:
                     self._admit_cond.notify_all()
+                cap_bytes = int(self.cgroup.memory_max_bytes * self.cfg.admit_cap_frac)
+                wm_bytes = int(self.cgroup.memory_max_bytes * self._effective_high_wm_frac())
 
             self._sample_overhead_rss()
             if not reclaimed_any:
                 with self._admit_cond:
                     self._admit_cond.wait(timeout=0.025)
+
+    def prepare_shrink_to(self, target_bytes: int, timeout_s: float = 5.0) -> bool:
+        """Two-phase elastic shrink hook: reclaim clean page cache, then freeze idle VMs."""
+        safe_ceiling = int(target_bytes * min(self.cfg.admit_cap_frac, 0.88))
+        # First drop clean inactive file cache without disturbing live sandboxes.
+        cur_raw = self.cgroup.read_memory_current()
+        if cur_raw > safe_ceiling:
+            self.cgroup.reclaim_clean_cache(cur_raw - safe_ceiling)
+        deadline = time.monotonic() + max(0.05, timeout_s)
+        while time.monotonic() < deadline:
+            cur = self.cgroup.read_effective_memory_bytes()
+            with self._lock:
+                inflight = self._inflight_est_bytes
+            if (cur + inflight) <= safe_ceiling:
+                return True
+            if not self._reclaim_one_victim(emergency=True):
+                break
+        cur = self.cgroup.read_effective_memory_bytes()
+        with self._lock:
+            inflight = self._inflight_est_bytes
+        return (cur + inflight) <= safe_ceiling
+
+    def apply_memory_cap(self, new_bytes: int) -> bool:
+        """Apply a new dynamic sandbox memory.max and immediately wake blocked admitters."""
+        with self._admit_cond:
+            ok = self.cgroup.set_memory_max(int(new_bytes))
+            self._admit_cond.notify_all()
+            return ok
+
+    def pressure_snapshot(self) -> dict[str, Any]:
+        """Export live observable sandbox memory pressure for ElasticMemoryOrchestrator."""
+        snap = self.cgroup.snapshot()
+        with self._lock:
+            wakes = sorted(self.stats.wake_latencies_ms[-128:]) if hasattr(self.stats, "wake_latencies_ms") else []
+            wake_p50 = wakes[len(wakes) // 2] if wakes else 0.0
+            live = self.live_vm_count()
+            avg_sb = int(self._rss_ewma_bytes) if self._rss_ewma_bytes > 0 else (
+                snap.effective_working_bytes // live if live > 0 else 128 * 1024 * 1024
+            )
+            return {
+                "memory_current_bytes": snap.effective_working_bytes,
+                "memory_raw_bytes": snap.memory_current_bytes,
+                "memory_max_bytes": self.cgroup.memory_max_bytes,
+                "inflight_bytes": self._inflight_est_bytes,
+                "psi_some_avg10": snap.psi_some_avg10,
+                "psi_full_avg10": snap.psi_full_avg10,
+                "waiting_admitters": self._waiting_admitters,
+                "live_count": live,
+                "freezes_total": self.stats.freezes,
+                "wake_p50_ms": wake_p50,
+                "avg_sandbox_bytes": avg_sb,
+            }
 
     def _pick_victim_unlocked(self, emergency: bool) -> tuple[AgentRecord | None, str]:
         """Select cheapest non-busy victim. Returns (record, action='trim'|'freeze')."""

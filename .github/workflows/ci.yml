@@ -59,5 +59,7 @@ jobs:
             exit 1
           fi
           copack-agents gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ --max-prompt-tokens 24576 --cpu-gb 6.0 > /dev/null
-      - name: Verify the data-driven figure generator of the v0.0.1 report
-        run: python3 paper-v0.0.1/generate_figures.py
+      - name: Verify the data-driven figure generators (v0.0.1 report & Paper 2)
+        run: |
+          python3 paper-v0.0.1/generate_figures.py
+          python3 paper2/generate_figures.py

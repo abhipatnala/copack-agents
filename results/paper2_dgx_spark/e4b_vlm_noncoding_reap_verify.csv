@@ -1,0 +1,2 @@
+mode,model,is_vlm,makespan_s,high_p50_ms,high_p95_ms,normal_p50_ms,normal_p95_ms,batch_p50_ms,batch_p95_ms,gui_p50_ms,rag_p50_ms,api_p50_ms,gate_wait_p95_ms,agents_active_after_ttl,agents_closed_total,aged_batch_promotions,errors,first_error
+copackd_full,Qwen/Qwen2.5-VL-7B-Instruct,True,61.84,1048.1,1317.4,8257.8,35093.0,24472.0,37858.4,17358.4,7152.4,35093.0,35435.8,0,88,24,0,

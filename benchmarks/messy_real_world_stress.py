@@ -37,6 +37,7 @@ import random
 import re
 import resource
 import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -47,11 +48,22 @@ from typing import Any
 
 from copack_agents import __version__ as HARNESS_VERSION
 from copack_agents import leak_check as _leak, phase_shm as _phase_shm, provenance as _prov
+from copack_agents.budget_shm import BudgetSHM
 from copack_agents.io_gate import NVMeIOGate
 from copack_agents.nvme_kv_gc import NVMeKVGarbageCollector
-from copack_agents.phase_shm import PhaseMapSHM
-from copack_agents.priority_proxy import SCHED_KEYS, CacheSaltRegistry, PrioritySchedulerHelper, check_sched_key
-from copack_agents.rebalancer import scrape_vllm_metrics
+from copack_agents.phase_shm import QOS_BATCH, QOS_HIGH, QOS_NORMAL, PhaseMapSHM
+from copack_agents.priority_proxy import (
+    SCHED_KEYS,
+    CacheSaltRegistry,
+    PrioritySchedulerHelper,
+    QueuePacingGate,
+    check_sched_key,
+)
+from copack_agents.rebalancer import (
+    ElasticMemoryOrchestrator,
+    SandboxPressure,
+    scrape_vllm_metrics,
+)
 from copack_agents.vllm_phase_policy import (
     PHASE_ACTING,
     PHASE_CLOSED,
@@ -102,8 +114,13 @@ def sample_messy_fleet(
     num_repos: int,
     seed: int = 42,
     weights: tuple[float, float, float, float] = (0.45, 0.35, 0.15, 0.05),
+    arrival_rate_per_s: float = 0.0,
 ) -> list[MessyAgentProfile]:
-    """Randomly compose a heterogeneous batch of `total_n` coding agents."""
+    """Randomly compose a heterogeneous batch of `total_n` coding agents.
+
+    When `arrival_rate_per_s > 0`, uses an open-loop Poisson arrival process
+    (`expovariate(arrival_rate_per_s)`) instead of a bounded uniform wave.
+    """
     rng = random.Random(seed)
     tiers = ["simple", "medium", "complex", "sleeper"]
 
@@ -117,13 +134,17 @@ def sample_messy_fleet(
     rng.shuffle(chosen)
 
     profiles: list[MessyAgentProfile] = []
-    # Spread arrivals across realistic waves so all 4 tiers collide unpredictably
     wave_span_s = max(6.0, min(90.0, total_n * 0.45))
+    poisson_t = 0.0
 
     for i, tier in enumerate(chosen):
         aid = f"mdev_{i:03d}"
         repo_idx = rng.randrange(num_repos)
-        arrival = round(rng.uniform(0.0, wave_span_s), 2)
+        if arrival_rate_per_s > 0.0:
+            poisson_t += rng.expovariate(arrival_rate_per_s)
+            arrival = round(poisson_t, 2)
+        else:
+            arrival = round(rng.uniform(0.0, wave_span_s), 2)
 
         if tier == "simple":
             profiles.append(
@@ -205,6 +226,12 @@ def scrape_vllm_kv_metrics(base_url: str) -> dict[str, float]:
         "ext_hits": 0.0,
         "kv_usage_perc": 0.0,
         "waiting_capacity": 0.0,
+        "tier2_dram_hits": 0.0,
+        "tier2_dram_queries": 0.0,
+        "tier2_dram_read_bytes": 0.0,
+        "tier3_fs_hits": 0.0,
+        "tier3_fs_queries": 0.0,
+        "tier3_fs_read_bytes": 0.0,
     }
     try:
         with urllib.request.urlopen(f"{base_url.rstrip('/')}/metrics", timeout=5.0) as resp:
@@ -232,6 +259,21 @@ def scrape_vllm_kv_metrics(base_url: str) -> dict[str, float]:
                 out["kv_usage_perc"] = max(out["kv_usage_perc"], val)
             elif metric.startswith("vllm:num_requests_waiting_by_reason") and 'reason="capacity"' in metric:
                 out["waiting_capacity"] += val
+            elif metric.startswith("vllm:kv_offload_tiering_chunk_hits_total"):
+                if "ElasticRAMSlabTierManager" in metric:
+                    out["tier2_dram_hits"] += val
+                elif 'tier="fs"' in metric or ':fs"' in metric or "FileSystem" in metric:
+                    out["tier3_fs_hits"] += val
+            elif metric.startswith("vllm:kv_offload_tiering_chunk_queries_total"):
+                if "ElasticRAMSlabTierManager" in metric:
+                    out["tier2_dram_queries"] += val
+                elif 'tier="fs"' in metric or ':fs"' in metric or "FileSystem" in metric:
+                    out["tier3_fs_queries"] += val
+            elif metric.startswith("vllm:kv_offload_tiering_read_bytes_total"):
+                if "ElasticRAMSlabTierManager" in metric:
+                    out["tier2_dram_read_bytes"] += val
+                elif 'tier="fs"' in metric or ':fs"' in metric or "FileSystem" in metric:
+                    out["tier3_fs_read_bytes"] += val
     except Exception:
         pass
     return out
@@ -1145,13 +1187,45 @@ def coordinator_column_names(coordinator_class: Any) -> tuple[str, ...]:
     return tuple(names)
 
 
-def result_columns(extra: tuple[str, ...] = (), e1: bool = False) -> tuple[str, ...]:
+ELASTIC_ROW_COLUMNS = (
+    "git_sha",
+    "arrival_rate_per_s",
+    "engine_ttft_p50_ms",
+    "engine_ttft_p95_ms",
+    "complex_user_cold_t0_p50_ms",
+    "complex_user_warm_p50_ms",
+    "tier2_dram_chunk_hits",
+    "tier2_dram_read_gb",
+    "tier3_fs_chunk_hits",
+    "tier3_fs_read_gb",
+    "sb_effective_end_mb",
+    "sb_anon_end_mb",
+    "sb_file_end_mb",
+    "sb_inactive_file_end_mb",
+    "elastic_shifts_to_kv",
+    "elastic_shifts_to_sb",
+    "elastic_sb_cap_min_mb",
+    "elastic_sb_cap_max_mb",
+    "elastic_kv_target_max_mb",
+    "elastic_kv_used_peak_mb",
+    "high_qos_ttft_p50_ms",
+    "high_qos_ttft_p95_ms",
+    "normal_ttft_p95_ms",
+    "batch_ttft_p95_ms",
+    "gate_wait_p50_ms",
+    "gate_wait_p95_ms",
+)
+
+
+def result_columns(extra: tuple[str, ...] = (), e1: bool = False, elastic: bool = False) -> tuple[str, ...]:
     """The one header of the results file: common, metric, coordinator and replay columns.
 
     It is known before a run, so it is checked before a server starts. An E1
-    replay has the columns E1_ROW_COLUMNS after the replay columns.
+    replay has the columns E1_ROW_COLUMNS after the replay columns. When v0.0.2
+    elastic/pacing/QoS/Poisson options are active (`elastic=True`), the
+    ELASTIC_ROW_COLUMNS follow.
     """
-    tail = REPLAY_COLUMNS + (E1_ROW_COLUMNS if e1 else ())
+    tail = REPLAY_COLUMNS + (E1_ROW_COLUMNS if e1 else ()) + (ELASTIC_ROW_COLUMNS if elastic else ())
     fixed = COMMON_COLUMNS + METRIC_COLUMNS + tail
     for name in extra:
         if name in fixed or extra.count(name) > 1 or not re.fullmatch(r"[a-z][a-z0-9_]*", name):
@@ -1853,8 +1927,8 @@ class C8Helpers:
     def observe_service(self, agent_id: str, service_s: float, output_tokens: int = 0) -> None:
         self.of(agent_id).observe_service(agent_id, service_s, output_tokens=output_tokens)
 
-    def observe_ttft(self, agent_id: str, ttft_s: float) -> None:
-        self.of(agent_id).observe_ttft(agent_id, ttft_s)
+    def observe_ttft(self, agent_id: str, ttft_s: float, *args: Any, **kwargs: Any) -> None:
+        self.of(agent_id).observe_ttft(agent_id, ttft_s, *args, **kwargs)
 
     def compute_priority(self, agent_id: str, *args: Any, **kwargs: Any) -> int:
         return self.of(agent_id).compute_priority(agent_id, *args, **kwargs)
@@ -1986,6 +2060,23 @@ def run_messy_batch(
     request_log: list[dict[str, Any]] | None = None,
     park_log: list[dict[str, Any]] | None = None,
     c8_out: dict[str, Any] | None = None,
+    budget_shm_path: str = "",
+    elastic_total_ram_mb: int = 0,
+    elastic_kv_pinned_mb: int = 1536,
+    elastic_min_sb_mb: int = 1024,
+    elastic_slab_mb: int = 128,
+    elastic_max_step_slabs: int = 1,
+    elastic_trace_csv: str = "",
+    pacing_max_inflight: int = 0,
+    pacing_high_qos_reserve: int = 12,
+    pacing_batch_max_wait_s: float = 45.0,
+    pacing_cold_max_wait_s: float = 30.0,
+    warm_priority_boost_ms: float = 0.0,
+    high_qos_frac: float = 0.0,
+    batch_qos_frac: float = 0.0,
+    arrival_rate_per_s: float = 0.0,
+    use_nvme_io_gate: bool | None = None,
+    elastic_columns: bool = False,
 ) -> dict[str, Any]:
     # Without `cell` the call means what it meant at df43d56: the mode's bundle.
     if cell is None:
@@ -2005,12 +2096,26 @@ def run_messy_batch(
     if salt_scope not in SALT_SCOPES:
         raise ValueError(f"unknown salt scope {salt_scope!r}; expected one of {SALT_SCOPES}")
     use_priority = cell.sched != "fcfs"
+    elastic_metrics_on = bool(
+        elastic_columns
+        or elastic_total_ram_mb > 0
+        or pacing_max_inflight > 0
+        or high_qos_frac > 0.0
+        or batch_qos_frac > 0.0
+        or arrival_rate_per_s > 0.0
+        or warm_priority_boost_ms != 0.0
+    )
     # The workload (fleet draw, dossier, filler text) follows the trace seed,
     # which defaults to the run seed as at df43d56.
     wseed = seed if trace_seed is None else int(trace_seed)
     profiles: list[Any]
     if fleet is None:
-        profiles = sample_messy_fleet(total_n=total_n, num_repos=len(repos), seed=wseed)
+        profiles = sample_messy_fleet(
+            total_n=total_n,
+            num_repos=len(repos),
+            seed=wseed,
+            arrival_rate_per_s=arrival_rate_per_s,
+        )
     else:
         # The fleet size is the file's; the caller's total_n is ignored.
         validate_fleet(fleet)
@@ -2026,6 +2131,17 @@ def run_messy_batch(
             for a in fleet["agents"]
         ]
         total_n = len(profiles)
+    # Deterministic QoS assignment (reproducible per seed; defaults to 100% NORMAL)
+    qos_rng = random.Random(wseed + 1009)
+    agent_qos: dict[str, str] = {}
+    for p in profiles:
+        u = qos_rng.random()
+        if high_qos_frac > 0.0 and u < high_qos_frac:
+            agent_qos[p.agent_id] = QOS_HIGH
+        elif batch_qos_frac > 0.0 and u >= (1.0 - batch_qos_frac):
+            agent_qos[p.agent_id] = QOS_BATCH
+        else:
+            agent_qos[p.agent_id] = QOS_NORMAL
     tier_counts = {
         t: sum(1 for p in profiles if p.tier == t)
         for t in ("simple", "medium", "complex", "sleeper")
@@ -2134,6 +2250,8 @@ def run_messy_batch(
         # its own server's queue-wait average. No JSON phase map: fcfs, and no coloc_v22.
         c8_helpers = [
             PrioritySchedulerHelper(
+                warm_priority_boost_ms=warm_priority_boost_ms,
+                batch_promotion_wait_s=pacing_batch_max_wait_s,
                 phase_map_path=None,
                 phase_map_mode=0o644,
                 phase_shm=c8_tables[i] if c8_tables else None,
@@ -2145,12 +2263,26 @@ def run_messy_batch(
         pri_helper = C8Helpers(c8_helpers, c8_server)
     else:
         pri_helper = PrioritySchedulerHelper(
+            warm_priority_boost_ms=warm_priority_boost_ms,
+            batch_promotion_wait_s=pacing_batch_max_wait_s,
             phase_map_path=Path(phase_map_path) if write_json_phase_map else None,
             phase_map_mode=0o644,
             phase_shm=phase_shm,
             priority_enabled=use_priority,
             sched_key=SCHED_KEY_OF.get(cell.sched, "deadline"),
         )
+    pacing_gate: QueuePacingGate | None = (
+        QueuePacingGate(
+            max_inflight=pacing_max_inflight,
+            high_qos_reserve=pacing_high_qos_reserve,
+            warm_kv_first=True,
+            adaptive=True,
+            batch_max_wait_s=pacing_batch_max_wait_s,
+            cold_max_wait_s=pacing_cold_max_wait_s,
+        )
+        if pacing_max_inflight > 0
+        else None
+    )
     salt_reg = CacheSaltRegistry()
 
     with concurrent.futures.ThreadPoolExecutor(max_workers=16) as reg_pool:
@@ -2182,6 +2314,57 @@ def run_messy_batch(
         # their sockets, their threads or a host setting behind.
         coord.stop()
         raise
+
+    # Optional Milestone-2 bidirectional elastic RAM orchestrator (Sandbox cgroup <-> Tier-2 KV slabs)
+    budget_shm: BudgetSHM | None = None
+    elastic_orch: ElasticMemoryOrchestrator | None = None
+    if elastic_total_ram_mb > 0 and budget_shm_path:
+        mb = 1024 * 1024
+        try:
+            budget_shm = BudgetSHM(budget_shm_path, create=True, mode=0o660)
+
+            def _sb_pressure() -> SandboxPressure:
+                p = coord.pressure_snapshot()
+                return SandboxPressure(
+                    memory_current_bytes=int(p["memory_current_bytes"]),
+                    memory_max_bytes=int(p["memory_max_bytes"]),
+                    inflight_bytes=int(p["inflight_bytes"]),
+                    psi_some_avg10=float(p["psi_some_avg10"]),
+                    psi_full_avg10=float(p.get("psi_full_avg10", 0.0)),
+                    waiting_admitters=int(p["waiting_admitters"]),
+                    live_count=int(p["live_count"]),
+                    freezes_total=int(p["freezes_total"]),
+                    wake_p50_ms=float(p.get("wake_p50_ms", 0.0)),
+                    avg_sandbox_bytes=int(p.get("avg_sandbox_bytes", 0)) or None,
+                )
+
+            elastic_orch = ElasticMemoryOrchestrator(
+                total_budget_bytes=elastic_total_ram_mb * mb,
+                kv_pinned_bytes=elastic_kv_pinned_mb * mb,
+                initial_sandbox_bytes=sandbox_ram_mb * mb,
+                min_sandbox_bytes=elastic_min_sb_mb * mb,
+                min_kv_elastic_bytes=0,
+                slab_size_bytes=elastic_slab_mb * mb,
+                step_slabs=1,
+                max_step_slabs=max(1, elastic_max_step_slabs),
+                min_interval_s=2.0,
+                shrink_ack_timeout_s=2.0,
+                budget_shm=budget_shm,
+                cgroup=coord.cgroup,
+                pre_shrink_hook=coord.prepare_shrink_to,
+                post_resize_hook=coord.apply_memory_cap,
+                sandbox_pressure_fn=_sb_pressure,
+                vllm_base_url=base_url,
+                pacing_gate=pacing_gate,
+            )
+            elastic_orch.start(poll_interval_s=0.5)
+        except BaseException:
+            if elastic_orch is not None:
+                elastic_orch.stop()
+            if budget_shm is not None:
+                budget_shm.close()
+            coord.stop()
+            raise
     block_dev = detect_block_device(nvme_mount)
     r0, w0 = get_block_rw_bytes(block_dev)
     c8_urls = [s["base_url"] for s in c8]
@@ -2214,13 +2397,19 @@ def run_messy_batch(
         c8_reads[s["server"]] = {"start": scrape_c8_metrics(s["base_url"], C8_METRIC_LINES),
                                  "start_s": round(t_read - t_run0, 2)}
 
-    # Per-tier metrics + KV expansion verification
+    # Per-tier metrics + separated engine_ttft vs gate_wait vs user_ttft
     lock = threading.Lock()
     tier_ttfts: dict[str, list[float]] = {t: [] for t in tier_counts}
+    tier_engine_ttfts: dict[str, list[float]] = {t: [] for t in tier_counts}
+    qos_ttfts: dict[str, list[float]] = {QOS_HIGH: [], QOS_NORMAL: [], QOS_BATCH: []}
+    qos_engine_ttfts: dict[str, list[float]] = {QOS_HIGH: [], QOS_NORMAL: [], QOS_BATCH: []}
+    gate_waits: list[float] = []
     tier_done_s: dict[str, list[float]] = {t: [] for t in tier_counts}
     tier_wakes: dict[str, list[float]] = {t: [] for t in tier_counts}
-    complex_turn0_ttfts: list[float] = []
-    complex_warm_ttfts: list[float] = []
+    complex_turn0_user_ttfts: list[float] = []
+    complex_warm_user_ttfts: list[float] = []
+    complex_turn0_engine_ttfts: list[float] = []
+    complex_warm_engine_ttfts: list[float] = []
     max_prompt_chars_seen = 0
     total_gen_toks = 0
     total_turns_done = 0
@@ -2932,6 +3121,7 @@ def run_messy_batch(
                 if real:
                     # Only requests to the real server count in the first-token lists.
                     tier_ttfts[prof.tier].append(ttft_ms)
+                    tier_engine_ttfts[prof.tier].append(ttft_ms)
                 total_gen_toks += gen_toks
                 total_turns_done += 1
                 if usage:
@@ -2941,7 +3131,12 @@ def run_messy_batch(
                 if len(prompt) > max_prompt_chars_seen:
                     max_prompt_chars_seen = len(prompt)
                 if prof.tier == "complex" and real:
-                    (complex_turn0_ttfts if k == 0 else complex_warm_ttfts).append(ttft_ms)
+                    if k == 0:
+                        complex_turn0_user_ttfts.append(ttft_ms)
+                        complex_turn0_engine_ttfts.append(ttft_ms)
+                    else:
+                        complex_warm_user_ttfts.append(ttft_ms)
+                        complex_warm_engine_ttfts.append(ttft_ms)
 
         end = spec["end"]
         if end.get("tool") is not None:
@@ -2974,6 +3169,7 @@ def run_messy_batch(
     def _run_agent(prof: MessyAgentProfile) -> None:
         nonlocal total_gen_toks, total_turns_done, verified_ok, max_prompt_chars_seen, idle_slot_releases
         aid = prof.agent_id
+        qos = agent_qos.get(aid, QOS_NORMAL)
         repo_path = repos[prof.repo_idx]
         dossier_rng = agent_rng(wseed, aid)
         salt: str | None = salt_reg.derive_scoped(aid, repo_name=repo_path.name, scope=salt_scope)
@@ -2995,6 +3191,7 @@ def run_messy_batch(
                 PHASE_ACTING,
                 est_prefill_toks=max(512, prof.delta_chars_per_turn // 4),
                 expected_tool_s=None,
+                **({"qos_class": qos} if qos != QOS_NORMAL else {}),
             )
             slot, wms = coord.acquire_hot(
                 aid,
@@ -3059,35 +3256,98 @@ def run_messy_batch(
                     history += turn_addition[:room]
 
             est_new_toks = max(256, (len(history) if t == 0 else len(turn_addition)) // 4)
-            pri_helper.set_agent_phase(aid, PHASE_THINKING, est_prefill_toks=est_new_toks)
+            t_think0 = time.monotonic()
+            pri_helper.set_agent_phase(
+                aid,
+                PHASE_THINKING,
+                est_prefill_toks=est_new_toks,
+                **({"qos_class": qos} if qos != QOS_NORMAL else {}),
+            )
             pri: int | None = None
             if cell.sched != "fcfs":
                 # One stamp for each request, by the cell's key. srpf is the
                 # new-token count with no time anchor, so it can starve.
-                pri = pri_helper.compute_priority(aid, est_new_toks, warm_in_cpu_kv=(t > 0))
+                pri_kw: dict[str, Any] = {}
+                if qos != QOS_NORMAL:
+                    pri_kw["qos_class"] = qos
+                if pacing_gate is not None:
+                    pri_kw["now_ts"] = t_think0
+                pri = pri_helper.compute_priority(aid, est_new_toks, warm_in_cpu_kv=(t > 0), **pri_kw)
 
+            # In elastic Tier-2 DRAM mode, skip NVMeIOGate unless --use-nvme-io-gate is set
+            # (avoids 15ms sleep overhead on pure GPU/Tier-2 DRAM turns). In non-elastic runs,
+            # obey cell.io_gate (--io-gate / --no-io-gate) unless use_nvme_io_gate overrides it.
+            if use_nvme_io_gate is not None:
+                turn_io_gate = io_gate if use_nvme_io_gate else None
+            elif elastic_total_ram_mb > 0:
+                turn_io_gate = None
+            else:
+                turn_io_gate = io_gate
+
+            gate_wait_ms = 0.0
             service_s, served_toks = 0.0, 0
             try:
-                ttft_ms, total_ms, gen_toks = stream_vllm_completion(
-                    base_url=base_url,
-                    model=model,
-                    prompt=history,
-                    max_tokens=prof.max_output_tokens,
-                    priority=pri,
-                    cache_salt=salt,
-                    agent_id=aid,
-                    io_gate=io_gate,
-                )
-                service_s, served_toks = (total_ms - ttft_ms) / 1000.0, gen_toks
+                if pacing_gate is not None:
+                    with pacing_gate.acquire(
+                        agent_id=aid,
+                        qos_class=qos,
+                        warm_in_cpu_kv=(t > 0),
+                        priority=pri if pri is not None else 0,
+                    ) as gw_ms:
+                        gate_wait_ms = gw_ms
+                        eff_pri = (
+                            pri_helper.compute_priority(
+                                aid,
+                                est_new_toks,
+                                warm_in_cpu_kv=(t > 0),
+                                wait_elapsed_s=gw_ms / 1000.0,
+                                now_ts=t_think0,
+                                qos_class=qos,
+                            )
+                            if cell.sched != "fcfs"
+                            else None
+                        )
+                        engine_ttft_ms, total_ms, gen_toks = stream_vllm_completion(
+                            base_url=base_url,
+                            model=model,
+                            prompt=history,
+                            max_tokens=prof.max_output_tokens,
+                            priority=eff_pri,
+                            cache_salt=salt,
+                            agent_id=aid,
+                            io_gate=turn_io_gate,
+                        )
+                    user_ttft_ms = gate_wait_ms + engine_ttft_ms
+                else:
+                    engine_ttft_ms, total_ms, gen_toks = stream_vllm_completion(
+                        base_url=base_url,
+                        model=model,
+                        prompt=history,
+                        max_tokens=prof.max_output_tokens,
+                        priority=pri,
+                        cache_salt=salt,
+                        agent_id=aid,
+                        io_gate=turn_io_gate,
+                    )
+                    user_ttft_ms = engine_ttft_ms
+                service_s, served_toks = (total_ms - engine_ttft_ms) / 1000.0, gen_toks
                 require_answer(aid, t, gen_toks)
             finally:
                 # Each request that ended is reported to the key, also one that ended in
                 # a time limit or an error (see the replay loop).
                 pri_helper.observe_service(aid, service_s, output_tokens=served_toks)
-            pri_helper.observe_ttft(aid, ttft_ms / 1000.0)
+            if elastic_metrics_on:
+                pri_helper.observe_ttft(aid, engine_ttft_ms / 1000.0, prompt_tokens=est_new_toks)
+            else:
+                pri_helper.observe_ttft(aid, engine_ttft_ms / 1000.0)
 
             with lock:
-                tier_ttfts[prof.tier].append(ttft_ms)
+                tier_ttfts[prof.tier].append(user_ttft_ms)
+                tier_engine_ttfts[prof.tier].append(engine_ttft_ms)
+                qos_ttfts[qos].append(user_ttft_ms)
+                qos_engine_ttfts[qos].append(engine_ttft_ms)
+                if pacing_gate is not None:
+                    gate_waits.append(gate_wait_ms)
                 tier_wakes[prof.tier].append(wms)
                 total_gen_toks += gen_toks
                 total_turns_done += 1
@@ -3095,9 +3355,11 @@ def run_messy_batch(
                     max_prompt_chars_seen = len(history)
                 if prof.tier == "complex":
                     if t == 0:
-                        complex_turn0_ttfts.append(ttft_ms)
+                        complex_turn0_user_ttfts.append(user_ttft_ms)
+                        complex_turn0_engine_ttfts.append(engine_ttft_ms)
                     else:
-                        complex_warm_ttfts.append(ttft_ms)
+                        complex_warm_user_ttfts.append(user_ttft_ms)
+                        complex_warm_engine_ttfts.append(engine_ttft_ms)
 
             # 3. IDLE: Real pause between turns (sandbox eligible for zero-swap NVMe freeze!)
             if t < prof.turns - 1 and prof.idle_pause_s > 0:
@@ -3218,6 +3480,10 @@ def run_messy_batch(
                     )
         tuner_stop.set()
         tuner_thread.join(timeout=2.0)
+        if elastic_orch is not None:
+            elastic_orch.stop()
+            if elastic_trace_csv:
+                elastic_orch.export_trace_csv(elastic_trace_csv)
         gpu_stats = gpu_sampler.stop_and_summarize()
         cg = coord.cgroup.snapshot()
         r1, w1 = get_block_rw_bytes(block_dev)
@@ -3230,9 +3496,22 @@ def run_messy_batch(
         deh = max(0.0, kv1["ext_hits"] - kv0["ext_hits"])
 
         all_ttfts = [x for v in tier_ttfts.values() for x in v]
+        all_engine_ttfts = [x for v in tier_engine_ttfts.values() for x in v]
         all_wakes = [x for v in tier_wakes.values() for x in v]
-        c_cold = percentile(complex_turn0_ttfts, 50)
-        c_warm = percentile(complex_warm_ttfts, 50)
+        c_cold_eng = percentile(complex_turn0_engine_ttfts, 50)
+        c_warm_eng = percentile(complex_warm_engine_ttfts, 50)
+        c_cold_usr = percentile(complex_turn0_user_ttfts, 50)
+        c_warm_usr = percentile(complex_warm_user_ttfts, 50)
+        try:
+            git_sha = subprocess.check_output(
+                ["git", "rev-parse", "--short", "HEAD"],
+                cwd=str(Path(__file__).resolve().parent.parent),
+                stderr=subprocess.DEVNULL,
+                text=True,
+                timeout=2.0,
+            ).strip()
+        except Exception:
+            git_sha = "unknown"
 
         # The coordinator's own columns, read again now for their values (the
         # names were read before the server started). The coordinator owns them.
@@ -3325,6 +3604,42 @@ def run_messy_batch(
             )
             if park_list and park_log is not None:
                 park_log.extend(park_list)
+        elastic_cols: dict[str, Any] = {}
+        if elastic_metrics_on:
+            elastic_cols = {
+                "git_sha": git_sha,
+                "arrival_rate_per_s": arrival_rate_per_s,
+                "engine_ttft_p50_ms": round(percentile(all_engine_ttfts, 50), 1),
+                "engine_ttft_p95_ms": round(percentile(all_engine_ttfts, 95), 1),
+                "complex_user_cold_t0_p50_ms": round(c_cold_usr, 1),
+                "complex_user_warm_p50_ms": round(c_warm_usr, 1),
+                "tier2_dram_chunk_hits": int(max(0.0, kv1.get("tier2_dram_hits", 0.0) - kv0.get("tier2_dram_hits", 0.0))),
+                "tier2_dram_read_gb": round(
+                    max(0.0, kv1.get("tier2_dram_read_bytes", 0.0) - kv0.get("tier2_dram_read_bytes", 0.0)) / (1024**3),
+                    2,
+                ),
+                "tier3_fs_chunk_hits": int(max(0.0, kv1.get("tier3_fs_hits", 0.0) - kv0.get("tier3_fs_hits", 0.0))),
+                "tier3_fs_read_gb": round(
+                    max(0.0, kv1.get("tier3_fs_read_bytes", 0.0) - kv0.get("tier3_fs_read_bytes", 0.0)) / (1024**3),
+                    2,
+                ),
+                "sb_effective_end_mb": round(float(getattr(cg, "effective_working_mb", 0.0)), 1),
+                "sb_anon_end_mb": round(float(getattr(cg, "anon_bytes", 0)) / (1024.0 * 1024.0), 1),
+                "sb_file_end_mb": round(float(getattr(cg, "file_bytes", 0)) / (1024.0 * 1024.0), 1),
+                "sb_inactive_file_end_mb": round(float(getattr(cg, "inactive_file_bytes", 0)) / (1024.0 * 1024.0), 1),
+                "elastic_shifts_to_kv": elastic_orch.shifts_to_kv if elastic_orch else 0,
+                "elastic_shifts_to_sb": elastic_orch.shifts_to_sandbox if elastic_orch else 0,
+                "elastic_sb_cap_min_mb": elastic_orch.summary()["sb_cap_min_mb"] if elastic_orch else sandbox_ram_mb,
+                "elastic_sb_cap_max_mb": elastic_orch.summary()["sb_cap_max_mb"] if elastic_orch else sandbox_ram_mb,
+                "elastic_kv_target_max_mb": elastic_orch.summary()["kv_target_max_mb"] if elastic_orch else 0.0,
+                "elastic_kv_used_peak_mb": elastic_orch.summary()["kv_used_peak_mb"] if elastic_orch else 0.0,
+                "high_qos_ttft_p50_ms": round(percentile(qos_ttfts[QOS_HIGH], 50), 1),
+                "high_qos_ttft_p95_ms": round(percentile(qos_ttfts[QOS_HIGH], 95), 1),
+                "normal_ttft_p95_ms": round(percentile(qos_ttfts[QOS_NORMAL], 95), 1),
+                "batch_ttft_p95_ms": round(percentile(qos_ttfts[QOS_BATCH], 95), 1),
+                "gate_wait_p50_ms": round(percentile(gate_waits, 50), 1),
+                "gate_wait_p95_ms": round(percentile(gate_waits, 95), 1),
+            }
         return {
             "mode": mode,
             "n_agents": total_n,
@@ -3338,15 +3653,15 @@ def run_messy_batch(
             "makespan_s": round(elapsed_s, 2),
             "turns_per_min": round(total_turns_done / max(0.01, elapsed_s / 60.0), 1),
             "gen_toks_per_s": round(total_gen_toks / max(0.1, elapsed_s), 1),
-            # Overall & per-tier latency
+            # Overall & per-tier latency (user_ttft = gate_wait + engine_ttft; speedup STRICTLY on engine_ttft!)
             "ttft_p50_ms": round(percentile(all_ttfts, 50), 1),
             "ttft_p95_ms": round(percentile(all_ttfts, 95), 1),
             "simple_ttft_p95_ms": round(percentile(tier_ttfts["simple"], 95), 1),
             "medium_ttft_p95_ms": round(percentile(tier_ttfts["medium"], 95), 1),
             "complex_ttft_p95_ms": round(percentile(tier_ttfts["complex"], 95), 1),
-            "complex_cold_t0_p50_ms": round(c_cold, 1),
-            "complex_warm_p50_ms": round(c_warm, 1),
-            "complex_kv_speedup_x": round(c_cold / max(1.0, c_warm), 2) if c_warm > 0 else 0.0,
+            "complex_cold_t0_p50_ms": round(c_cold_eng, 1),
+            "complex_warm_p50_ms": round(c_warm_eng, 1),
+            "complex_kv_speedup_x": round(c_cold_eng / max(1.0, c_warm_eng), 2) if c_warm_eng > 0 else 0.0,
             "max_ctx_est_toks": max_prompt_chars_seen // 4,
             # Ground-truth vLLM Prometheus KV cache hit verification!
             "vllm_gpu_kv_hit_pct": round(100.0 * dh / dq, 1),
@@ -3389,10 +3704,15 @@ def run_messy_batch(
             "verify_planned": verify_planned,
             **replay_cols,
             **coordinator_cols,
+            **elastic_cols,
         }
     finally:
         tuner_stop.set()
         c8_stop.set()
+        if elastic_orch is not None:
+            elastic_orch.stop()
+        if budget_shm is not None:
+            budget_shm.close()
         if kv_gc is not None:
             kv_gc.stop()
         gpu_sampler.stop_and_summarize()
@@ -3508,6 +3828,37 @@ def build_parser() -> argparse.ArgumentParser:
                          "path, as at df43d56 (prefer --io-gate-path).")
     ap.add_argument("--no-io-gate", action="store_true", help="Turn the NVMe I/O gate off")
     ap.add_argument("--io-gate-path", default=None, help=f"Gate file path (default {DEFAULT_IO_GATE_PATH})")
+    ap.add_argument("--budget-shm", default="/dev/shm/copack_budget.shm")
+    ap.add_argument("--elastic-total-ram-mb", type=int, default=0, help="Enable Milestone-2 elastic RAM pool (MiB)")
+    ap.add_argument("--elastic-kv-pinned-mb", type=int, default=1536)
+    ap.add_argument("--elastic-min-sb-mb", type=int, default=1024)
+    ap.add_argument("--elastic-slab-mb", type=int, default=128)
+    ap.add_argument("--elastic-max-step-slabs", type=int, default=1)
+    ap.add_argument("--elastic-trace-csv", default="")
+    ap.add_argument("--pacing-max-inflight", type=int, default=0)
+    ap.add_argument("--pacing-high-qos-reserve", type=int, default=12)
+    ap.add_argument("--pacing-batch-max-wait-s", type=float, default=45.0)
+    ap.add_argument("--pacing-cold-max-wait-s", type=float, default=30.0)
+    ap.add_argument("--warm-priority-boost-ms", type=float, default=0.0)
+    ap.add_argument("--high-qos-frac", type=float, default=0.0)
+    ap.add_argument("--batch-qos-frac", type=float, default=0.0)
+    ap.add_argument(
+        "--arrival-rate",
+        type=float,
+        default=0.0,
+        help="Optional open-loop Poisson arrival rate in agents/s (0 = closed-wave default)",
+    )
+    ap.add_argument(
+        "--use-nvme-io-gate",
+        action="store_true",
+        default=None,
+        help="Engage NVMeIOGate during vLLM KV reloads (only needed when elastic Tier-2 DRAM + Tier-3 NVMe are both active)",
+    )
+    ap.add_argument(
+        "--elastic-columns",
+        action="store_true",
+        help="Always include v0.0.2 elastic/QoS/Tier-2/Tier-3 columns in the CSV header (implied when any elastic/pacing/QoS/arrival-rate option is set)",
+    )
     ap.add_argument("--nvme-mount", default="/mnt/nvme")
     ap.add_argument("--priority", action="store_true", help="Old spelling of --sched vft")
     ap.add_argument("--evict", choices=EVICT_CHOICES, default=None,
@@ -3675,7 +4026,20 @@ def main(argv: list[str] | None = None) -> int:
             else Path("results") / "runs" / experiment_id / "messy_real_world_stress.csv"
         )
         raw_dir = raw_dir_for(out_p, experiment_id)
-        columns = result_columns(coordinator_column_names(CoLocatedSandboxCoordinator), e1=e1.active)
+        elastic_metrics_on = bool(
+            args.elastic_columns
+            or args.elastic_total_ram_mb > 0
+            or args.pacing_max_inflight > 0
+            or args.high_qos_frac > 0.0
+            or args.batch_qos_frac > 0.0
+            or args.arrival_rate > 0.0
+            or args.warm_priority_boost_ms != 0.0
+        )
+        columns = result_columns(
+            coordinator_column_names(CoLocatedSandboxCoordinator),
+            e1=e1.active,
+            elastic=elastic_metrics_on,
+        )
         cmd_columns = command_columns(e1.active)
     except (ValueError, OSError) as exc:
         ap.error(str(exc))
@@ -3698,7 +4062,14 @@ def main(argv: list[str] | None = None) -> int:
     if fleet is None and repos:
         for n in n_list:
             synthetic_sha[n] = synthetic_workload_sha(
-                sample_messy_fleet(total_n=n, num_repos=len(repos), seed=workload_seed), repos, workload_seed
+                sample_messy_fleet(
+                    total_n=n,
+                    num_repos=len(repos),
+                    seed=workload_seed,
+                    arrival_rate_per_s=args.arrival_rate,
+                ),
+                repos,
+                workload_seed,
             )
 
     def common(
@@ -3869,6 +4240,23 @@ def main(argv: list[str] | None = None) -> int:
             e1=e1,
             request_log=request_log,
             park_log=park_log,
+            budget_shm_path=args.budget_shm,
+            elastic_total_ram_mb=args.elastic_total_ram_mb,
+            elastic_kv_pinned_mb=args.elastic_kv_pinned_mb,
+            elastic_min_sb_mb=args.elastic_min_sb_mb,
+            elastic_slab_mb=args.elastic_slab_mb,
+            elastic_max_step_slabs=args.elastic_max_step_slabs,
+            elastic_trace_csv=args.elastic_trace_csv,
+            pacing_max_inflight=args.pacing_max_inflight,
+            pacing_high_qos_reserve=args.pacing_high_qos_reserve,
+            pacing_batch_max_wait_s=args.pacing_batch_max_wait_s,
+            pacing_cold_max_wait_s=args.pacing_cold_max_wait_s,
+            warm_priority_boost_ms=args.warm_priority_boost_ms,
+            high_qos_frac=args.high_qos_frac,
+            batch_qos_frac=args.batch_qos_frac,
+            arrival_rate_per_s=args.arrival_rate,
+            use_nvme_io_gate=args.use_nvme_io_gate,
+            elastic_columns=elastic_metrics_on,
         )
         c8_out: dict[str, Any] = {}
         if c8_servers:
