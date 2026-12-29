@@ -1,0 +1,39 @@
+name: Bug Report
+description: Report a bug, crash, or reproducibility discrepancy in copack-agents.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: Concise description of the bug and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Reproduction steps
+      description: Exact commands, flags, or minimal script to reproduce.
+      placeholder: |
+        python3 -m copack_agents.demo --fast
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: OS/kernel, CPU/GPU/RAM, Python version, vLLM/SGLang/llama.cpp version, and git commit SHA.
+      placeholder: |
+        - OS / Kernel: Ubuntu 24.04 / Linux 6.17
+        - Hardware: NVIDIA DGX Spark (GB10) / macOS Apple Silicon / Linux x86_64
+        - Python: 3.12
+        - LLM engine: vLLM 0.35.0 (or N/A for local demo)
+        - Commit SHA:
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs / Tracebacks
+      description: Paste relevant terminal output or error tracebacks (redact any tokens or private hostnames).
+      render: shell

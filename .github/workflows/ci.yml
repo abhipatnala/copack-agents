@@ -6,10 +6,18 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build-c-helpers:
     name: Build C helpers (Linux GCC -Werror)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Install build dependencies
@@ -22,6 +30,7 @@ jobs:
   python-tests:
     name: Python ${{ matrix.python-version }} unit tests & CLI checks
     runs-on: ubuntu-24.04
+    timeout-minutes: 60
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]

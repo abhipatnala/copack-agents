@@ -1,38 +1,41 @@
-# Contributing to `copack-agents`
+# Contributing to CoPack-Agents
 
-Thank you for your interest in contributing to `copack-agents`!
+Thanks for your interest in contributing to `copack-agents`!
 
-## Engineering Principles
+## Ground Rules
 
-1. **Zero benchmark gaming / zero oracles:** Every scheduler signal must be genuinely observable in production (e.g., cgroup v2 counters, Linux PSI, observed `VmRSS`, vLLM `/metrics`, prompt token length, explicit `SANDBOX DESTROY`). Never add future-knowledge oracles (`remaining_turns`, hardcoded tier hints, or artificial admission caps that defeat concurrent density).
-2. **Zero external runtime dependencies in `copack_agents/`:** The core Python library uses the Python 3.11+ standard library only, keeping coordinator overhead minimal (`~28–32 MiB` RSS) and avoiding dependency conflicts inside `vLLM` virtual environments.
-3. **Strict C hygiene:** All C helpers in `csrc/` must compile cleanly on Linux with `gcc -O2 -Wall -Wextra -Werror -std=c11`.
-4. **Honest telemetry:** Report peak mid-run metrics (e.g., `sb_kernel_peak_mb`) rather than post-teardown residuals, and compare scheduler policies against identical-runtime controls (`delta_lru_fcfs`).
+1. **Zero external runtime dependencies in core library:** Everything under `copack_agents/` must run on Python 3.11+ standard library alone (optional integration hooks such as `vLLM 0.35.0` must degrade cleanly when `vLLM` is not installed).
+2. **Strict C11 builds:** Any change under `csrc/` must compile cleanly with `make build` (`gcc -O2 -Wall -Wextra -Werror` on Linux).
+3. **Preserve reproducibility & honest reporting:**
+   - Do not modify existing frozen paper baselines (`mode="auto_belady"` `df43d56` behavior, `tests/test_policy_golden_df43d56.jsonl`, or tracked paper datasets under `results/`) without explicit justification and updated provenance.
+   - Any performance claim in docs or PRs must cite the exact benchmark script, hardware, matched memory budget, and both wins and trade-offs.
+4. **No secrets, private hostnames, or local paths:** Never commit API keys, SSH keys, cloud credentials, private instance hostnames, or `/Users/...` paths.
 
 ## Development Workflow
 
 ```bash
-# Run Python syntax checks and the full unit test suite
-make check
+# 1. Fork and clone
+git clone https://github.com/<your-handle>/copack-agents.git
+cd copack-agents
+git checkout -b feat/your-change
 
-# On Linux: compile all 4 C helpers with -Werror
+# 2. Editable install (no external deps)
+pip install --no-deps -e .
+
+# 3. Run the 60-second laptop demo
+python3 -m copack_agents.demo --fast
+
+# 4. Compile-check and run tests
+python3 -m compileall -q copack_agents benchmarks analysis tests
+python3 -m unittest discover -s tests
+
+# On Linux, also compile the C11 helpers:
 make build
-
-# Regenerate the five vector figures of paper-v0.0.1/ from the recorded CSV/JSON results
-make figures
 ```
 
-Notes on the tests:
+## Pull Request Expectations
 
-- Run one test file as `PYTHONPATH=tests python3 -m unittest test_x`. Some test files import their helpers by bare name, so `python3 -m unittest tests/test_x.py` from the repository root fails for them.
-- The freeze and crash-safety tests need the three built helpers and `userfaultfd`. `make check` builds the helpers, and `make bin/merge_diff bin/uffd_daemon bin/pagemap_trim` builds them alone. For `userfaultfd`, set `vm.unprivileged_userfaultfd=1` or run as root. Without them these tests fail, by design, and do not skip.
-- The figure tests need the DejaVu fonts. The CI installs the package `fonts-dejavu-core`.
-- Three tests run only when `COPACK_BUILT_FLEETS` names a folder of built fleet files. Without it the suite skips them.
-
-## Submitting Pull Requests
-
-- Include unit tests in `tests/test_scheduler.py` covering new scheduling invariants (e.g., anti-starvation, admission bounds, phase transitions).
-- Ensure CI (`build-c-helpers` and `python-tests`) passes cleanly.
-- If modifying the recorded benchmark results of `paper-v0.0.1/`, commit the raw CSV/JSON outputs and regenerate figures via `make figures`.
-- Rows of a new run go under `results/runs/<experiment id>/`. The analysis build makes their numbers and figures (see "The analysis build" in [README.md](README.md)).
-- Keep credentials, account and resource ids, host names and home paths out of commits and result files.
+- Target `main` with a focused, well-scoped diff.
+- Add unit tests under `tests/` for new behavior or bug fixes (pure stdlib tests that pass on both Linux and macOS without a GPU).
+- Ensure all GitHub Actions CI checks pass (`Build C helpers`, `Python 3.11`, `Python 3.12`).
+- By submitting a pull request, you agree that your contributions are licensed under the repository's [Apache-2.0 License](LICENSE).
