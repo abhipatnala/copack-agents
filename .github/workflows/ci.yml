@@ -39,7 +39,7 @@ jobs:
         with:
           # A results row needs the commit id of the checkout.
           fetch-depth: 0
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ matrix.python-version }}
       - name: Install the compiler and the figure fonts
