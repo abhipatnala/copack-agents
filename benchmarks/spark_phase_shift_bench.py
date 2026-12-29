@@ -19,9 +19,9 @@ Linux cgroup v2 zero-swap coding sandboxes inside a matched shared host RAM pool
     back SB -> KV cleanly!
 
 Compares under the EXACT same total host RAM budget:
-  - `static_50_50`   (11.25 GiB SB / 11.25 GiB KV fixed)
-  - `m2_elastic`     (Elastic slabs step=1, lazy reap, inclusive fs)
-  - `m2m3_full`      (Elastic slabs max_step=8, proactive reap+compaction, exclusive spill)
+  - `Static 50/50`  (11.25 GiB SB / 11.25 GiB KV fixed)
+  - `Elastic-Basic` (Elastic slabs step=1, lazy reap, inclusive fs)
+  - `CoPack (Full)` (Elastic slabs max_step=8, proactive reap+compaction, exclusive spill)
 """
 
 from __future__ import annotations
@@ -161,14 +161,28 @@ def run_phase_shift(
     gpu_sampler.start()
     t0 = time.monotonic()
 
-    w1_ttfts: list[float] = []
+    w1_eng_ttfts: list[float] = []
+    w1_user_ttfts: list[float] = []
+    w1_gate_waits: list[float] = []
     w2_wakes: list[float] = []
-    w2_hot_ttfts: list[float] = []
-    w3_ttfts: list[float] = []
+    w2_hot_eng_ttfts: list[float] = []
+    w2_hot_user_ttfts: list[float] = []
+    w2_hot_gate_waits: list[float] = []
+    w3_eng_ttfts: list[float] = []
+    w3_user_ttfts: list[float] = []
+    w3_gate_waits: list[float] = []
     errors: list[str] = []
     lock = threading.Lock()
 
-    def _run_llm_agent(aid: str, repo_idx: int, turns: int, keep_open: bool, bucket: list[float]) -> None:
+    def _run_llm_agent(
+        aid: str,
+        repo_idx: int,
+        turns: int,
+        keep_open: bool,
+        eng_bucket: list[float],
+        user_bucket: list[float],
+        gate_bucket: list[float],
+    ) -> None:
         rng = random.Random(hash((seed, aid)))
         salt = salt_reg.derive(aid)
         hist = _build_unique_repo_dossier(repos[repo_idx], aid, 48_000, rng)  # ~12k tok cold
@@ -178,8 +192,12 @@ def run_phase_shift(
             est_new = max(512, (len(hist) if t == 0 else 4000) // 4)
             pri_helper.set_agent_phase(aid, PHASE_THINKING, est_prefill_toks=est_new, qos_class=QOS_NORMAL)
             pri = pri_helper.compute_priority(aid, est_new, warm_in_cpu_kv=(t > 0), qos_class=QOS_NORMAL)
+            gate_wait_ms = 0.0
             if pacing_gate is not None:
-                with pacing_gate.acquire(aid, qos_class=QOS_NORMAL, warm_in_cpu_kv=(t > 0), priority=pri):
+                with pacing_gate.acquire(
+                    aid, qos_class=QOS_NORMAL, warm_in_cpu_kv=(t > 0), priority=pri
+                ) as gw_ms:
+                    gate_wait_ms = gw_ms
                     eng_ms, _, _ = stream_vllm_completion(
                         base_url, model, hist, max_tokens=48, priority=pri, cache_salt=salt, agent_id=aid
                     )
@@ -187,8 +205,11 @@ def run_phase_shift(
                 eng_ms, _, _ = stream_vllm_completion(
                     base_url, model, hist, max_tokens=48, priority=pri, cache_salt=salt, agent_id=aid
                 )
+            user_ms = gate_wait_ms + eng_ms
             with lock:
-                bucket.append(eng_ms)
+                eng_bucket.append(eng_ms)
+                user_bucket.append(user_ms)
+                gate_bucket.append(gate_wait_ms)
             pri_helper.set_agent_phase(aid, PHASE_ACTING, est_prefill_toks=1024, expected_tool_s=1.5)
             time.sleep(1.0)
         if not keep_open:
@@ -224,7 +245,16 @@ def run_phase_shift(
         hot_survivors = [f"e3_w1_{i:03d}" for i in range(min(8, wave1_llm_n))]
         with concurrent.futures.ThreadPoolExecutor(max_workers=wave1_llm_n) as pool:
             futs = [
-                pool.submit(_run_llm_agent, f"e3_w1_{i:03d}", i % len(repos), 3, i < len(hot_survivors), w1_ttfts)
+                pool.submit(
+                    _run_llm_agent,
+                    f"e3_w1_{i:03d}",
+                    i % len(repos),
+                    3,
+                    i < len(hot_survivors),
+                    w1_eng_ttfts,
+                    w1_user_ttfts,
+                    w1_gate_waits,
+                )
                 for i in range(wave1_llm_n)
             ]
             for f in futs:
@@ -240,7 +270,16 @@ def run_phase_shift(
         with concurrent.futures.ThreadPoolExecutor(max_workers=wave2_sb_n + len(hot_survivors)) as pool:
             futs = [pool.submit(_run_sb_burst_agent, aid, 2) for aid in sb_agents]
             futs += [
-                pool.submit(_run_llm_agent, aid, idx % len(repos), 2, False, w2_hot_ttfts)
+                pool.submit(
+                    _run_llm_agent,
+                    aid,
+                    idx % len(repos),
+                    2,
+                    False,
+                    w2_hot_eng_ttfts,
+                    w2_hot_user_ttfts,
+                    w2_hot_gate_waits,
+                )
                 for idx, aid in enumerate(hot_survivors)
             ]
             for f in futs:
@@ -255,7 +294,16 @@ def run_phase_shift(
         w3_t0 = time.monotonic()
         with concurrent.futures.ThreadPoolExecutor(max_workers=wave3_llm_n) as pool:
             futs = [
-                pool.submit(_run_llm_agent, f"e3_w3_{i:03d}", i % len(repos), 3, False, w3_ttfts)
+                pool.submit(
+                    _run_llm_agent,
+                    f"e3_w3_{i:03d}",
+                    i % len(repos),
+                    3,
+                    False,
+                    w3_eng_ttfts,
+                    w3_user_ttfts,
+                    w3_gate_waits,
+                )
                 for i in range(wave3_llm_n)
             ]
             for f in futs:
@@ -288,13 +336,27 @@ def run_phase_shift(
             "wave1_s": round(w1_s, 2),
             "wave2_s": round(w2_s, 2),
             "wave3_s": round(w3_s, 2),
-            "w1_ttft_p50_ms": round(percentile(w1_ttfts, 50), 1),
-            "w1_ttft_p95_ms": round(percentile(w1_ttfts, 95), 1),
+            "w1_ttft_p50_ms": round(percentile(w1_user_ttfts, 50), 1),
+            "w1_ttft_p95_ms": round(percentile(w1_user_ttfts, 95), 1),
+            "w1_eng_ttft_p50_ms": round(percentile(w1_eng_ttfts, 50), 1),
+            "w1_eng_ttft_p95_ms": round(percentile(w1_eng_ttfts, 95), 1),
+            "w1_user_ttft_p50_ms": round(percentile(w1_user_ttfts, 50), 1),
+            "w1_user_ttft_p95_ms": round(percentile(w1_user_ttfts, 95), 1),
+            "w1_gate_wait_p50_ms": round(percentile(w1_gate_waits, 50), 1),
+            "w1_gate_wait_p95_ms": round(percentile(w1_gate_waits, 95), 1),
             "w2_wake_p50_ms": round(percentile(w2_wakes, 50), 1),
             "w2_wake_p95_ms": round(percentile(w2_wakes, 95), 1),
-            "w2_hot_ttft_p50_ms": round(percentile(w2_hot_ttfts, 50), 1),
-            "w3_ttft_p50_ms": round(percentile(w3_ttfts, 50), 1),
-            "w3_ttft_p95_ms": round(percentile(w3_ttfts, 95), 1),
+            "w2_hot_ttft_p50_ms": round(percentile(w2_hot_user_ttfts, 50), 1),
+            "w2_hot_eng_ttft_p50_ms": round(percentile(w2_hot_eng_ttfts, 50), 1),
+            "w2_hot_user_ttft_p50_ms": round(percentile(w2_hot_user_ttfts, 50), 1),
+            "w3_ttft_p50_ms": round(percentile(w3_user_ttfts, 50), 1),
+            "w3_ttft_p95_ms": round(percentile(w3_user_ttfts, 95), 1),
+            "w3_eng_ttft_p50_ms": round(percentile(w3_eng_ttfts, 50), 1),
+            "w3_eng_ttft_p95_ms": round(percentile(w3_eng_ttfts, 95), 1),
+            "w3_user_ttft_p50_ms": round(percentile(w3_user_ttfts, 50), 1),
+            "w3_user_ttft_p95_ms": round(percentile(w3_user_ttfts, 95), 1),
+            "w3_gate_wait_p50_ms": round(percentile(w3_gate_waits, 50), 1),
+            "w3_gate_wait_p95_ms": round(percentile(w3_gate_waits, 95), 1),
             "vllm_gpu_kv_hit_pct": round(100.0 * dh / dq, 1),
             "vllm_offload_kv_hit_pct": round(100.0 * deh / deq, 1),
             "tier2_dram_chunk_hits": int(max(0.0, kv1["tier2_dram_hits"] - kv0["tier2_dram_hits"])),

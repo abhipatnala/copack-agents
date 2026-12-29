@@ -254,6 +254,7 @@ class ElasticRAMSlabTierManager(_VLLM_SECONDARY_BASE):  # type: ignore[misc,vali
         max_spill_bytes: int | None = None,
         max_spill_pending_bytes: int = 256 * 1024 * 1024,
         promote_on_spill_hit: bool = True,
+        fadvise_dontneed: bool = True,
         stats_out_path: str | Path | None = None,
         backpressure_detector: Any = None,
         access_mode: Any = "readwrite",
@@ -369,6 +370,7 @@ class ElasticRAMSlabTierManager(_VLLM_SECONDARY_BASE):  # type: ignore[misc,vali
             max_spill_bytes=s_max,
             max_spill_pending_bytes=max_spill_pending_bytes,
             promote_on_spill_hit=promote_on_spill_hit,
+            fadvise_dontneed=fadvise_dontneed,
         )
 
         workers = int(n_workers) if n_workers is not None else min(16, max(4, os.cpu_count() or 4))
