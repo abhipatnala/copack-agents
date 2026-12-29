@@ -28,6 +28,17 @@ paper-v0.0.1/*.log
 paper-v0.0.1/*.out
 paper-v0.0.1/*.synctex.gz
 paper-v0.0.1/*.toc
+# LaTeX build intermediates of the Paper 2 (v0.0.2) report (keep paper2/main.tex,
+# paper2/references.bib, paper2/figures/, paper2/main.pdf).
+paper2/*.aux
+paper2/*.bbl
+paper2/*.blg
+paper2/*.fdb_latexmk
+paper2/*.fls
+paper2/*.log
+paper2/*.out
+paper2/*.synctex.gz
+paper2/*.toc
 
 # OS & editor files
 .DS_Store
@@ -36,9 +47,11 @@ Thumbs.db
 .idea/
 *.swp
 
-# Runtime / benchmark scratch logs
+# Runtime / benchmark scratch logs & exploratory caches
 results/*.log
 results/*.done
+results/**/*.done
+results/dgx_spark/
 /mnt/
 
 # Raw logs of a run (server logs, console output, refused rows). Never committed.

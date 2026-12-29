@@ -27,6 +27,7 @@ import sys
 import threading
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 import uuid
 from pathlib import Path
@@ -40,6 +41,8 @@ from copack_agents.vllm_phase_policy import PHASE_ACTING, PHASE_IDLE, PHASE_THIN
 
 from .density_stress import detect_block_device, get_block_rw_bytes, percentile
 from .workloads import build_real_code_corpus, load_or_generate_trace
+
+_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 T4_TRACE = "T4_real_prompts_n16"
 T4_AGENTS = 16
@@ -404,7 +407,13 @@ def stream_vllm_completion(
         io_gate.enter_kv_read()
         gate_entered = True
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        host = (urllib.parse.urlparse(req.full_url).hostname or "").lower()
+        ctx = (
+            _DIRECT_OPENER.open(req, timeout=timeout_s)
+            if host in ("127.0.0.1", "localhost", "::1")
+            else urllib.request.urlopen(req, timeout=timeout_s)
+        )
+        with ctx as resp:
             for raw in resp:
                 line = raw.decode("utf-8", errors="ignore").strip()
                 if not line.startswith("data: "):

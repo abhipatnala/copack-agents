@@ -8,15 +8,26 @@
 
 The plain way keeps each Firecracker microVM alive and lets Linux swap its memory out. The answer is a floor of host-kernel memory that swap leaves in RAM for each live VM: the memory limit divided by that memory is where swap stops adding VMs. A short check of `16` VMs, made before the runs at the paper's setting, put that stop at `1,566` live VMs, and the runs with enough swap then stopped at `1,568` to `1,584` ([part 1 of the results](#1-idle-microvms-under-swap-the-kernel-memory-floor-c5dmetal)). Then the paper describes CoPack, which *freezes* an idle microVM: it ends the VM process and keeps the pages that the guest wrote as a delta over one base image. One run created `2,048` sandboxes, its target and not a limit that it found: `95` live and `1,953` frozen. The VM process ends before the new pages are committed, and the paper says what a failure or a crash then loses ([part 2](#2-the-freeze-under-the-same-limit-c5dmetal)). A table of agent phases connects the sandboxes to the KV cache of the LLM server. The measurements are pilots on AWS and a study in a simulator ([Results](#results-pilots-on-aws-and-a-simulator)).
 
-The code combines a zero-swap Firecracker microVM memory coordinator, four small C11 memory/paging helpers, a lock-free shared-memory phase table, an out-of-tree `vLLM 0.35.0` KV-cache eviction plugin, and a deadline key for `vLLM`'s request queue (label `vft` in code and result rows). The package version is still `0.0.1`.
+The code combines a zero-swap Firecracker microVM memory coordinator, four small C11 memory/paging helpers, a lock-free shared-memory phase table, an out-of-tree `vLLM 0.35.0` KV-cache eviction plugin, a deadline key for `vLLM`'s request queue (label `vft` in code and result rows), and (in `v0.0.2`) elastic `mmap`/`munmap` Tier-2 KV slabs, `BudgetSHM` two-phase memory conservation, smooth WFQ `QueuePacingGate`, and the `copackd` OpenAI proxy. The package version is `0.0.2`.
 
-> **Paper:** [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [BibTeX](paper/references.bib) | [how to build it](#the-paper))
+> **Paper 1 (IEEE *Freeze and Exit*):** [paper/main.pdf](paper/main.pdf) ([LaTeX](paper/main.tex) | [BibTeX](paper/references.bib) | [how to build it](#the-paper))
 >
-> **arXiv source:** [paper/arxiv/main.tex](paper/arxiv/main.tex) with [paper/arxiv/main.bbl](paper/arxiv/main.bbl): one TeX file of the same PDF for a plain `pdflatex main.tex`, written by `paper/make_arxiv.py`. It holds the text that the paper prints, the values of its numbers files and two error messages for a missing value ([paper/BUILD.md](paper/BUILD.md), "The arXiv source").
+> **Paper 2 (`v0.0.2`, Elastic Unified-Memory Co-Packing):** [paper2/main.pdf](paper2/main.pdf) ([LaTeX](paper2/main.tex) | [BibTeX](paper2/references.bib) | [DGX Spark dataset](results/paper2_dgx_spark/) | [v0.0.2 overview](#v002-elastic-unified-memory-co-packing-paper-2))
+>
+> **arXiv source (Paper 1):** [paper/arxiv/main.tex](paper/arxiv/main.tex) with [paper/arxiv/main.bbl](paper/arxiv/main.bbl): one TeX file of the same PDF for a plain `pdflatex main.tex`, written by `paper/make_arxiv.py`. It holds the text that the paper prints, the values of its numbers files and two error messages for a missing value ([paper/BUILD.md](paper/BUILD.md), "The arXiv source").
 >
 > **Earlier version:** the technical report of `v0.0.1`, [paper-v0.0.1/main.pdf](paper-v0.0.1/main.pdf). The paper supersedes it. [Earlier runs](#7-earlier-runs-of-v001-the-record-of-the-earlier-report) says what the paper keeps of its runs.
 >
 > **Guides:** [Replication Guide](docs/REPLICATION_GUIDE.md) of the `v0.0.1` runs &middot; [Kits and their code versions](docs/kits.md)
+
+## v0.0.2: Elastic Unified-Memory Co-Packing (Paper 2)
+
+`v0.0.2` extends `copack-agents` with bidirectional elastic RAM sharing between agent sandboxes and `vLLM`'s offloaded KV cache, validated on live NVIDIA DGX Spark (`GB10`, 121 GiB unified memory, `E1`–`E5`; full report in [paper2/main.pdf](paper2/main.pdf) and data in [`results/paper2_dgx_spark/`](results/paper2_dgx_spark/)):
+
+- **Elastic Tier-2 KV slab pool** (`copack_agents/elastic_slab_pool.py`, `copack_agents/elastic_kv_tier.py`): out-of-tree `vLLM 0.35.0` `SecondaryTierManager` backed by slot-aligned `mmap`/`munmap` slabs, proactive `PHASE_CLOSED` reaping, sparse-slab compaction, and write-on-evict `ExclusiveDiskSpillStore` (with `POSIX_FADV_DONTNEED` default on Linux).
+- **Two-phase shrink-before-grow conservation** (`copack_agents/budget_shm.py`, `copack_agents/rebalancer.py`, `copack_agents/cgroup.py`): lock-free `BudgetSHM` v2 seqlock protocol, proportional multi-slab bursts, and `effective_working_bytes` stripping clean `inactive_file` from cgroup v2.
+- **Tier-specialized eviction (`COPACK_TIER1_POLICY_MODE=low_queue`)** (`copack_agents/vllm_phase_policy.py`): auto-selects `low_queue` on the small Tier-1 DMA gateway whenever elastic Tier-2 is configured while keeping workload-adaptive `auto_belady` + QoS classes on Tier-2.
+- **Engine-agnostic `copackd` OpenAI proxy & smooth WFQ `QueuePacingGate`** (`copack_agents/copackd.py`, `copack_agents/priority_proxy.py`, `copack_agents/adapters.py`): reserved `HIGH` QoS lanes, smooth `BATCH` wait-credit aging, multimodal VLM token estimation, and `VLLMAdapter`/`SGLangAdapter`/`LlamaCppAdapter`.
 
 This file has two parts. The first part is the design, the results and the [Quickstart](#quickstart). The second part starts at [Checks](#checks). It tells you how to check the tree, set up a host, start each kind of run and read a result row. [What ran on a real host](#what-ran-on-a-real-host) gives the limits of the second part.
 
@@ -33,7 +44,9 @@ This file has two parts. The first part is the design, the results and the [Quic
 | `results/` | The recorded result files of `v0.0.1`. `results/archive/` holds older runs. A new run writes under `results/runs/<experiment id>/`. |
 | `results/aws-pilots/` | The result files of the pilots that ran on AWS on 18 and 19 December 2026 (UTC). Its own `README.md` says what each file is. |
 | `results/kv-sim-study46/` | The rows of a study of the eviction order in the KV-cache simulator: 46 settings and 10 seeds. Each value is from a simulator, with no GPU and no drive. Its own `README.md` names the command that makes the rows. |
+| `results/paper2_dgx_spark/` | Live NVIDIA DGX Spark (`E1`–`E5`) CSVs, traces, and elastic/policy JSON stats for Paper 2 (`v0.0.2`). |
 | `paper/` | The paper in the IEEE conference class, with its own build script and `BUILD.md`. `main.pdf` is its arXiv form, with the appendices. |
+| `paper2/` | Paper 2 (`v0.0.2`, Elastic Unified-Memory Co-Packing) LaTeX source, vector figure generator (`paper2/generate_figures.py`), figures, and compiled `paper2/main.pdf`. |
 | `paper-v0.0.1/` | The earlier version of the paper: the technical report of `v0.0.1`, its figures and the scripts that build them. |
 | `docs/` | The replication guide of the recorded runs, and the kits table. |
 | `tests/` | The test suite. `tests/test_scheduler.py` holds the 27 scheduler tests of `v0.0.1`. |

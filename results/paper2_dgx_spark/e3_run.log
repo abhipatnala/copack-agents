@@ -1,0 +1,163 @@
+============================================================
+[E3] Starting e3_static_50_50 at 15:19:53Z
+============================================================
+[spark_vllm_ctl] Launching e3_static_50_50: model=Qwen/Qwen2.5-Coder-7B-Instruct stock_lru=False cpu_gb=4.0 elastic=8.0/8.0G reap=False excl_spill=False fs=True sched=priority
+8daea0989114dc413b6e419fa273dca85d8bcfcf975af49b2f18540607068fe4
+[spark_vllm_ctl] READY: e3_static_50_50
+[E3:e3_static_50_50] Wave 1: 56 long-context LLM agents (3 turns)...
+[E3:e3_static_50_50] Wave 2: 80 concurrent real sandboxes + 8 hot LLM survivors...
+[E3:e3_static_50_50] Wave 3: 56 long-context LLM agents (3 turns)...
+{
+  "label": "e3_static_50_50",
+  "elastic": false,
+  "total_ram_mb": 24576,
+  "total_s": 369.23,
+  "wave1_s": 188.49,
+  "wave2_s": 8.8,
+  "wave3_s": 171.93,
+  "w1_ttft_p50_ms": 36319.6,
+  "w1_ttft_p95_ms": 96947.4,
+  "w2_wake_p50_ms": 1073.4,
+  "w2_wake_p95_ms": 5042.4,
+  "w2_hot_ttft_p50_ms": 572.7,
+  "w3_ttft_p50_ms": 32508.7,
+  "w3_ttft_p95_ms": 98321.6,
+  "vllm_gpu_kv_hit_pct": 4.0,
+  "vllm_offload_kv_hit_pct": 57.1,
+  "tier2_dram_chunk_hits": 3799,
+  "tier3_fs_chunk_hits": 5976,
+  "freezes": 18,
+  "restores": 12,
+  "peak_live_sandboxes": 50,
+  "oom_kills": 0,
+  "sb_ram_peak_mb": 10008.5,
+  "nvme_read_gb": 75.603,
+  "nvme_write_gb": 41.072,
+  "shifts_to_kv": 0,
+  "shifts_to_sb": 0,
+  "sb_cap_min_mb": 12288,
+  "sb_cap_max_mb": 12288,
+  "kv_target_min_mb": 0.0,
+  "kv_target_max_mb": 0.0,
+  "kv_used_peak_mb": 0.0,
+  "errors": 0,
+  "first_error": "",
+  "gpu_util_avg_pct": 92.6,
+  "gpu_util_p95_pct": 96.0,
+  "gpu_mem_bw_avg_pct": 0.0,
+  "gpu_vram_peak_mb": 0.0,
+  "gpu_vram_total_mb": 0.0,
+  "gpu_power_avg_w": 82.6,
+  "gpu_temp_max_c": 82.0,
+  "host_cpu_avg_pct": 8.2
+}
+[E3] Finished e3_static_50_50 at 15:26:43Z
+============================================================
+[E3] Starting e3_m2_elastic at 15:26:43Z
+============================================================
+[spark_vllm_ctl] Launching e3_m2_elastic: model=Qwen/Qwen2.5-Coder-7B-Instruct stock_lru=False cpu_gb=4.0 elastic=8.0/17.0G reap=False excl_spill=False fs=True sched=priority
+19045e487e6d8a5c91bf6cfbd85bd961d15854b3877d8c9736b6e5e1559f3a13
+[spark_vllm_ctl] READY: e3_m2_elastic
+[E3:e3_m2_elastic] Wave 1: 56 long-context LLM agents (3 turns)...
+[E3:e3_m2_elastic] Wave 2: 80 concurrent real sandboxes + 8 hot LLM survivors...
+[E3:e3_m2_elastic] Wave 3: 56 long-context LLM agents (3 turns)...
+{
+  "label": "e3_m2_elastic",
+  "elastic": true,
+  "total_ram_mb": 24576,
+  "total_s": 358.31,
+  "wave1_s": 173.13,
+  "wave2_s": 11.11,
+  "wave3_s": 174.07,
+  "w1_ttft_p50_ms": 32627.9,
+  "w1_ttft_p95_ms": 99503.8,
+  "w2_wake_p50_ms": 1186.3,
+  "w2_wake_p95_ms": 9105.0,
+  "w2_hot_ttft_p50_ms": 745.1,
+  "w3_ttft_p50_ms": 34545.7,
+  "w3_ttft_p95_ms": 98323.5,
+  "vllm_gpu_kv_hit_pct": 3.7,
+  "vllm_offload_kv_hit_pct": 59.0,
+  "tier2_dram_chunk_hits": 9015,
+  "tier3_fs_chunk_hits": 736,
+  "freezes": 44,
+  "restores": 23,
+  "peak_live_sandboxes": 25,
+  "oom_kills": 0,
+  "sb_ram_peak_mb": 5215.8,
+  "nvme_read_gb": 7.045,
+  "nvme_write_gb": 42.292,
+  "shifts_to_kv": 49,
+  "shifts_to_sb": 13,
+  "sb_cap_min_mb": 3072.0,
+  "sb_cap_max_mb": 12288.0,
+  "kv_target_min_mb": 8192.0,
+  "kv_target_max_mb": 17408.0,
+  "kv_used_peak_mb": 17136.0,
+  "errors": 0,
+  "first_error": "",
+  "gpu_util_avg_pct": 91.7,
+  "gpu_util_p95_pct": 96.0,
+  "gpu_mem_bw_avg_pct": 0.0,
+  "gpu_vram_peak_mb": 0.0,
+  "gpu_vram_total_mb": 0.0,
+  "gpu_power_avg_w": 82.2,
+  "gpu_temp_max_c": 83.0,
+  "host_cpu_avg_pct": 7.8
+}
+[E3] Finished e3_m2_elastic at 15:33:26Z
+============================================================
+[E3] Starting e3_m2m3_full at 15:33:26Z
+============================================================
+[spark_vllm_ctl] Launching e3_m2m3_full: model=Qwen/Qwen2.5-Coder-7B-Instruct stock_lru=False cpu_gb=4.0 elastic=8.0/17.0G reap=True excl_spill=True fs=False sched=priority
+f56d64408b625bdb5aa46bf67f5b8739d58f5a878c81b1344cda27716446fd92
+[spark_vllm_ctl] READY: e3_m2m3_full
+[E3:e3_m2m3_full] Wave 1: 56 long-context LLM agents (3 turns)...
+[E3:e3_m2m3_full] Wave 2: 80 concurrent real sandboxes + 8 hot LLM survivors...
+[E3:e3_m2m3_full] Wave 3: 56 long-context LLM agents (3 turns)...
+{
+  "label": "e3_m2m3_full",
+  "elastic": true,
+  "total_ram_mb": 24576,
+  "total_s": 338.29,
+  "wave1_s": 168.8,
+  "wave2_s": 9.03,
+  "wave3_s": 160.45,
+  "w1_ttft_p50_ms": 7150.8,
+  "w1_ttft_p95_ms": 81136.1,
+  "w2_wake_p50_ms": 766.5,
+  "w2_wake_p95_ms": 6929.2,
+  "w2_hot_ttft_p50_ms": 863.0,
+  "w3_ttft_p50_ms": 4204.5,
+  "w3_ttft_p95_ms": 80419.2,
+  "vllm_gpu_kv_hit_pct": 2.1,
+  "vllm_offload_kv_hit_pct": 63.2,
+  "tier2_dram_chunk_hits": 10633,
+  "tier3_fs_chunk_hits": 0,
+  "freezes": 27,
+  "restores": 17,
+  "peak_live_sandboxes": 31,
+  "oom_kills": 0,
+  "sb_ram_peak_mb": 6940.1,
+  "nvme_read_gb": 0.53,
+  "nvme_write_gb": 5.819,
+  "shifts_to_kv": 12,
+  "shifts_to_sb": 7,
+  "sb_cap_min_mb": 3072.0,
+  "sb_cap_max_mb": 17408.0,
+  "kv_target_min_mb": 3072.0,
+  "kv_target_max_mb": 17408.0,
+  "kv_used_peak_mb": 17136.0,
+  "errors": 0,
+  "first_error": "",
+  "gpu_util_avg_pct": 91.4,
+  "gpu_util_p95_pct": 96.0,
+  "gpu_mem_bw_avg_pct": 0.0,
+  "gpu_vram_peak_mb": 0.0,
+  "gpu_vram_total_mb": 0.0,
+  "gpu_power_avg_w": 81.5,
+  "gpu_temp_max_c": 82.0,
+  "host_cpu_avg_pct": 7.8
+}
+[E3] Finished e3_m2m3_full at 15:39:44Z
+=== E3 COMPLETE ===

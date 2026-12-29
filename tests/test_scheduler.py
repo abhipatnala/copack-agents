@@ -562,10 +562,10 @@ class TestV23Upgrades(unittest.TestCase):
 
 
 class TestPathARegressions(unittest.TestCase):
-    def test_package_version_is_0_0_1(self) -> None:
+    def test_package_version_is_0_0_2(self) -> None:
         import copack_agents
 
-        self.assertEqual(copack_agents.__version__, "0.0.1")
+        self.assertEqual(copack_agents.__version__, "0.0.2")
 
     def test_vllm_policy_stub_raises_without_vllm(self) -> None:
         from copack_agents.vllm_phase_policy import _HAS_VLLM_035_LRU, VLLMPhaseAwareCachePolicy

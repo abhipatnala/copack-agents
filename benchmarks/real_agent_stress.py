@@ -47,13 +47,18 @@ from copack_agents.active_set import (
     AdmissionTimeoutError,
     SplitPhaseMemoryBudget,
 )
+from copack_agents.budget_shm import BudgetSHM
 from copack_agents.cgroup import CgroupV2Controller
 from copack_agents.config import ensure_private_dir
 from copack_agents.io_gate import NVMeIOGate
 from copack_agents.nvme_kv_gc import NVMeKVGarbageCollector
 from copack_agents.phase_shm import PhaseMapSHM
 from copack_agents.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
-from copack_agents.rebalancer import scrape_vllm_metrics
+from copack_agents.rebalancer import (
+    ElasticMemoryOrchestrator,
+    SandboxPressure,
+    scrape_vllm_metrics,
+)
 from copack_agents.vllm_phase_policy import (
     PHASE_ACTING,
     PHASE_CLOSED,
@@ -179,14 +184,31 @@ class GpuTelemetrySampler:
                 first = out.strip().splitlines()[0]
                 parts = [p.strip() for p in first.split(",")]
                 if len(parts) >= 6:
-                    gu = float(parts[0])
-                    self.latest_gpu_util = gu
-                    self.gpu_utils.append(gu)
-                    self.mem_utils.append(float(parts[1]))
-                    self.vram_used_mb.append(float(parts[2]))
-                    self.vram_total_mb = float(parts[3])
-                    self.power_w.append(float(parts[4]))
-                    self.temps_c.append(float(parts[5]))
+                    def _sf(v: str) -> float | None:
+                        try:
+                            return float(v)
+                        except ValueError:
+                            return None
+
+                    gu = _sf(parts[0])
+                    if gu is not None:
+                        self.latest_gpu_util = gu
+                        self.gpu_utils.append(gu)
+                    mu = _sf(parts[1])
+                    if mu is not None:
+                        self.mem_utils.append(mu)
+                    vu = _sf(parts[2])
+                    if vu is not None:
+                        self.vram_used_mb.append(vu)
+                    vt = _sf(parts[3])
+                    if vt is not None:
+                        self.vram_total_mb = vt
+                    pw = _sf(parts[4])
+                    if pw is not None:
+                        self.power_w.append(pw)
+                    tp = _sf(parts[5])
+                    if tp is not None:
+                        self.temps_c.append(tp)
             except Exception:
                 pass
             self._stop.wait(self.interval_s)
@@ -535,6 +557,7 @@ class CoLocatedSandboxCoordinator:
         self._restores = 0
         self._peak_live = 0
         self._freeze_mb_samples: list[float] = []
+        self.wake_ms_samples: list[float] = []
         self.io_yields_from_daemon = 0
         self.prefetch_hits = 0
 
@@ -766,7 +789,7 @@ class CoLocatedSandboxCoordinator:
             self._waiting_admitters += 1
             try:
                 while (
-                    self.cgroup.read_memory_current()
+                    self.cgroup.read_effective_memory_bytes()
                     + self._inflight_bytes
                     + self._tool_burst_reserved_bytes
                     + burst
@@ -838,7 +861,7 @@ class CoLocatedSandboxCoordinator:
                 try:
                     while True:
                         cap_bytes = self._effective_admit_cap()
-                        cur = self.cgroup.read_memory_current()
+                        cur = self.cgroup.read_effective_memory_bytes()
                         mem_ok = (
                             cur + self._inflight_bytes + self._tool_burst_reserved_bytes + reserve
                             <= cap_bytes
@@ -879,6 +902,9 @@ class CoLocatedSandboxCoordinator:
             cmd = [self.python_bin, str(self.daemon_script), str(slot.sock_path), self.pytest_bin]
             if self.is_v23 and self.io_gate_path:
                 cmd.append(self.io_gate_path)
+            repo_root = str(Path(__file__).resolve().parent.parent)
+            if repo_root not in os.environ.get("PYTHONPATH", ""):
+                os.environ["PYTHONPATH"] = f"{repo_root}:{os.environ.get('PYTHONPATH', '')}".rstrip(":")
             proc = self.cgroup.spawn_in_cgroup(cmd)
             slot.proc = proc
             wait_unix_ready(slot.sock_path, proc, timeout_s=45.0)
@@ -924,15 +950,19 @@ class CoLocatedSandboxCoordinator:
                     with self._lock:
                         slot.observed_rss_bytes = rss_b
 
+            wake_ms = (time.monotonic() - t0) * 1000.0
             with self._lock:
                 slot.state = "HOT"
                 slot.has_run_turn = True
                 if state == "FROZEN":
                     self.restores += 1
+                    self.wake_ms_samples.append(wake_ms)
+                    if len(self.wake_ms_samples) > 512:
+                        del self.wake_ms_samples[: len(self.wake_ms_samples) - 512]
                 live = self.live_count()
                 if live > self.peak_live:
                     self.peak_live = live
-            return slot, (time.monotonic() - t0) * 1000.0
+            return slot, wake_ms
         except Exception:
             with self._cond:
                 slot.busy = False
@@ -1013,6 +1043,81 @@ class CoLocatedSandboxCoordinator:
         if self._fc is not None:
             self._fc.agent_idle(agent_id, kind)
 
+    def prepare_shrink_to(self, target_bytes: int, timeout_s: float = 5.0) -> bool:
+        """Two-phase elastic shrink hook: freeze idle sandboxes before lowering memory.max.
+
+        Checks upfront whether non-evictable BUSY sandboxes + reserved bursts already
+        exceed `safe_ceiling` so we never freeze idle sandboxes for a shrink that will abort.
+        """
+        safe_ceiling = int(target_bytes * 0.88)
+        with self._lock:
+            busy_est = sum(
+                (s.observed_rss_bytes or int(self.split_budget.base_rss_ewma_bytes))
+                for s in self._slots.values()
+                if s.busy and s.state == "HOT"
+            )
+            if busy_est + self._inflight_bytes + self._tool_burst_reserved_bytes > safe_ceiling:
+                return False
+
+        raw_cur = self.cgroup.read_memory_current()
+        if raw_cur > safe_ceiling:
+            self.cgroup.reclaim_clean_cache(raw_cur - safe_ceiling)
+
+        deadline = time.monotonic() + max(0.05, timeout_s)
+        while time.monotonic() < deadline:
+            cur = self.cgroup.read_effective_memory_bytes()
+            with self._lock:
+                tot = cur + self._inflight_bytes + self._tool_burst_reserved_bytes
+                if tot <= safe_ceiling:
+                    return True
+                victim = self._pick_victim_unlocked()
+                if victim is None:
+                    return False
+                victim.busy = True
+            try:
+                self._freeze_slot(victim)
+            finally:
+                with self._cond:
+                    victim.busy = False
+                    self._cond.notify_all()
+        cur = self.cgroup.read_effective_memory_bytes()
+        with self._lock:
+            tot = cur + self._inflight_bytes + self._tool_burst_reserved_bytes
+        return tot <= safe_ceiling
+
+    def apply_memory_cap(self, new_bytes: int) -> bool:
+        """Update cgroup v2 memory.max & SplitPhaseMemoryBudget and wake blocked waiters."""
+        with self._cond:
+            ok = self.cgroup.set_memory_max(int(new_bytes))
+            if ok:
+                self.split_budget.memory_max_bytes = int(new_bytes)
+            self._cond.notify_all()
+            return ok
+
+    def pressure_snapshot(self) -> dict[str, Any]:
+        """Return live observable sandbox pressure (working-set anon, PSI, wake p50, live avg RSS)."""
+        snap = self.cgroup.snapshot()
+        with self._lock:
+            wakes = sorted(self.wake_ms_samples[-128:])
+            wake_p50 = wakes[len(wakes) // 2] if wakes else 0.0
+            live = self.live_count()
+            avg_sb = int(self.split_budget.base_rss_ewma_bytes)
+            if avg_sb <= 0 and live > 0:
+                avg_sb = max(16 * 1024 * 1024, snap.effective_working_bytes // live)
+            return {
+                "memory_current_bytes": snap.effective_working_bytes,
+                "memory_raw_bytes": snap.memory_current_bytes,
+                "memory_max_bytes": self.cgroup.memory_max_bytes,
+                "inflight_bytes": self._inflight_bytes + self._tool_burst_reserved_bytes,
+                "psi_some_avg10": snap.psi_some_avg10,
+                "psi_full_avg10": snap.psi_full_avg10,
+                "waiting_admitters": self._waiting_admitters,
+                "live_count": live,
+                "freezes_total": self.freezes,
+                "wake_p50_ms": wake_p50,
+                "avg_sandbox_bytes": avg_sb,
+            }
+
     def _reaper_loop(self) -> None:
         last_psi_ts = 0.0
         while not self._stop.is_set():
@@ -1028,7 +1133,7 @@ class CoLocatedSandboxCoordinator:
             headroom_pad = self.split_budget.base_reserve_bytes() if self.is_v23 else 240 * 1024 * 1024
 
             while not self._stop.is_set():
-                cur = self.cgroup.read_memory_current()
+                cur = self.cgroup.read_effective_memory_bytes()
                 with self._lock:
                     tot = cur + self._inflight_bytes + self._tool_burst_reserved_bytes
                     need = (
@@ -1150,6 +1255,12 @@ def run_step_n(
     pytest_bin: str = "",
     run_info: dict[str, Any] | None = None,
     run_record: str = "",
+    budget_shm_path: str = "",
+    elastic_total_ram_mb: int = 0,
+    elastic_kv_pinned_mb: int = 4096,
+    elastic_min_sb_mb: int = 4096,
+    elastic_slab_mb: int = 256,
+    elastic_trace_csv: str = "",
 ) -> dict[str, Any]:
     """Run one fleet size and return its metric columns.
 
@@ -1189,6 +1300,12 @@ def run_step_n(
             pytest_bin=pytest_bin,
             run_info=run_info,
             run_record=run_record,
+            budget_shm_path=budget_shm_path,
+            elastic_total_ram_mb=elastic_total_ram_mb,
+            elastic_kv_pinned_mb=elastic_kv_pinned_mb,
+            elastic_min_sb_mb=elastic_min_sb_mb,
+            elastic_slab_mb=elastic_slab_mb,
+            elastic_trace_csv=elastic_trace_csv,
             res=res,
         )
     finally:
@@ -1205,6 +1322,8 @@ class _StepResources:
         self.kv_gc: NVMeKVGarbageCollector | None = None
         self.gpu_sampler: GpuTelemetrySampler | None = None
         self.coord: CoLocatedSandboxCoordinator | None = None
+        self.elastic_orch: ElasticMemoryOrchestrator | None = None
+        self.budget_shm: BudgetSHM | None = None
         self.tuner_stop = threading.Event()
         self.abort = threading.Event()
         self.pool: concurrent.futures.ThreadPoolExecutor | None = None
@@ -1217,6 +1336,11 @@ class _StepResources:
         self.cleaned = True
         self.tuner_stop.set()
         self.abort.set()
+        # The elastic orchestrator calls into the coordinator: stop it first.
+        if self.elastic_orch is not None:
+            self.elastic_orch.stop()
+        if self.budget_shm is not None:
+            self.budget_shm.close()
         if self.kv_gc is not None:
             self.kv_gc.stop()
         if self.gpu_sampler is not None:
@@ -1270,6 +1394,12 @@ def _run_step_n(
     run_info: dict[str, Any] | None,
     run_record: str,
     res: _StepResources,
+    budget_shm_path: str = "",
+    elastic_total_ram_mb: int = 0,
+    elastic_kv_pinned_mb: int = 4096,
+    elastic_min_sb_mb: int = 4096,
+    elastic_slab_mb: int = 256,
+    elastic_trace_csv: str = "",
 ) -> dict[str, Any]:
     start_utc = utc_now()
     daemon_script = Path(__file__).resolve().parent / "real_coding_sandbox_daemon.py"
@@ -1329,7 +1459,7 @@ def _run_step_n(
             error_causes=error_causes,
         )
     pri_helper = PrioritySchedulerHelper(
-        phase_map_path=Path(phase_map_path),
+        phase_map_path=None if is_v23 else Path(phase_map_path),
         phase_map_mode=0o644,
         phase_shm=phase_shm,
         priority_enabled=use_priority,
@@ -1349,6 +1479,43 @@ def _run_step_n(
             f.result()
 
     coord.start()
+    budget_shm: BudgetSHM | None = None
+    elastic_orch: ElasticMemoryOrchestrator | None = None
+    if elastic_total_ram_mb > 0 and budget_shm_path:
+        mb = 1024 * 1024
+        budget_shm = res.budget_shm = BudgetSHM(budget_shm_path, create=True, mode=0o660)
+
+        def _sb_pressure() -> SandboxPressure:
+            p = coord.pressure_snapshot()
+            return SandboxPressure(
+                memory_current_bytes=int(p["memory_current_bytes"]),
+                memory_max_bytes=int(p["memory_max_bytes"]),
+                inflight_bytes=int(p["inflight_bytes"]),
+                psi_some_avg10=float(p["psi_some_avg10"]),
+                waiting_admitters=int(p["waiting_admitters"]),
+                live_count=int(p["live_count"]),
+                freezes_total=int(p["freezes_total"]),
+            )
+
+        elastic_orch = res.elastic_orch = ElasticMemoryOrchestrator(
+            total_budget_bytes=elastic_total_ram_mb * mb,
+            kv_pinned_bytes=elastic_kv_pinned_mb * mb,
+            initial_sandbox_bytes=sandbox_ram_mb * mb,
+            min_sandbox_bytes=elastic_min_sb_mb * mb,
+            min_kv_elastic_bytes=0,
+            slab_size_bytes=elastic_slab_mb * mb,
+            step_slabs=1,
+            min_interval_s=2.0,
+            shrink_ack_timeout_s=2.0,
+            budget_shm=budget_shm,
+            cgroup=coord.cgroup,
+            pre_shrink_hook=coord.prepare_shrink_to,
+            post_resize_hook=coord.apply_memory_cap,
+            sandbox_pressure_fn=_sb_pressure,
+            vllm_base_url=base_url,
+        )
+        elastic_orch.start(poll_interval_s=0.5)
+
     block_dev = detect_block_device(nvme_mount)
     r0, w0 = get_block_rw_bytes(block_dev)
     kv0 = scrape_vllm_metrics(base_url)
@@ -1527,6 +1694,10 @@ def _run_step_n(
         tuner_stop.set()
         if tuner_thread is not None:
             tuner_thread.join(timeout=2.0)
+        if elastic_orch is not None:
+            elastic_orch.stop()
+            if elastic_trace_csv:
+                elastic_orch.export_trace_csv(elastic_trace_csv)
         gpu_stats = gpu_sampler.stop_and_summarize()
         cg = coord.cgroup.snapshot()
         r1, w1 = get_block_rw_bytes(block_dev)
@@ -1585,6 +1756,18 @@ def _run_step_n(
             **coord.parent_cgroup_columns(),
             # Counters of the VM runtime. Empty with the process runtime.
             **coord.runtime_columns(),
+            **(
+                {
+                    "elastic_shifts_to_kv": elastic_orch.shifts_to_kv,
+                    "elastic_shifts_to_sb": elastic_orch.shifts_to_sandbox,
+                    "elastic_sb_cap_min_mb": elastic_orch.summary()["sb_cap_min_mb"],
+                    "elastic_sb_cap_max_mb": elastic_orch.summary()["sb_cap_max_mb"],
+                    "elastic_kv_target_max_mb": elastic_orch.summary()["kv_target_max_mb"],
+                    "elastic_kv_used_peak_mb": elastic_orch.summary()["kv_used_peak_mb"],
+                }
+                if elastic_orch is not None
+                else {}
+            ),
         }
     finally:
         res.cleanup()
@@ -1658,7 +1841,8 @@ def result_row(
         start_utc=run_info.get("start_utc", ""),
     )
     row = {**common, **metrics}
-    columns = row_columns()
+    elastic = any(k in metrics for k in ELASTIC_COLUMNS)
+    columns = row_columns(elastic=elastic)
     if set(row) != set(columns):
         raise ValueError(
             "the row does not have the columns of row_columns(): "
@@ -1667,9 +1851,20 @@ def result_row(
     return {name: row[name] for name in columns}
 
 
-def row_columns() -> list[str]:
-    """The header of this harness's results file. It is the same for every run and runtime."""
-    return [
+ELASTIC_COLUMNS = (
+    "elastic_shifts_to_kv",
+    "elastic_shifts_to_sb",
+    "elastic_sb_cap_min_mb",
+    "elastic_sb_cap_max_mb",
+    "elastic_kv_target_max_mb",
+    "elastic_kv_used_peak_mb",
+)
+
+
+def row_columns(elastic: bool = False) -> list[str]:
+    """The header of this harness's results file. It is the same for every run and runtime
+    (with `ELASTIC_COLUMNS` appended when elastic RAM orchestration is active)."""
+    cols = [
         *COMMON_COLUMNS,
         *METRIC_COLUMNS,
         *RATIO_COLUMNS,
@@ -1677,6 +1872,9 @@ def row_columns() -> list[str]:
         *RUNTIME_COLUMNS,
         END_CAUSE_COLUMN,
     ]
+    if elastic:
+        cols.extend(ELASTIC_COLUMNS)
+    return cols
 
 
 def cell_end_cause(row: dict[str, Any], n: int, max_ttft_p95_ms: float, max_step_s: float, error_causes: list[str]) -> tuple[str, str]:
@@ -1801,7 +1999,7 @@ def preflight(args: argparse.Namespace, server_version: str = "") -> dict[str, A
             check_socket_path_len([step_dir / "socks" / f"{agent_ids[0]}.sock"])
 
     # A file with another header would refuse the row after the cell ran.
-    check_header(out_p, row_columns())
+    check_header(out_p, row_columns(elastic=bool(args.elastic_total_ram_mb > 0 and args.budget_shm)))
     repo_root = Path(__file__).resolve().parents[1]
     # Build the common columns once now. A host label or a kernel string that
     # the leak check refuses then stops the run before it starts, not after.
@@ -1890,6 +2088,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--phase-map", default="/dev/shm/coloc_agent_phases.json")
     ap.add_argument("--phase-shm", default="/dev/shm/coloc_phase_table.shm")
     ap.add_argument("--io-gate", default="/dev/shm/coloc_io_gate.shm")
+    ap.add_argument("--budget-shm", default="/dev/shm/copack_budget.shm")
+    ap.add_argument("--elastic-total-ram-mb", type=int, default=0)
+    ap.add_argument("--elastic-kv-pinned-mb", type=int, default=4096)
+    ap.add_argument("--elastic-min-sb-mb", type=int, default=4096)
+    ap.add_argument("--elastic-slab-mb", type=int, default=256)
+    ap.add_argument("--elastic-trace-dir", default="")
     ap.add_argument("--nvme-mount", default="/mnt/nvme")
     ap.add_argument("--priority", action="store_true")
     ap.add_argument("--no-active-gate", action="store_true", help="Disable active_set_cap gate for true N-way concurrent density")
@@ -2014,6 +2218,16 @@ def _ramp(
             pytest_bin=args.pytest_bin,
             run_info=run_info,
             run_record=args.run_record,
+            budget_shm_path=args.budget_shm,
+            elastic_total_ram_mb=args.elastic_total_ram_mb,
+            elastic_kv_pinned_mb=args.elastic_kv_pinned_mb,
+            elastic_min_sb_mb=args.elastic_min_sb_mb,
+            elastic_slab_mb=args.elastic_slab_mb,
+            elastic_trace_csv=(
+                str(Path(args.elastic_trace_dir) / f"trace_{args.mode}_n{n}.csv")
+                if args.elastic_trace_dir
+                else ""
+            ),
         )
         if baseline_ttft_p50 is None and row["ttft_p50_ms"] > 0:
             baseline_ttft_p50 = row["ttft_p50_ms"]
