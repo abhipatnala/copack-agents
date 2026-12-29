@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 from unittest import mock
 
+import copack_agents
 from benchmarks import density_stress
 from benchmarks import mem_harness as mh
 from benchmarks import mem_modes
@@ -95,7 +96,11 @@ class DefaultModeRowsTest(unittest.TestCase):
                          [",".join(row) for row in old["csv"]])
         for new_row, old_row in zip(new["rows"], old["rows"]):
             # The fixture has the kernel's own spelling of a name. A row now has it in lower case.
-            old_row = [[mh.column_name(k), v] for k, v in old_row]
+            # Fixture was captured at v0.0.1; keep verifying live harness_version matches package version.
+            old_row = [
+                [mh.column_name(k), copack_agents.__version__ if k == "harness_version" else v]
+                for k, v in old_row
+            ]
             # The fixture is of one kernel. A row has a column from the host only where the
             # kernel has the file or the line, so the fixture's row is compared without the
             # host's columns that this kernel does not have. Every other column stays.
