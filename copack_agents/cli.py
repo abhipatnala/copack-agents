@@ -201,6 +201,18 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("cleanup-shm", help="Remove stale /dev/shm/vllm_offload_*.mmap* files")
 
+    p_demo = sub.add_parser(
+        "demo",
+        help="Run a local (<60s, no GPU) elastic RAM breathing simulation with real mmap/munmap",
+    )
+    p_demo.add_argument("--fast", action="store_true", help="~10 s run (same workload, shorter ticks)")
+    p_demo.add_argument("--no-color", action="store_true", help="disable ANSI colors")
+    p_demo.add_argument(
+        "--no-live",
+        action="store_true",
+        help="print periodic snapshots instead of redrawing in place",
+    )
+
     p_srv = sub.add_parser(
         "serve",
         help="Run drop-in OpenAI-compatible copackd proxy & elastic memory daemon",
@@ -315,6 +327,11 @@ def main(argv: list[str] | None = None) -> int:
         n = cleanup_vllm_shm()
         print(json.dumps({"removed": n}))
         return 0
+
+    if args.cmd == "demo":
+        from .demo import main_from_args
+
+        return main_from_args(args)
 
     if args.cmd == "serve":
         from .copackd import CoPackDaemon
