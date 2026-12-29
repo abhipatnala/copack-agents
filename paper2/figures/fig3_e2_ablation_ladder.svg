@@ -1,0 +1,161 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 345" width="920" height="345" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
+  <title>E2 Single-Factor M3 Ablation Ladder</title>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-crimson" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="345" fill="#FFFFFF"/>
+  <text x="460.0" y="20.0" font-size="12.5" font-weight="700" fill="#1B365D" text-anchor="middle">E2: Single-Factor M3 Ablation Ladder (N=192, Matched 24.0 GiB Pool, 0 Errors Across All 6 Rungs)</text>
+  <rect x="54.0" y="54.0" width="400.0" height="218.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="254.0" y="42.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="middle">(a) Physical NVMe Read/Write (GiB) &amp; Elastic Shift Count</text>
+  <line x1="54.0" y1="272.0" x2="454.0" y2="272.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="275.5" font-size="9" font-weight="400" fill="#475569" text-anchor="end">0</text>
+  <line x1="54.0" y1="233.1" x2="454.0" y2="233.1" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="236.6" font-size="9" font-weight="400" fill="#475569" text-anchor="end">10</text>
+  <line x1="54.0" y1="194.1" x2="454.0" y2="194.1" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="197.6" font-size="9" font-weight="400" fill="#475569" text-anchor="end">20</text>
+  <line x1="54.0" y1="155.2" x2="454.0" y2="155.2" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="158.7" font-size="9" font-weight="400" fill="#475569" text-anchor="end">30</text>
+  <line x1="54.0" y1="116.3" x2="454.0" y2="116.3" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="119.8" font-size="9" font-weight="400" fill="#475569" text-anchor="end">40</text>
+  <line x1="54.0" y1="77.4" x2="454.0" y2="77.4" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="80.9" font-size="9" font-weight="400" fill="#475569" text-anchor="end">50</text>
+  <text x="16.0" y="163.0" font-size="9.5" font-weight="600" fill="#0F172A" text-anchor="middle" transform="rotate(-90 16.0 163.0)">Physical NVMe I/O (GiB)</text>
+  <rect x="64.8" y="170.8" width="21.0" height="101.2" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="88.8" y="85.6" width="21.0" height="186.4" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <text x="75.3" y="167.8" font-size="8" font-weight="700" fill="#2563EB" text-anchor="middle">26.0</text>
+  <text x="99.3" y="82.6" font-size="8" font-weight="700" fill="#B45309" text-anchor="middle">47.9</text>
+  <text x="87.3" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R0</text>
+  <text x="87.3" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">M2 Base</text>
+  <text x="87.3" y="308.0" font-size="7.8" font-weight="600" fill="#475569" text-anchor="middle">32 shifts</text>
+  <rect x="131.5" y="177.1" width="21.0" height="94.9" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="155.5" y="83.0" width="21.0" height="189.0" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <text x="142.0" y="174.1" font-size="8" font-weight="700" fill="#2563EB" text-anchor="middle">24.4</text>
+  <text x="166.0" y="80.0" font-size="8" font-weight="700" fill="#B45309" text-anchor="middle">48.6</text>
+  <text x="154.0" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R1</text>
+  <text x="154.0" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+Reap</text>
+  <text x="154.0" y="308.0" font-size="7.8" font-weight="600" fill="#475569" text-anchor="middle">32 shifts</text>
+  <rect x="198.2" y="238.5" width="21.0" height="33.5" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="222.2" y="217.2" width="21.0" height="54.8" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <text x="208.7" y="235.5" font-size="8" font-weight="700" fill="#2563EB" text-anchor="middle">8.6</text>
+  <text x="232.7" y="214.2" font-size="8" font-weight="700" fill="#B45309" text-anchor="middle">14.1</text>
+  <text x="220.7" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R2</text>
+  <text x="220.7" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+ExclSpill</text>
+  <text x="220.7" y="308.0" font-size="7.8" font-weight="600" fill="#475569" text-anchor="middle">32 shifts</text>
+  <rect x="264.8" y="241.9" width="21.0" height="30.1" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="288.8" y="223.4" width="21.0" height="48.6" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <text x="275.3" y="238.9" font-size="8" font-weight="700" fill="#2563EB" text-anchor="middle">7.7</text>
+  <text x="299.3" y="220.4" font-size="8" font-weight="700" fill="#B45309" text-anchor="middle">12.5</text>
+  <text x="287.3" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R3</text>
+  <text x="287.3" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+PropStep</text>
+  <text x="287.3" y="308.0" font-size="7.8" font-weight="600" fill="#0D9488" text-anchor="middle">9 shifts</text>
+  <rect x="331.5" y="259.6" width="21.0" height="12.4" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="355.5" y="252.1" width="21.0" height="19.9" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <text x="342.0" y="256.6" font-size="8" font-weight="700" fill="#2563EB" text-anchor="middle">3.2</text>
+  <text x="366.0" y="249.1" font-size="8" font-weight="700" fill="#B45309" text-anchor="middle">5.1</text>
+  <text x="354.0" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R4</text>
+  <text x="354.0" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+Pacing</text>
+  <text x="354.0" y="308.0" font-size="7.8" font-weight="600" fill="#0D9488" text-anchor="middle">9 shifts</text>
+  <rect x="398.2" y="239.7" width="21.0" height="32.3" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="422.2" y="165.2" width="21.0" height="106.8" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <text x="408.7" y="236.7" font-size="8" font-weight="700" fill="#2563EB" text-anchor="middle">8.3</text>
+  <text x="432.7" y="162.2" font-size="8" font-weight="700" fill="#B45309" text-anchor="middle">27.4</text>
+  <text x="420.7" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R5</text>
+  <text x="420.7" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+WFQ Age</text>
+  <text x="420.7" y="308.0" font-size="7.8" font-weight="600" fill="#0D9488" text-anchor="middle">9 shifts</text>
+  <rect x="308.0" y="62.0" width="138.0" height="34.0" rx="4.0" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.9"/>
+  <rect x="316.0" y="68.0" width="10.0" height="9.0" rx="1.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <text x="330.0" y="76.0" font-size="8.2" font-weight="600" fill="#0F172A" text-anchor="start">NVMe Read (GiB)</text>
+  <rect x="316.0" y="81.0" width="10.0" height="9.0" rx="1.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <text x="330.0" y="89.0" font-size="8.2" font-weight="600" fill="#0F172A" text-anchor="start">NVMe Write (GiB)</text>
+  <text x="220.7" y="150.0" font-size="8.5" font-weight="700" fill="#0D9488" text-anchor="middle">-71% write</text>
+  <text x="354.0" y="202.0" font-size="8.2" font-weight="700" fill="#0D9488" text-anchor="middle">0 evict</text>
+  <text x="354.0" y="213.0" font-size="8.2" font-weight="700" fill="#0D9488" text-anchor="middle">0 spill</text>
+  <rect x="506.0" y="54.0" width="392.0" height="218.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="702.0" y="42.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="middle">(b) Latency Decomposition: Engine p95 vs BATCH p95 (WFQ Pareto)</text>
+  <line x1="506.0" y1="272.0" x2="898.0" y2="272.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="500.0" y="275.5" font-size="9" font-weight="400" fill="#475569" text-anchor="end">0</text>
+  <line x1="506.0" y1="229.5" x2="898.0" y2="229.5" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="500.0" y="233.0" font-size="9" font-weight="400" fill="#475569" text-anchor="end">80</text>
+  <line x1="506.0" y1="186.9" x2="898.0" y2="186.9" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="500.0" y="190.4" font-size="9" font-weight="400" fill="#475569" text-anchor="end">160</text>
+  <line x1="506.0" y1="144.4" x2="898.0" y2="144.4" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="500.0" y="147.9" font-size="9" font-weight="400" fill="#475569" text-anchor="end">240</text>
+  <line x1="506.0" y1="101.9" x2="898.0" y2="101.9" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="500.0" y="105.4" font-size="9" font-weight="400" fill="#475569" text-anchor="end">320</text>
+  <line x1="506.0" y1="59.3" x2="898.0" y2="59.3" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="500.0" y="62.8" font-size="9" font-weight="400" fill="#475569" text-anchor="end">400</text>
+  <text x="470.0" y="163.0" font-size="9.5" font-weight="600" fill="#0F172A" text-anchor="middle" transform="rotate(-90 470.0 163.0)">TTFT p95 (seconds)</text>
+  <text x="538.7" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R0</text>
+  <text x="538.7" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">M2 Base</text>
+  <text x="538.7" y="308.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">590s</text>
+  <text x="604.0" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R1</text>
+  <text x="604.0" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+Reap</text>
+  <text x="604.0" y="308.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">626s</text>
+  <text x="669.3" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R2</text>
+  <text x="669.3" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+ExclSpill</text>
+  <text x="669.3" y="308.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">605s</text>
+  <text x="734.7" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R3</text>
+  <text x="734.7" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+PropStep</text>
+  <text x="734.7" y="308.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">592s</text>
+  <text x="800.0" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R4</text>
+  <text x="800.0" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+Pacing</text>
+  <text x="800.0" y="308.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">615s</text>
+  <text x="865.3" y="285.0" font-size="8.8" font-weight="700" fill="#0F172A" text-anchor="middle">R5</text>
+  <text x="865.3" y="296.0" font-size="8.2" font-weight="500" fill="#475569" text-anchor="middle">+WFQ Age</text>
+  <text x="865.3" y="308.0" font-size="7.8" font-weight="700" fill="#0D9488" text-anchor="middle">585s</text>
+  <polyline points="538.7,137.9 604.0,132.0 669.3,138.1 734.7,140.8 800.0,105.4 865.3,212.6" fill="none" stroke="#DC2626" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+  <polyline points="538.7,217.4 604.0,226.9 669.3,222.6 734.7,225.7 800.0,267.0 865.3,266.2" fill="none" stroke="#1B365D" stroke-width="2.3" stroke-linejoin="round" stroke-linecap="round"/>
+  <polyline points="538.7,269.3 604.0,269.2 669.3,270.0 734.7,269.8 800.0,269.4 865.3,267.8" fill="none" stroke="#0D9488" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4,3"/>
+  <circle cx="538.7" cy="137.9" r="4.0" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="538.7" cy="217.4" r="4.0" fill="#1B365D" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="538.7" cy="269.3" r="3.2" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="538.7" y="129.9" font-size="8.2" font-weight="700" fill="#DC2626" text-anchor="middle">252s</text>
+  <text x="538.7" y="208.4" font-size="8.2" font-weight="700" fill="#1B365D" text-anchor="middle">103s</text>
+  <circle cx="604.0" cy="132.0" r="4.0" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="604.0" cy="226.9" r="4.0" fill="#1B365D" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="604.0" cy="269.2" r="3.2" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="604.0" y="124.0" font-size="8.2" font-weight="700" fill="#DC2626" text-anchor="middle">263s</text>
+  <text x="604.0" y="217.9" font-size="8.2" font-weight="700" fill="#1B365D" text-anchor="middle">85s</text>
+  <circle cx="669.3" cy="138.1" r="4.0" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="669.3" cy="222.6" r="4.0" fill="#1B365D" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="669.3" cy="270.0" r="3.2" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="669.3" y="130.1" font-size="8.2" font-weight="700" fill="#DC2626" text-anchor="middle">252s</text>
+  <text x="669.3" y="213.6" font-size="8.2" font-weight="700" fill="#1B365D" text-anchor="middle">93s</text>
+  <circle cx="734.7" cy="140.8" r="4.0" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="734.7" cy="225.7" r="4.0" fill="#1B365D" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="734.7" cy="269.8" r="3.2" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="734.7" y="132.8" font-size="8.2" font-weight="700" fill="#DC2626" text-anchor="middle">247s</text>
+  <text x="734.7" y="216.7" font-size="8.2" font-weight="700" fill="#1B365D" text-anchor="middle">87s</text>
+  <circle cx="800.0" cy="105.4" r="4.0" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="800.0" cy="267.0" r="4.0" fill="#1B365D" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="800.0" cy="269.4" r="3.2" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="800.0" y="97.4" font-size="8.2" font-weight="700" fill="#DC2626" text-anchor="middle">313s</text>
+  <text x="800.0" y="257.0" font-size="8.2" font-weight="700" fill="#1B365D" text-anchor="middle">9.4s</text>
+  <circle cx="865.3" cy="212.6" r="4.0" fill="#DC2626" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="865.3" cy="266.2" r="4.0" fill="#1B365D" stroke="#FFFFFF" stroke-width="1.2"/>
+  <circle cx="865.3" cy="267.8" r="3.2" fill="#0D9488" stroke="#FFFFFF" stroke-width="1.2"/>
+  <text x="871.3" y="206.6" font-size="8.2" font-weight="700" fill="#DC2626" text-anchor="start">112s</text>
+  <text x="865.3" y="256.2" font-size="8.2" font-weight="700" fill="#1B365D" text-anchor="middle">10.8s</text>
+  <rect x="514.0" y="60.0" width="174.0" height="42.0" rx="4.0" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.9"/>
+  <line x1="522.0" y1="69.0" x2="540.0" y2="69.0" stroke="#DC2626" stroke-width="2.3"/>
+  <text x="546.0" y="72.0" font-size="8.1" font-weight="600" fill="#DC2626" text-anchor="start">BATCH User TTFT p95</text>
+  <line x1="522.0" y1="81.0" x2="540.0" y2="81.0" stroke="#1B365D" stroke-width="2.3"/>
+  <text x="546.0" y="84.0" font-size="8.1" font-weight="600" fill="#1B365D" text-anchor="start">Engine TTFT p95 (vLLM)</text>
+  <line x1="522.0" y1="93.0" x2="540.0" y2="93.0" stroke="#0D9488" stroke-width="2.0" stroke-dasharray="4,3"/>
+  <text x="546.0" y="96.0" font-size="8.1" font-weight="600" fill="#0D9488" text-anchor="start">HIGH QoS p95 (3.8-7.9s)</text>
+  <rect x="772.0" y="136.0" width="118.0" height="30.0" rx="4.0" fill="#FEF2F2" stroke="#DC2626" stroke-width="0.9"/>
+  <text x="831.0" y="149.0" font-size="7.9" font-weight="700" fill="#DC2626" text-anchor="middle">WFQ Aging (R4-&gt;R5):</text>
+  <text x="831.0" y="160.0" font-size="8.2" font-weight="700" fill="#0D9488" text-anchor="middle">-64.3% BATCH p95</text>
+  <text x="460.0" y="335.0" font-size="8.4" font-weight="400" fill="#475569" text-anchor="middle">Bottom row in (b) shows makespan: R5 achieves fastest makespan (585s) while exposing batch_max_wait_s as an explicit spill-vs-fairness knob.</text>
+</svg>

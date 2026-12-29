@@ -1,0 +1,194 @@
+
+============================================================
+[E1] Starting e1_stock_vllm at 07:57:04Z
+============================================================
+[spark_vllm_ctl] Launching e1_stock_vllm: model=Qwen/Qwen2.5-Coder-7B-Instruct stock_lru=True cpu_gb=12.0 elastic=0.0/0.0G reap=True excl_spill=False fs=True sched=fcfs
+41fe28907724ee33372f04a55ba74e1a8f02ffc56c8837a2157efadd1fc605d2
+[spark_vllm_ctl] READY: e1_stock_vllm
+
+=== MESSY REAL-WORLD MIX: mode=delta_lru_fcfs N=192 salt_scope=agent ===
+Sampled messy fleet N=192 (seed=42): {'simple': 94, 'medium': 61, 'complex': 28, 'sleeper': 9}, nominal_sb_ram=24.66 GiB, total_planned_turns=858
+{
+  "git_sha": "unknown",
+  "mode": "delta_lru_fcfs",
+  "n_agents": 192,
+  "seed": 42,
+  "arrival_rate_per_s": 0.0,
+  "mix_simple": 94,
+  "mix_medium": 61,
+  "mix_complex": 28,
+  "mix_sleeper": 9,
+  "completed_turns": 858,
+  "nominal_sb_gb": 24.66,
+  "makespan_s": 549.64,
+  "turns_per_min": 93.7,
+  "gen_toks_per_s": 151.3,
+  "ttft_p50_ms": 20455.4,
+  "ttft_p95_ms": 80430.3,
+  "engine_ttft_p50_ms": 20455.4,
+  "engine_ttft_p95_ms": 80430.3,
+  "simple_ttft_p95_ms": 81212.5,
+  "medium_ttft_p95_ms": 80800.9,
+  "complex_ttft_p95_ms": 54920.4,
+  "complex_cold_t0_p50_ms": 44517.3,
+  "complex_warm_p50_ms": 13302.3,
+  "complex_user_cold_t0_p50_ms": 44517.3,
+  "complex_user_warm_p50_ms": 13302.3,
+  "complex_kv_speedup_x": 3.35,
+  "max_ctx_est_toks": 22000,
+  "vllm_gpu_kv_hit_pct": 5.0,
+  "vllm_offload_kv_hit_pct": 80.1,
+  "vllm_total_kv_hit_pct": 81.1,
+  "vllm_kv_tokens_reused_m": 6.4,
+  "vllm_gpu_kv_peak_pct": 100.0,
+  "tier2_dram_chunk_hits": 0,
+  "tier2_dram_read_gb": 0.0,
+  "tier3_fs_chunk_hits": 14815,
+  "tier3_fs_read_gb": 101.83,
+  "wake_p50_ms": 117.0,
+  "wake_p95_ms": 377.5,
+  "simple_avg_done_s": 122.3,
+  "complex_avg_done_s": 428.9,
+  "gpu_util_avg_pct": 94.7,
+  "gpu_util_p95_pct": 96.0,
+  "gpu_mem_bw_avg_pct": 0.0,
+  "gpu_vram_peak_mb": 0.0,
+  "gpu_vram_total_mb": 0.0,
+  "gpu_power_avg_w": 63.7,
+  "gpu_temp_max_c": 82.0,
+  "host_cpu_avg_pct": 9.8,
+  "sb_ram_peak_mb": 10954.7,
+  "sb_effective_end_mb": 0.0,
+  "sb_anon_end_mb": 0.0,
+  "sb_file_end_mb": 1988.0,
+  "sb_inactive_file_end_mb": 1987.9,
+  "sb_kernel_peak_mb": 69.8,
+  "peak_live_sandboxes": 89,
+  "kv_gc_files_deleted": 0,
+  "freezes": 477,
+  "restores": 414,
+  "avg_freeze_mb": 7.92,
+  "io_gate_yields": 0,
+  "oom_kills": 0,
+  "verified_agents": 192,
+  "errors": 0,
+  "first_error": "",
+  "nvme_read_gb": 105.13,
+  "nvme_write_gb": 42.31,
+  "nvme_used_pct": 9.3,
+  "elastic_shifts_to_kv": 0,
+  "elastic_shifts_to_sb": 0,
+  "elastic_sb_cap_min_mb": 12288,
+  "elastic_sb_cap_max_mb": 12288,
+  "elastic_kv_target_max_mb": 0.0,
+  "elastic_kv_used_peak_mb": 0.0,
+  "high_qos_ttft_p50_ms": 20455.4,
+  "high_qos_ttft_p95_ms": 83749.1,
+  "normal_ttft_p95_ms": 80785.6,
+  "batch_ttft_p95_ms": 77647.3,
+  "gate_wait_p50_ms": 0.0,
+  "gate_wait_p95_ms": 0.0
+}
+[E1] Finished e1_stock_vllm at 08:07:33Z
+
+============================================================
+[E1] Starting e1_static_50_50 at 08:07:33Z
+============================================================
+[spark_vllm_ctl] Launching e1_static_50_50: model=Qwen/Qwen2.5-Coder-7B-Instruct stock_lru=False cpu_gb=1.5 elastic=10.5/10.5G reap=False excl_spill=False fs=True sched=priority
+6613309af658d3ef7d6a0f5abc0e57c4f4b1ad66e8bafd3ac99b7ea2c0c479ce
+[spark_vllm_ctl] READY: e1_static_50_50
+
+=== MESSY REAL-WORLD MIX: mode=coloc_v24 N=192 salt_scope=agent ===
+Sampled messy fleet N=192 (seed=42): {'simple': 94, 'medium': 61, 'complex': 28, 'sleeper': 9}, nominal_sb_ram=24.66 GiB, total_planned_turns=858
+{
+  "git_sha": "unknown",
+  "mode": "coloc_v24",
+  "n_agents": 192,
+  "seed": 42,
+  "arrival_rate_per_s": 0.0,
+  "mix_simple": 94,
+  "mix_medium": 61,
+  "mix_complex": 28,
+  "mix_sleeper": 9,
+  "completed_turns": 858,
+  "nominal_sb_gb": 24.66,
+  "makespan_s": 1009.66,
+  "turns_per_min": 51.0,
+  "gen_toks_per_s": 78.7,
+  "ttft_p50_ms": 23474.0,
+  "ttft_p95_ms": 101151.2,
+  "engine_ttft_p50_ms": 6387.6,
+  "engine_ttft_p95_ms": 46613.8,
+  "simple_ttft_p95_ms": 95722.8,
+  "medium_ttft_p95_ms": 105563.2,
+  "complex_ttft_p95_ms": 112678.8,
+  "complex_cold_t0_p50_ms": 6616.5,
+  "complex_warm_p50_ms": 12653.1,
+  "complex_user_cold_t0_p50_ms": 53139.4,
+  "complex_user_warm_p50_ms": 19405.4,
+  "complex_kv_speedup_x": 0.52,
+  "max_ctx_est_toks": 22000,
+  "vllm_gpu_kv_hit_pct": 11.9,
+  "vllm_offload_kv_hit_pct": 42.0,
+  "vllm_total_kv_hit_pct": 48.9,
+  "vllm_kv_tokens_reused_m": 3.85,
+  "vllm_gpu_kv_peak_pct": 100.0,
+  "tier2_dram_chunk_hits": 9291,
+  "tier2_dram_read_gb": 596.2,
+  "tier3_fs_chunk_hits": 5233,
+  "tier3_fs_read_gb": 259.85,
+  "wake_p50_ms": 117.1,
+  "wake_p95_ms": 407.4,
+  "simple_avg_done_s": 104.9,
+  "complex_avg_done_s": 786.6,
+  "gpu_util_avg_pct": 91.6,
+  "gpu_util_p95_pct": 96.0,
+  "gpu_mem_bw_avg_pct": 0.0,
+  "gpu_vram_peak_mb": 0.0,
+  "gpu_vram_total_mb": 0.0,
+  "gpu_power_avg_w": 76.7,
+  "gpu_temp_max_c": 84.0,
+  "host_cpu_avg_pct": 8.1,
+  "sb_ram_peak_mb": 11667.0,
+  "sb_effective_end_mb": 3.3,
+  "sb_anon_end_mb": 0.0,
+  "sb_file_end_mb": 2719.3,
+  "sb_inactive_file_end_mb": 2716.6,
+  "sb_kernel_peak_mb": 91.9,
+  "peak_live_sandboxes": 87,
+  "kv_gc_files_deleted": 0,
+  "freezes": 377,
+  "restores": 349,
+  "avg_freeze_mb": 7.02,
+  "io_gate_yields": 0,
+  "oom_kills": 0,
+  "verified_agents": 192,
+  "errors": 0,
+  "first_error": "",
+  "nvme_read_gb": 262.41,
+  "nvme_write_gb": 41.57,
+  "nvme_used_pct": 9.3,
+  "elastic_shifts_to_kv": 0,
+  "elastic_shifts_to_sb": 0,
+  "elastic_sb_cap_min_mb": 12288,
+  "elastic_sb_cap_max_mb": 12288,
+  "elastic_kv_target_max_mb": 0.0,
+  "elastic_kv_used_peak_mb": 0.0,
+  "high_qos_ttft_p50_ms": 2092.0,
+  "high_qos_ttft_p95_ms": 5976.0,
+  "normal_ttft_p95_ms": 85721.7,
+  "batch_ttft_p95_ms": 253874.7,
+  "gate_wait_p50_ms": 8583.3,
+  "gate_wait_p95_ms": 81235.0
+}
+[E1] Finished e1_static_50_50 at 08:25:09Z
+
+============================================================
+[E1] Starting e1_static_kv_heavy at 08:25:09Z
+============================================================
+[spark_vllm_ctl] Launching e1_static_kv_heavy: model=Qwen/Qwen2.5-Coder-7B-Instruct stock_lru=False cpu_gb=1.5 elastic=16.5/16.5G reap=False excl_spill=False fs=True sched=priority
+8b84d17104fd41f81bae2a67d0c424f41dab16354f9c1c6767ee7a7b195968c1
+[spark_vllm_ctl] READY: e1_static_kv_heavy
+
+=== MESSY REAL-WORLD MIX: mode=coloc_v24 N=192 salt_scope=agent ===
+Sampled messy fleet N=192 (seed=42): {'simple': 94, 'medium': 61, 'complex': 28, 'sleeper': 9}, nominal_sb_ram=24.66 GiB, total_planned_turns=858

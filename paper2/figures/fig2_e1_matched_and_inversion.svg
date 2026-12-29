@@ -1,0 +1,103 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 345" width="920" height="345" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
+  <title>E1 Matched 24 GiB A/B and Two-Tier Policy Inversion Proof</title>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-crimson" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="345" fill="#FFFFFF"/>
+  <text x="460.0" y="20.0" font-size="12.5" font-weight="700" fill="#1B365D" text-anchor="middle">E1: Strictly Matched 24.0 GiB Pool (N=192, Qwen2.5-Coder-7B FP8) &amp; Two-Tier Policy Inversion</text>
+  <rect x="54.0" y="52.0" width="505.0" height="226.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="306.5" y="42.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="middle">(a) Physical NVMe Traffic (dm-2, GiB) Across All 6 Matched 24 GiB Splits</text>
+  <line x1="54.0" y1="278.0" x2="559.0" y2="278.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="281.5" font-size="9" font-weight="400" fill="#475569" text-anchor="end">0</text>
+  <line x1="54.0" y1="234.5" x2="559.0" y2="234.5" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="238.0" font-size="9" font-weight="400" fill="#475569" text-anchor="end">50</text>
+  <line x1="54.0" y1="191.1" x2="559.0" y2="191.1" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="194.6" font-size="9" font-weight="400" fill="#475569" text-anchor="end">100</text>
+  <line x1="54.0" y1="147.6" x2="559.0" y2="147.6" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="151.1" font-size="9" font-weight="400" fill="#475569" text-anchor="end">150</text>
+  <line x1="54.0" y1="104.2" x2="559.0" y2="104.2" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="107.7" font-size="9" font-weight="400" fill="#475569" text-anchor="end">200</text>
+  <line x1="54.0" y1="60.7" x2="559.0" y2="60.7" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="48.0" y="64.2" font-size="9" font-weight="400" fill="#475569" text-anchor="end">250</text>
+  <text x="16.0" y="165.0" font-size="9.5" font-weight="600" fill="#0F172A" text-anchor="middle" transform="rotate(-90 16.0 165.0)">Physical NVMe I/O (GiB)</text>
+  <rect x="70.1" y="186.6" width="24.0" height="91.4" rx="2.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <rect x="98.1" y="241.2" width="24.0" height="36.8" rx="2.0" fill="#475569" fill-opacity="0.35" stroke="#475569" stroke-width="0.8"/>
+  <text x="82.1" y="182.6" font-size="8.5" font-weight="700" fill="#475569" text-anchor="middle">105.1</text>
+  <text x="110.1" y="237.2" font-size="8" font-weight="600" fill="#475569" text-anchor="middle">42.3</text>
+  <text x="96.1" y="292.0" font-size="8.8" font-weight="500" fill="#0F172A" text-anchor="middle">Stock vLLM</text>
+  <text x="96.1" y="304.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">HIGH p50: 20.5s</text>
+  <rect x="154.2" y="171.6" width="24.0" height="106.4" rx="2.0" fill="#94A3B8" stroke="none" stroke-width="0"/>
+  <rect x="182.2" y="242.6" width="24.0" height="35.4" rx="2.0" fill="#94A3B8" fill-opacity="0.35" stroke="#94A3B8" stroke-width="0.8"/>
+  <text x="166.2" y="167.6" font-size="8.5" font-weight="700" fill="#94A3B8" text-anchor="middle">122.4</text>
+  <text x="194.2" y="238.6" font-size="8" font-weight="600" fill="#475569" text-anchor="middle">40.7</text>
+  <text x="180.2" y="292.0" font-size="8.8" font-weight="500" fill="#0F172A" text-anchor="middle">Static 50/50</text>
+  <text x="180.2" y="304.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">HIGH p50: 2.1s</text>
+  <rect x="238.4" y="184.4" width="24.0" height="93.6" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <rect x="266.4" y="238.7" width="24.0" height="39.3" rx="2.0" fill="#D97706" fill-opacity="0.35" stroke="#D97706" stroke-width="0.8"/>
+  <text x="250.4" y="180.4" font-size="8.5" font-weight="700" fill="#D97706" text-anchor="middle">107.7</text>
+  <text x="278.4" y="234.7" font-size="8" font-weight="600" fill="#475569" text-anchor="middle">45.3</text>
+  <text x="264.4" y="292.0" font-size="8.8" font-weight="500" fill="#0F172A" text-anchor="middle">Static KV-Hvy</text>
+  <text x="264.4" y="304.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">HIGH p50: 2.0s</text>
+  <rect x="322.6" y="75.2" width="24.0" height="202.8" rx="2.0" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <rect x="350.6" y="243.4" width="24.0" height="34.6" rx="2.0" fill="#DC2626" fill-opacity="0.35" stroke="#DC2626" stroke-width="0.8"/>
+  <text x="334.6" y="71.2" font-size="8.5" font-weight="700" fill="#DC2626" text-anchor="middle">233.3</text>
+  <text x="362.6" y="239.4" font-size="8" font-weight="600" fill="#475569" text-anchor="middle">39.8</text>
+  <text x="348.6" y="292.0" font-size="8.8" font-weight="500" fill="#0F172A" text-anchor="middle">Static SB-Hvy</text>
+  <text x="348.6" y="304.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">HIGH p50: 1.9s</text>
+  <rect x="406.8" y="255.4" width="24.0" height="22.6" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="434.8" y="236.4" width="24.0" height="41.6" rx="2.0" fill="#2563EB" fill-opacity="0.35" stroke="#2563EB" stroke-width="0.8"/>
+  <text x="418.8" y="251.4" font-size="8.5" font-weight="700" fill="#2563EB" text-anchor="middle">26.0</text>
+  <text x="446.8" y="232.4" font-size="8" font-weight="600" fill="#475569" text-anchor="middle">47.9</text>
+  <text x="432.8" y="292.0" font-size="8.8" font-weight="500" fill="#0F172A" text-anchor="middle">M2 Elastic</text>
+  <text x="432.8" y="304.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="middle">HIGH p50: 2.6s</text>
+  <rect x="490.9" y="270.8" width="24.0" height="7.2" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <rect x="518.9" y="254.1" width="24.0" height="23.9" rx="2.0" fill="#0D9488" fill-opacity="0.35" stroke="#0D9488" stroke-width="0.8"/>
+  <text x="502.9" y="266.8" font-size="8.5" font-weight="700" fill="#0D9488" text-anchor="middle">8.3</text>
+  <text x="530.9" y="250.1" font-size="8" font-weight="600" fill="#475569" text-anchor="middle">27.4</text>
+  <text x="516.9" y="292.0" font-size="8.8" font-weight="700" fill="#0D9488" text-anchor="middle">M2+M3 Full</text>
+  <text x="516.9" y="304.0" font-size="7.8" font-weight="600" fill="#0D9488" text-anchor="middle">HIGH p50: 1.7s</text>
+  <rect x="64.0" y="60.0" width="178.0" height="36.0" rx="4.0" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.9"/>
+  <rect x="72.0" y="67.0" width="11.0" height="9.0" rx="1.0" fill="#1B365D" stroke="none" stroke-width="0"/>
+  <text x="88.0" y="75.0" font-size="8.3" font-weight="600" fill="#0F172A" text-anchor="start">Solid: NVMe Read (GiB)</text>
+  <rect x="72.0" y="81.0" width="11.0" height="9.0" rx="1.0" fill="#1B365D" fill-opacity="0.35" stroke="#1B365D" stroke-width="0.8"/>
+  <text x="88.0" y="89.0" font-size="8.3" font-weight="500" fill="#475569" text-anchor="start">Light: NVMe Write (GiB)</text>
+  <rect x="404.0" y="64.0" width="146.0" height="36.0" rx="4.0" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.0"/>
+  <text x="477.0" y="78.0" font-size="8.5" font-weight="700" fill="#0F766E" text-anchor="middle">-92.1% NVMe Read vs Stock</text>
+  <text x="477.0" y="91.0" font-size="8.2" font-weight="600" fill="#0F766E" text-anchor="middle">11.8x lower Engine TTFT p50</text>
+  <rect x="602.0" y="52.0" width="294.0" height="226.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="749.0" y="42.0" font-size="10.5" font-weight="700" fill="#0F172A" text-anchor="middle">(b) Two-Tier Policy Inversion Discovery (N=192)</text>
+  <text x="614.0" y="78.0" font-size="9" font-weight="700" fill="#0F172A" text-anchor="start">Tier-1 Evictions (k)</text>
+  <rect x="614.0" y="83.0" width="188.4" height="14.0" rx="2.0" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="806.4" y="94.0" font-size="8.5" font-weight="700" fill="#DC2626" text-anchor="start">142.2k</text>
+  <rect x="614.0" y="101.0" width="48.5" height="14.0" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="666.5" y="112.0" font-size="8.5" font-weight="700" fill="#0D9488" text-anchor="start">36.6k</text>
+  <text x="614.0" y="132.0" font-size="9" font-weight="700" fill="#0F172A" text-anchor="start">Makespan (s)</text>
+  <rect x="614.0" y="137.0" width="186.1" height="14.0" rx="2.0" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="804.1" y="148.0" font-size="8.5" font-weight="700" fill="#DC2626" text-anchor="start">1010s</text>
+  <rect x="614.0" y="155.0" width="107.9" height="14.0" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="725.9" y="166.0" font-size="8.5" font-weight="700" fill="#0D9488" text-anchor="start">585s</text>
+  <text x="614.0" y="186.0" font-size="9" font-weight="700" fill="#0F172A" text-anchor="start">NVMe Read (GiB)</text>
+  <rect x="614.0" y="191.0" width="185.4" height="14.0" rx="2.0" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="803.4" y="202.0" font-size="8.5" font-weight="700" fill="#DC2626" text-anchor="start">262.4G</text>
+  <rect x="614.0" y="209.0" width="5.9" height="14.0" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="623.9" y="220.0" font-size="8.5" font-weight="700" fill="#0D9488" text-anchor="start">8.3G</text>
+  <rect x="612.0" y="240.0" width="274.0" height="32.0" rx="4.0" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.9"/>
+  <rect x="620.0" y="246.0" width="10.0" height="9.0" rx="1.0" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="634.0" y="254.0" font-size="7.8" font-weight="600" fill="#DC2626" text-anchor="start">1.5G T1 auto_belady (140k THINKING evict!)</text>
+  <rect x="620.0" y="260.0" width="10.0" height="9.0" rx="1.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="634.0" y="268.0" font-size="7.8" font-weight="700" fill="#0D9488" text-anchor="start">4.0G T1 low_queue + M2+M3 Full</text>
+  <text x="749.0" y="292.0" font-size="8.2" font-weight="700" fill="#0F172A" text-anchor="middle">Tier specialization eliminates T1 re-promotion thrash</text>
+  <text x="749.0" y="304.0" font-size="7.9" font-weight="500" fill="#475569" text-anchor="middle">-74.3% T1 evictions  |  -42.0% makespan  |  -96.8% NVMe R</text>
+  <text x="460.0" y="335.0" font-size="8.5" font-weight="400" fill="#475569" text-anchor="middle">All 6 E1 conditions complete 192/192 verified (0 OOM, 0 err, seed=42). M2+M3 reaps 4,064 closed chunks &amp; frees 47 slabs (11.75 GiB).</text>
+</svg>

@@ -2,6 +2,18 @@
 
 All notable changes to `copack-agents` are documented here.
 
+## [0.0.2] - 2026-12-29
+
+Elastic unified-memory co-packing release (`v0.0.2`), validated across the full Paper 2 (`E1–E5`) evaluation matrix on live NVIDIA DGX Spark (`GB10`, 121 GiB unified memory, `TP = 1`).
+
+### Added
+- **Elastic `mmap`/`munmap` Tier-2 KV slab pool** (`copack_agents/elastic_slab_pool.py`, `copack_agents/elastic_kv_tier.py`): out-of-tree `vLLM 0.35.0` `SecondaryTierManager` with slot-aligned OS slabs (`256–512 MiB`), per-slot pinning, duplicate-put dedup, hot-chunk evacuation, proactive `PHASE_CLOSED` reaping (both `BudgetSHM` and standalone modes), lock-free dual-pinned sparse-slab compaction, and write-on-evict `ExclusiveDiskSpillStore`.
+- **Two-phase shrink-before-grow conservation & `BudgetSHM` v2** (`copack_agents/budget_shm.py`, `copack_agents/rebalancer.py`): dual 128 B cache-line seqlocks with 64-bit slab fields, `TP = 1` PID ownership enforcement, proportional multi-slab burst control (`max_step_slabs`), decoupled Tier-2 DRAM vs. GPU HBM pressure, and `effective_working_bytes` stripping clean `inactive_file` from cgroup v2 (`copack_agents/cgroup.py`).
+- **Tier-specialized eviction (`COPACK_TIER1_POLICY_MODE=low_queue`)** (`copack_agents/vllm_phase_policy.py`): resolves the Two-Tier Policy Inversion thrash loop on small Tier-1 DMA gateways while keeping `auto_belady` + overdue `ACTING -> IDLE` decay on Tier-2.
+- **Engine-agnostic `copackd` OpenAI proxy & smooth WFQ `QueuePacingGate`** (`copack_agents/copackd.py`, `copack_agents/priority_proxy.py`, `copack_agents/adapters.py`): reserved `HIGH` QoS lanes, smooth wait-credit aging (`batch_max_wait_s`), `BaseException`-safe slot leases, base64-stripped multimodal VLM token estimation, rolling-prefix `warm` detection, automatic `idle_close_ttl_s` reaping, `VLLMAdapter`/`SGLangAdapter`/`LlamaCppAdapter`, and `PortablePosixDriver` with zero-subprocess macOS `libSystem.proc_listchildpids` child-tree RSS tracking.
+- **Production hardening test suite (`62/62` tests)** (`tests/test_elastic_ram.py`, `tests/test_milestone3.py`, `tests/test_production_hardening.py`).
+- **Paper 2 technical report, zero-dependency vector figure pipeline, and full DGX Spark `E1–E5` dataset** (`paper2/`, `results/paper2_dgx_spark/`, `benchmarks/spark_phase_shift_bench.py`, `benchmarks/spark_vlm_noncoding_bench.py`, `scripts/spark_vllm_ctl.py`).
+
 ## [0.0.1] - 2026-12-18
 
 Initial open-source release of `copack-agents` (`v0.0.1`).

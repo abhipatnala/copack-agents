@@ -16,7 +16,7 @@ bin/
 *.o
 *.so
 
-# LaTeX build intermediates (keep paper/main.tex, paper/references.bib, paper/figures/, paper/main.pdf)
+# LaTeX build intermediates (keep paper*/main.tex, references.bib, figures/, main.pdf)
 paper/*.aux
 paper/*.bbl
 paper/*.blg
@@ -26,6 +26,15 @@ paper/*.log
 paper/*.out
 paper/*.synctex.gz
 paper/*.toc
+paper2/*.aux
+paper2/*.bbl
+paper2/*.blg
+paper2/*.fdb_latexmk
+paper2/*.fls
+paper2/*.log
+paper2/*.out
+paper2/*.synctex.gz
+paper2/*.toc
 
 # OS & editor files
 .DS_Store
@@ -34,7 +43,9 @@ Thumbs.db
 .idea/
 *.swp
 
-# Runtime / benchmark scratch logs
+# Runtime / benchmark scratch logs & exploratory caches
 results/*.log
 results/*.done
+results/**/*.done
+results/dgx_spark/
 /mnt/

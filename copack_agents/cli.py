@@ -128,8 +128,71 @@ def main(argv: list[str] | None = None) -> int:
     p_vllm.add_argument("--max-prompt-tokens", type=int, default=24576)
     p_vllm.add_argument("--cpu-gb", type=float, required=True)
     p_vllm.add_argument("--kv-bytes-per-token", type=int, default=None)
+    p_vllm.add_argument(
+        "--hf-config",
+        default=None,
+        help="Optional local HuggingFace config.json to auto-compute KV bytes/token for any LLM/VLM",
+    )
+    p_vllm.add_argument(
+        "--tensor-parallel-size",
+        type=int,
+        default=1,
+        help="Must be 1 (single-node unified-memory deployments only)",
+    )
+    p_vllm.add_argument(
+        "--auto-align-slab",
+        action="store_true",
+        help="Round elastic_slab_bytes to whole KV block multiples (prevents fragmentation on 32B-70B)",
+    )
+    p_vllm.add_argument(
+        "--kv-cache-dtype",
+        choices=("auto", "bf16", "fp16", "fp8", "fp8_e4m3", "fp8_e5m2"),
+        default="auto",
+        help="KV cache dtype (fp8 halves single-prompt KV bytes for cliff calculation)",
+    )
     p_vllm.add_argument("--nvme-dir", default="/mnt/nvme/coloc/kvcache")
     p_vllm.add_argument("--phase-map", default="/dev/shm/coloc_agent_phases.json")
+    p_vllm.add_argument("--phase-shm", default="/dev/shm/coloc_phase_table.shm")
+    p_vllm.add_argument("--budget-shm", default="/dev/shm/copack_budget.shm")
+    p_vllm.add_argument(
+        "--elastic-max-gb",
+        type=float,
+        default=0.0,
+        help="Enable Tier-2 ElasticRAMSlabTierManager with this max DRAM ceiling in GiB",
+    )
+    p_vllm.add_argument(
+        "--elastic-init-gb",
+        type=float,
+        default=None,
+        help="Initial Tier-2 elastic slab budget in GiB (defaults to min(max, 4 slabs))",
+    )
+    p_vllm.add_argument(
+        "--elastic-slab-mb",
+        type=int,
+        default=128,
+        help="OS mmap slab granularity in MiB for Tier-2 elastic KV pool (default: 128)",
+    )
+    p_vllm.add_argument(
+        "--no-nvme-tier",
+        action="store_true",
+        help="Omit stock inclusive NVMe fs tier (recommended with --exclusive-spill-dir)",
+    )
+    p_vllm.add_argument(
+        "--exclusive-spill-dir",
+        default=None,
+        help="Enable write-on-evict exclusive NVMe spill inside Tier-2 (zero write amp for DRAM hits)",
+    )
+    p_vllm.add_argument(
+        "--exclusive-spill-max-gb",
+        type=float,
+        default=None,
+        help="Optional max disk quota in GiB for exclusive spill store",
+    )
+    p_vllm.add_argument(
+        "--no-proactive-reap",
+        action="store_true",
+        help="Disable proactive CLOSED-agent KV slab reaping & compaction",
+    )
     p_vllm.add_argument(
         "--policy-mode",
         choices=("high_queue", "low_queue", "eta_s", "auto_belady"),
@@ -137,6 +200,55 @@ def main(argv: list[str] | None = None) -> int:
     )
 
     sub.add_parser("cleanup-shm", help="Remove stale /dev/shm/vllm_offload_*.mmap* files")
+
+    p_srv = sub.add_parser(
+        "serve",
+        help="Run drop-in OpenAI-compatible copackd proxy & elastic memory daemon",
+    )
+    p_srv.add_argument("--listen-host", default="127.0.0.1")
+    p_srv.add_argument("--listen-port", type=int, default=8080)
+    p_srv.add_argument("--backend-url", default="http://127.0.0.1:8000")
+    p_srv.add_argument(
+        "--backend-type",
+        choices=("vllm", "llamacpp", "sglang", "generic"),
+        default="vllm",
+    )
+    p_srv.add_argument("--max-inflight", type=int, default=64)
+    p_srv.add_argument("--high-qos-reserve", type=int, default=12)
+    p_srv.add_argument("--batch-max-wait-s", type=float, default=45.0)
+    p_srv.add_argument("--cold-max-wait-s", type=float, default=30.0)
+    p_srv.add_argument("--warm-priority-boost-ms", type=float, default=10000.0)
+    p_srv.add_argument("--phase-shm", default=None)
+    p_srv.add_argument("--budget-shm", default=None)
+    p_srv.add_argument("--elastic-total-ram-gb", type=float, default=0.0)
+    p_srv.add_argument("--elastic-kv-pinned-gb", type=float, default=0.0)
+    p_srv.add_argument("--elastic-init-sb-gb", type=float, default=0.0)
+    p_srv.add_argument("--elastic-min-sb-gb", type=float, default=0.0)
+    p_srv.add_argument("--elastic-slab-mb", type=int, default=128)
+    p_srv.add_argument("--elastic-max-step-slabs", type=int, default=8)
+    p_srv.add_argument(
+        "--sandbox-driver",
+        choices=("auto", "cgroup_v2", "posix"),
+        default="auto",
+    )
+    p_srv.add_argument("--idle-close-ttl-s", type=float, default=300.0)
+    p_srv.add_argument(
+        "--salt-scope",
+        choices=("agent", "tenant", "repo", "shared"),
+        default="agent",
+        help="Prefix isolation scope for cache_salt derivation (default: agent)",
+    )
+    p_srv.add_argument(
+        "--admin-token",
+        default=None,
+        help="Optional bearer/header token protecting /v1/copack/* and /metrics",
+    )
+    p_srv.add_argument(
+        "--max-body-mb",
+        type=int,
+        default=32,
+        help="Max HTTP request body size in MiB (default: 32)",
+    )
 
     args = parser.parse_args(argv)
 
@@ -160,17 +272,40 @@ def main(argv: list[str] | None = None) -> int:
             max_prompt_tokens=args.max_prompt_tokens,
             cpu_bytes_to_use=int(args.cpu_gb * (1024**3)),
             kv_bytes_per_token=args.kv_bytes_per_token or MODEL_KV_BYTES_PER_TOKEN.get(args.model),
+            hf_config_path=args.hf_config,
+            tensor_parallel_size=args.tensor_parallel_size,
+            auto_align_slab=args.auto_align_slab,
+            kv_cache_dtype=args.kv_cache_dtype,
             nvme_dir=args.nvme_dir,
             policy_mode=args.policy_mode,
+            elastic_max_bytes=int(max(0.0, args.elastic_max_gb) * (1024**3)),
+            elastic_initial_bytes=(
+                int(max(0.0, args.elastic_init_gb) * (1024**3))
+                if args.elastic_init_gb is not None
+                else None
+            ),
+            elastic_slab_bytes=args.elastic_slab_mb * 1024 * 1024,
+            budget_shm_path=args.budget_shm,
+            phase_shm_path=args.phase_shm,
+            include_nvme_tier=not args.no_nvme_tier,
+            proactive_reap_closed=not args.no_proactive_reap,
+            exclusive_spill_dir=args.exclusive_spill_dir,
+            exclusive_spill_max_bytes=(
+                int(args.exclusive_spill_max_gb * (1024**3))
+                if args.exclusive_spill_max_gb is not None
+                else None
+            ),
         )
         try:
             out = vcfg.to_kv_transfer_config(args.phase_map)
             print(json.dumps(out, indent=2))
-            print(
-                f"# Configure policy via env vars: COPACK_PHASE_MAP_PATH={args.phase_map} "
-                f"COPACK_POLICY_MODE={args.policy_mode}",
-                file=sys.stderr,
+            env_hint = (
+                f"# Configure policy via env vars: COPACK_PHASE_SHM_PATH={args.phase_shm} "
+                f"COPACK_PHASE_MAP_PATH={args.phase_map} COPACK_POLICY_MODE={args.policy_mode}"
             )
+            if args.elastic_max_gb > 0:
+                env_hint += f" COPACK_BUDGET_SHM_PATH={args.budget_shm}"
+            print(env_hint, file=sys.stderr)
             return 0
         except ValueError as exc:
             print(f"ERROR: {exc}", file=sys.stderr)
@@ -179,6 +314,53 @@ def main(argv: list[str] | None = None) -> int:
     if args.cmd == "cleanup-shm":
         n = cleanup_vllm_shm()
         print(json.dumps({"removed": n}))
+        return 0
+
+    if args.cmd == "serve":
+        from .copackd import CoPackDaemon
+
+        daemon = CoPackDaemon(
+            backend_url=args.backend_url,
+            backend_type=args.backend_type,
+            listen_host=args.listen_host,
+            listen_port=args.listen_port,
+            max_inflight=args.max_inflight,
+            high_qos_reserve=args.high_qos_reserve,
+            batch_max_wait_s=args.batch_max_wait_s,
+            cold_max_wait_s=args.cold_max_wait_s,
+            warm_priority_boost_ms=args.warm_priority_boost_ms,
+            phase_shm_path=args.phase_shm,
+            budget_shm_path=args.budget_shm,
+            elastic_total_ram_bytes=int(max(0.0, args.elastic_total_ram_gb) * (1024**3)),
+            elastic_kv_pinned_bytes=int(max(0.0, args.elastic_kv_pinned_gb) * (1024**3)),
+            elastic_init_sb_bytes=int(max(0.0, args.elastic_init_sb_gb) * (1024**3)),
+            elastic_min_sb_bytes=int(max(0.0, args.elastic_min_sb_gb) * (1024**3)),
+            elastic_slab_bytes=args.elastic_slab_mb * 1024 * 1024,
+            elastic_max_step_slabs=args.elastic_max_step_slabs,
+            sandbox_driver_kind=args.sandbox_driver,
+            idle_close_ttl_s=args.idle_close_ttl_s,
+            salt_scope=args.salt_scope,
+            admin_token=args.admin_token,
+            max_body_bytes=max(1, args.max_body_mb) * 1024 * 1024,
+        )
+        print(
+            json.dumps(
+                {
+                    "copackd": "starting",
+                    "listen": f"http://{args.listen_host}:{args.listen_port}",
+                    "backend": args.backend_type,
+                    "backend_url": args.backend_url,
+                    "max_inflight": args.max_inflight,
+                }
+            ),
+            flush=True,
+        )
+        try:
+            daemon.start(background=False)
+        except KeyboardInterrupt:
+            pass
+        finally:
+            daemon.stop()
         return 0
 
     return 0

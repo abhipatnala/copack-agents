@@ -29,9 +29,14 @@ import time
 from pathlib import Path
 from typing import Any
 
+_REPO_ROOT = str(Path(__file__).resolve().parent.parent)
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
 try:
     from copack_agents.io_gate import NVMeIOGate
-except Exception:
+except Exception as _imp_exc:
+    print(f"[real_coding_sandbox_daemon] WARNING: failed to import NVMeIOGate: {_imp_exc}", file=sys.stderr)
     NVMeIOGate = None  # type: ignore[misc,assignment]
 
 

@@ -1,0 +1,110 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 355" width="920" height="355" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
+  <title>E5 Open-Loop Poisson Steady State and High-Density N=512 Showdown</title>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-crimson" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="355" fill="#FFFFFF"/>
+  <text x="460.0" y="20.0" font-size="12.4" font-weight="700" fill="#1B365D" text-anchor="middle">E5: Open-Loop Poisson Steady State (N=256) &amp; High-Density N=512 Matched 48.0 GiB Showdown</text>
+  <rect x="54.0" y="52.0" width="396.0" height="118.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="252.0" y="41.0" font-size="10.2" font-weight="700" fill="#0F172A" text-anchor="middle">(a) E5a: Open-Loop Poisson (N=256 @ 0.5/s, 32 GiB Pool)</text>
+  <text x="62.0" y="72.0" font-size="8.3" font-weight="700" fill="#0F172A" text-anchor="start">NVMe Write (GiB)</text>
+  <rect x="156.0" y="63.0" width="211.6" height="10.0" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="371.6" y="71.5" font-size="7.8" font-weight="500" fill="#475569" text-anchor="start">Stock: 51.1G</text>
+  <rect x="156.0" y="75.0" width="11.7" height="10.0" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="171.7" y="83.5" font-size="7.9" font-weight="700" fill="#0D9488" text-anchor="start">M2+M3: 2.8G</text>
+  <text x="62.0" y="107.0" font-size="8.3" font-weight="700" fill="#0F172A" text-anchor="start">HIGH TTFT p95 (s)</text>
+  <rect x="156.0" y="98.0" width="196.5" height="10.0" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="356.5" y="106.5" font-size="7.8" font-weight="500" fill="#475569" text-anchor="start">Stock: 7.37s</text>
+  <rect x="156.0" y="110.0" width="85.9" height="10.0" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="245.9" y="118.5" font-size="7.9" font-weight="700" fill="#0D9488" text-anchor="start">M2+M3: 3.22s</text>
+  <text x="62.0" y="142.0" font-size="8.3" font-weight="700" fill="#0F172A" text-anchor="start">NORMAL p95 (s)</text>
+  <rect x="156.0" y="133.0" width="202.8" height="10.0" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="362.8" y="141.5" font-size="7.8" font-weight="500" fill="#475569" text-anchor="start">Stock: 7.61s</text>
+  <rect x="156.0" y="145.0" width="151.9" height="10.0" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="311.9" y="153.5" font-size="7.9" font-weight="700" fill="#0D9488" text-anchor="start">M2+M3: 5.69s</text>
+  <rect x="54.0" y="184.0" width="396.0" height="104.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="62.0" y="197.0" font-size="8.5" font-weight="700" fill="#1B365D" text-anchor="start">Steady-State Tier-2 KV Used vs Budget (Zero Memory Drift)</text>
+  <text x="442.0" y="197.0" font-size="8.0" font-weight="700" fill="#0D9488" text-anchor="end">0 evict | 0 spill | 103 slabs freed</text>
+  <line x1="80.0" y1="274.0" x2="442.0" y2="274.0" stroke="#E2E8F0" stroke-width="0.7"/>
+  <text x="76.0" y="277.0" font-size="7.8" font-weight="400" fill="#475569" text-anchor="end">0G</text>
+  <line x1="80.0" y1="251.8" x2="442.0" y2="251.8" stroke="#E2E8F0" stroke-width="0.7"/>
+  <text x="76.0" y="254.8" font-size="7.8" font-weight="400" fill="#475569" text-anchor="end">6G</text>
+  <line x1="80.0" y1="229.6" x2="442.0" y2="229.6" stroke="#E2E8F0" stroke-width="0.7"/>
+  <text x="76.0" y="232.6" font-size="7.8" font-weight="400" fill="#475569" text-anchor="end">12G</text>
+  <line x1="80.0" y1="207.4" x2="442.0" y2="207.4" stroke="#E2E8F0" stroke-width="0.7"/>
+  <text x="76.0" y="210.4" font-size="7.8" font-weight="400" fill="#475569" text-anchor="end">18G</text>
+  <polygon points="80.0,274.0 80.0,274.0 81.9,273.7 83.9,273.1 85.8,272.9 87.7,272.0 89.9,271.6 91.9,270.2 93.8,270.1 95.8,269.7 98.0,269.9 99.9,269.7 101.8,269.7 103.8,269.0 105.7,268.8 107.9,268.3 109.9,266.9 111.8,266.3 113.7,265.2 115.9,263.9 117.9,261.6 119.8,261.3 121.7,260.4 123.7,261.0 125.9,260.8 127.8,259.3 129.8,258.1 131.7,257.6 133.9,255.4 135.9,255.6 137.8,253.9 139.8,252.0 141.7,251.6 143.9,250.0 145.8,248.1 147.7,247.0 149.7,247.7 151.9,248.2 153.8,248.7 155.8,247.8 157.7,246.7 159.7,245.1 161.8,245.4 163.8,246.3 165.7,246.7 167.7,247.9 169.8,246.0 171.8,246.9 173.7,245.2 175.7,244.2 177.6,243.9 179.8,242.4 181.8,242.8 183.7,243.1 185.7,243.0 187.8,242.5 189.8,240.9 191.7,239.7 193.7,238.6 195.6,240.0 197.8,239.1 199.8,238.7 201.7,236.6 203.7,238.0 205.8,235.8 207.8,235.1 209.7,234.2 211.7,234.1 213.6,232.5 215.8,236.9 217.8,236.5 219.7,236.1 221.7,237.0 223.6,236.6 225.8,235.0 227.8,232.9 229.7,233.3 231.6,235.8 233.8,235.6 235.8,235.9 237.7,236.2 239.7,234.2 241.6,233.2 243.8,233.3 245.8,231.5 247.7,233.3 249.7,232.2 251.9,230.1 253.8,231.4 255.8,232.6 257.7,231.8 259.7,231.0 261.9,233.1 263.8,230.9 265.8,230.5 267.7,228.8 269.9,227.9 271.8,230.4 273.8,229.9 275.7,228.2 277.7,226.5 279.9,227.4 281.8,227.9 283.8,228.9 285.7,228.0 287.9,228.8 289.9,227.1 291.8,226.6 293.8,227.8 295.7,226.9 297.9,227.0 299.9,227.2 301.8,227.7 303.8,226.4 306.0,229.3 307.9,227.7 309.8,227.7 311.8,225.9 313.7,226.9 315.9,227.1 317.9,230.1 319.8,228.2 321.8,227.1 323.9,227.6 325.9,226.8 327.8,225.8 329.8,225.5 331.7,226.8 333.9,226.1 335.8,226.3 337.8,226.4 339.7,227.7 341.9,227.2 343.8,227.2 345.8,225.6 347.7,225.4 349.7,227.9 351.9,229.4 353.8,231.5 355.8,231.1 357.7,232.7 359.9,236.0 361.9,236.7 363.8,236.0 365.7,235.4 367.7,236.4 369.9,239.7 371.8,239.3 373.8,239.8 375.7,239.4 377.9,238.5 379.8,241.8 381.8,241.5 383.7,241.3 385.7,245.9 387.9,245.9 389.8,245.0 391.8,244.9 393.7,246.7 395.9,246.7 397.9,246.7 399.8,246.7 401.8,248.3 403.7,250.4 405.9,250.2 407.9,250.2 409.8,252.6 411.8,252.3 414.0,258.8 415.9,263.2 417.8,267.4 419.8,267.3 421.7,267.3 423.9,269.4 425.8,271.7 427.8,271.7 429.7,271.7 431.9,271.7 433.9,271.7 435.8,271.7 437.7,271.7 439.7,271.7 439.7,274.0" fill="#0D9488" fill-opacity="0.16" stroke="none"/>
+  <polyline points="80.0,229.6 81.9,229.6 83.9,229.6 85.8,229.6 87.7,229.6 89.9,229.6 91.9,229.6 93.8,229.6 95.8,229.6 98.0,229.6 99.9,229.6 101.8,229.6 103.8,229.6 105.7,229.6 107.9,229.6 109.9,229.6 111.8,229.6 113.7,229.6 115.9,229.6 117.9,229.6 119.8,229.6 121.7,229.6 123.7,229.6 125.9,229.6 127.8,229.6 129.8,229.6 131.7,229.6 133.9,229.6 135.9,229.6 137.8,229.6 139.8,229.6 141.7,229.6 143.9,229.6 145.8,229.6 147.7,229.6 149.7,229.6 151.9,229.6 153.8,229.6 155.8,229.6 157.7,229.6 159.7,229.6 161.8,229.6 163.8,229.6 165.7,229.6 167.7,229.6 169.8,229.6 171.8,229.6 173.7,229.6 175.7,229.6 177.6,229.6 179.8,229.6 181.8,229.6 183.7,229.6 185.7,229.6 187.8,229.6 189.8,229.6 191.7,229.6 193.7,229.6 195.6,229.6 197.8,229.6 199.8,229.6 201.7,222.2 203.7,222.2 205.8,222.2 207.8,222.2 209.7,222.2 211.7,222.2 213.6,222.2 215.8,222.2 217.8,222.2 219.7,222.2 221.7,222.2 223.6,222.2 225.8,222.2 227.8,222.2 229.7,222.2 231.6,222.2 233.8,222.2 235.8,222.2 237.7,222.2 239.7,222.2 241.6,222.2 243.8,222.2 245.8,222.2 247.7,214.8 249.7,214.8 251.9,214.8 253.8,214.8 255.8,214.8 257.7,214.8 259.7,214.8 261.9,214.8 263.8,214.8 265.8,214.8 267.7,214.8 269.9,214.8 271.8,214.8 273.8,214.8 275.7,214.8 277.7,214.8 279.9,214.8 281.8,214.8 283.8,214.8 285.7,214.8 287.9,214.8 289.9,214.8 291.8,214.8 293.8,214.8 295.7,214.8 297.9,214.8 299.9,214.8 301.8,214.8 303.8,214.8 306.0,214.8 307.9,214.8 309.8,214.8 311.8,214.8 313.7,209.2 315.9,209.2 317.9,209.2 319.8,209.2 321.8,209.2 323.9,209.2 325.9,209.2 327.8,209.2 329.8,209.2 331.7,209.2 333.9,209.2 335.8,209.2 337.8,209.2 339.7,209.2 341.9,209.2 343.8,209.2 345.8,209.2 347.7,209.2 349.7,209.2 351.9,209.2 353.8,209.2 355.8,209.2 357.7,209.2 359.9,209.2 361.9,209.2 363.8,209.2 365.7,209.2 367.7,209.2 369.9,209.2 371.8,209.2 373.8,209.2 375.7,209.2 377.9,209.2 379.8,209.2 381.8,209.2 383.7,209.2 385.7,209.2 387.9,209.2 389.8,209.2 391.8,209.2 393.7,209.2 395.9,209.2 397.9,209.2 399.8,209.2 401.8,209.2 403.7,209.2 405.9,209.2 407.9,209.2 409.8,209.2 411.8,209.2 414.0,209.2 415.9,209.2 417.8,209.2 419.8,209.2 421.7,209.2 423.9,209.2 425.8,209.2 427.8,209.2 429.7,209.2 431.9,209.2 433.9,209.2 435.8,209.2 437.7,209.2 439.7,209.2" fill="none" stroke="#1B365D" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" stroke-dasharray="4,3"/>
+  <polyline points="80.0,274.0 81.9,273.7 83.9,273.1 85.8,272.9 87.7,272.0 89.9,271.6 91.9,270.2 93.8,270.1 95.8,269.7 98.0,269.9 99.9,269.7 101.8,269.7 103.8,269.0 105.7,268.8 107.9,268.3 109.9,266.9 111.8,266.3 113.7,265.2 115.9,263.9 117.9,261.6 119.8,261.3 121.7,260.4 123.7,261.0 125.9,260.8 127.8,259.3 129.8,258.1 131.7,257.6 133.9,255.4 135.9,255.6 137.8,253.9 139.8,252.0 141.7,251.6 143.9,250.0 145.8,248.1 147.7,247.0 149.7,247.7 151.9,248.2 153.8,248.7 155.8,247.8 157.7,246.7 159.7,245.1 161.8,245.4 163.8,246.3 165.7,246.7 167.7,247.9 169.8,246.0 171.8,246.9 173.7,245.2 175.7,244.2 177.6,243.9 179.8,242.4 181.8,242.8 183.7,243.1 185.7,243.0 187.8,242.5 189.8,240.9 191.7,239.7 193.7,238.6 195.6,240.0 197.8,239.1 199.8,238.7 201.7,236.6 203.7,238.0 205.8,235.8 207.8,235.1 209.7,234.2 211.7,234.1 213.6,232.5 215.8,236.9 217.8,236.5 219.7,236.1 221.7,237.0 223.6,236.6 225.8,235.0 227.8,232.9 229.7,233.3 231.6,235.8 233.8,235.6 235.8,235.9 237.7,236.2 239.7,234.2 241.6,233.2 243.8,233.3 245.8,231.5 247.7,233.3 249.7,232.2 251.9,230.1 253.8,231.4 255.8,232.6 257.7,231.8 259.7,231.0 261.9,233.1 263.8,230.9 265.8,230.5 267.7,228.8 269.9,227.9 271.8,230.4 273.8,229.9 275.7,228.2 277.7,226.5 279.9,227.4 281.8,227.9 283.8,228.9 285.7,228.0 287.9,228.8 289.9,227.1 291.8,226.6 293.8,227.8 295.7,226.9 297.9,227.0 299.9,227.2 301.8,227.7 303.8,226.4 306.0,229.3 307.9,227.7 309.8,227.7 311.8,225.9 313.7,226.9 315.9,227.1 317.9,230.1 319.8,228.2 321.8,227.1 323.9,227.6 325.9,226.8 327.8,225.8 329.8,225.5 331.7,226.8 333.9,226.1 335.8,226.3 337.8,226.4 339.7,227.7 341.9,227.2 343.8,227.2 345.8,225.6 347.7,225.4 349.7,227.9 351.9,229.4 353.8,231.5 355.8,231.1 357.7,232.7 359.9,236.0 361.9,236.7 363.8,236.0 365.7,235.4 367.7,236.4 369.9,239.7 371.8,239.3 373.8,239.8 375.7,239.4 377.9,238.5 379.8,241.8 381.8,241.5 383.7,241.3 385.7,245.9 387.9,245.9 389.8,245.0 391.8,244.9 393.7,246.7 395.9,246.7 397.9,246.7 399.8,246.7 401.8,248.3 403.7,250.4 405.9,250.2 407.9,250.2 409.8,252.6 411.8,252.3 414.0,258.8 415.9,263.2 417.8,267.4 419.8,267.3 421.7,267.3 423.9,269.4 425.8,271.7 427.8,271.7 429.7,271.7 431.9,271.7 433.9,271.7 435.8,271.7 437.7,271.7 439.7,271.7" fill="none" stroke="#0D9488" stroke-width="2.0" stroke-linejoin="round" stroke-linecap="round"/>
+  <text x="80.0" y="285.0" font-size="7.6" font-weight="400" fill="#475569" text-anchor="middle">0s</text>
+  <text x="175.3" y="285.0" font-size="7.6" font-weight="400" fill="#475569" text-anchor="middle">200s</text>
+  <text x="270.5" y="285.0" font-size="7.6" font-weight="400" fill="#475569" text-anchor="middle">400s</text>
+  <text x="365.8" y="285.0" font-size="7.6" font-weight="400" fill="#475569" text-anchor="middle">600s</text>
+  <text x="437.2" y="285.0" font-size="7.6" font-weight="400" fill="#475569" text-anchor="middle">750s</text>
+  <text x="252.0" y="303.0" font-size="8.4" font-weight="700" fill="#0D9488" text-anchor="middle">-94.5% NVMe Write (51.1 -&gt; 2.83 GiB) | 6,031 chunks reaped</text>
+  <rect x="486.0" y="52.0" width="410.0" height="236.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="691.0" y="41.0" font-size="10.2" font-weight="700" fill="#0F172A" text-anchor="middle">(b) E5b: N=512 Showdown (2,352 Turns, Matched 48.0 GiB Pool)</text>
+  <text x="496.0" y="68.0" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="start">Verified Agents (/512)</text>
+  <text x="562.0" y="79.2" font-size="7.6" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="568.0" y="72.0" width="200.0" height="8.0" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="772.0" y="79.2" font-size="7.7" font-weight="500" fill="#475569" text-anchor="start">500/512 (15 timeouts!)</text>
+  <text x="562.0" y="89.4" font-size="7.6" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="568.0" y="82.2" width="161.2" height="8.0" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="733.2" y="89.4" font-size="7.7" font-weight="500" fill="#DC2626" text-anchor="start">403/512 (109 timeouts!)</text>
+  <text x="562.0" y="99.6" font-size="7.6" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="568.0" y="92.4" width="204.8" height="8.0" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="776.8" y="99.6" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="start">512/512 (512/512 (0 err))</text>
+  <text x="496.0" y="112.8" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="start">NVMe Read (GiB, dm-2)</text>
+  <text x="562.0" y="124.0" font-size="7.6" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="568.0" y="116.8" width="203.1" height="8.0" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="775.1" y="124.0" font-size="7.7" font-weight="500" fill="#475569" text-anchor="start">634.7 GiB</text>
+  <text x="562.0" y="134.2" font-size="7.6" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="568.0" y="127.0" width="102.1" height="8.0" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="674.1" y="134.2" font-size="7.7" font-weight="500" fill="#DC2626" text-anchor="start">319.0 GiB</text>
+  <text x="562.0" y="144.4" font-size="7.6" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="568.0" y="137.2" width="35.1" height="8.0" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="607.1" y="144.4" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="start">109.8 GiB</text>
+  <text x="496.0" y="157.6" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="start">Engine TTFT p50 (s)</text>
+  <text x="562.0" y="168.8" font-size="7.6" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="568.0" y="161.6" width="193.7" height="8.0" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="765.7" y="168.8" font-size="7.7" font-weight="500" fill="#475569" text-anchor="start">93.4 s</text>
+  <text x="562.0" y="179.0" font-size="7.6" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="568.0" y="171.8" width="114.6" height="8.0" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="686.6" y="179.0" font-size="7.7" font-weight="500" fill="#DC2626" text-anchor="start">55.3 s</text>
+  <text x="562.0" y="189.2" font-size="7.6" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="568.0" y="182.0" width="6.3" height="8.0" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="578.3" y="189.2" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="start">3.0 s</text>
+  <text x="496.0" y="202.4" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="start">HIGH QoS p50 (s)</text>
+  <text x="562.0" y="213.6" font-size="7.6" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="568.0" y="206.4" width="193.3" height="8.0" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="765.3" y="213.6" font-size="7.7" font-weight="500" fill="#475569" text-anchor="start">93.2 s</text>
+  <text x="562.0" y="223.8" font-size="7.6" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="568.0" y="216.6" width="4.7" height="8.0" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="576.7" y="223.8" font-size="7.7" font-weight="500" fill="#DC2626" text-anchor="start">2.3 s</text>
+  <text x="562.0" y="234.0" font-size="7.6" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="568.0" y="226.8" width="4.0" height="8.0" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="576.0" y="234.0" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="start">1.7 s</text>
+  <text x="496.0" y="247.2" font-size="8.4" font-weight="700" fill="#0F172A" text-anchor="start">HIGH QoS p95 (s)</text>
+  <text x="562.0" y="258.4" font-size="7.6" font-weight="400" fill="#475569" text-anchor="end">Stock vLLM</text>
+  <rect x="568.0" y="251.2" width="202.8" height="8.0" rx="1.5" fill="#475569" stroke="none" stroke-width="0"/>
+  <text x="774.8" y="258.4" font-size="7.7" font-weight="500" fill="#475569" text-anchor="start">353.2 s</text>
+  <text x="562.0" y="268.6" font-size="7.6" font-weight="400" fill="#DC2626" text-anchor="end">Static 50/50</text>
+  <rect x="568.0" y="261.4" width="4.0" height="8.0" rx="1.5" fill="#DC2626" stroke="none" stroke-width="0"/>
+  <text x="576.0" y="268.6" font-size="7.7" font-weight="500" fill="#DC2626" text-anchor="start">5.8 s</text>
+  <text x="562.0" y="278.8" font-size="7.6" font-weight="700" fill="#0D9488" text-anchor="end">M2+M3 Full</text>
+  <rect x="568.0" y="271.6" width="11.0" height="8.0" rx="1.5" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="583.0" y="278.8" font-size="7.7" font-weight="700" fill="#0D9488" text-anchor="start">19.1 s</text>
+  <text x="691.0" y="303.0" font-size="8.4" font-weight="700" fill="#0D9488" text-anchor="middle">Only M2+M3 completes 512/512 (0 err) | -82.7% NVMe Read | 53.5x HIGH p50</text>
+  <text x="460.0" y="345.0" font-size="8.3" font-weight="400" fill="#475569" text-anchor="middle">In E5b, M2+M3 executes 14 SB-&gt;KV &amp; 7 KV-&gt;SB bidirectional shifts, reaps 13,509 chunks, and frees 203 slabs (50.75 GiB) with 0 B left on disk.</text>
+</svg>
