@@ -8,7 +8,7 @@ Elastic unified-memory co-packing release (`v0.0.2`), validated across the full 
 
 ### `v0.0.1` vs. `v0.0.2` — What Changed
 
-| Area | `v0.0.1` (Paper 1, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695)) | `v0.0.2` (Paper 2, [paper-v0.0.2/main.pdf](paper-v0.0.2/main.pdf)) |
+| Area | `v0.0.1` (Paper 1, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695)) | `v0.0.2` (Paper 2, [papers/v0.0.2/main.pdf](papers/v0.0.2/main.pdf)) |
 |---|---|---|
 | **Core idea** | Zero-swap dirty-page sandbox freezing (`userfaultfd` + `O_DIRECT` delta paging), `PhaseMapSHM`, `auto_belady` KV eviction, and `vft` deadline queue key | **Bidirectional elastic RAM sharing** between sandboxes and `vLLM`'s offloaded KV cache inside one conserved host RAM pool |
 | **Host RAM boundary** | Static RAM split (sandbox cgroup vs. startup-pinned `vLLM` CPU KV tier) | `BudgetSHM` v2 two-phase shrink-before-grow conservation + `ElasticSlabPool` (`mmap`/`munmap` slabs) + `effective_working_bytes` stripping dead cgroup v2 `inactive_file` |
@@ -25,11 +25,11 @@ Elastic unified-memory co-packing release (`v0.0.2`), validated across the full 
 - **Tier-specialized eviction (`COPACK_TIER1_POLICY_MODE=low_queue`)** (`copack_agents/scheduling/vllm_phase_policy.py`): resolves the Two-Tier Policy Inversion thrash loop on small Tier-1 DMA gateways while keeping `auto_belady` + overdue `ACTING -> IDLE` decay on Tier-2.
 - **Engine-agnostic `copackd` OpenAI proxy & smooth WFQ `QueuePacingGate`** (`copack_agents/runtime/copackd.py`, `copack_agents/scheduling/priority_proxy.py`, `copack_agents/runtime/adapters.py`): reserved `HIGH` QoS lanes, smooth wait-credit aging (`batch_max_wait_s`), opt-in engine-agnostic `--pacing-auto-engage` (defaulting to unpaced `--max-inflight 0`), QoS-aware `ToolConcurrencyGate`, `BaseException`-safe slot leases, base64-stripped multimodal VLM token estimation, rolling-prefix `warm` detection, automatic `idle_close_ttl_s` reaping, `VLLMAdapter`/`SGLangAdapter`/`LlamaCppAdapter`, and zero-subprocess macOS child-tree RSS tracking.
 - **Unified OpenClaw plugin (`plugins/openclaw/copack/`, package `openclaw-copack`) & CLI generator (`copack_agents/integrations/openclaw.py`)**: self-contained, zero-dependency TypeScript plugin (`id: "copack"`, `mode: "auto" | "qos" | "elastic"`), `copack-agents openclaw detect|init`, and Node 24 E2E + `npm pack` CI tests (`plugins/openclaw/tests/openclaw_plugins.test.ts`).
-- **Paper 2 technical report, zero-dependency vector figure pipeline, and DGX Spark `E1–E6` dataset** (`paper-v0.0.2/`, `results/paper2_dgx_spark/`, `benchmarks/spark/`, `scripts/spark/`).
+- **Paper 2 technical report, zero-dependency vector figure pipeline, and DGX Spark `E1–E6` dataset** (`papers/v0.0.2/`, `results/paper2_dgx_spark/`, `benchmarks/spark/`, `scripts/spark/`).
 - **Provenance & leak verification** (`copack_agents/telemetry/provenance.py`, `copack_agents/telemetry/leak_check.py`, `copack_agents/telemetry/access_log.py`) plus comprehensive unit and integration test suites (`tests/`).
 
 ### Changed
-- **Domain package layout:** Organized `copack_agents/` (`common/`, `ipc/`, `memory/`, `scheduling/`, `runtime/`, `telemetry/`, `integrations/`), `benchmarks/` (`spark/`, `firecracker/`, `vllm/`), `scripts/` (`spark/`, `gcp/`, `media/`), and `results/` (`paper1_gcp/`, `paper2_dgx_spark/`) with shared backward-compatible module aliases in `copack_agents/common/compat.py`.
+- **Domain package layout:** Organized `copack_agents/` (`common/`, `ipc/`, `memory/`, `scheduling/`, `runtime/`, `telemetry/`, `integrations/`), `benchmarks/` (`spark/`, `firecracker/`, `vllm/`), `scripts/` (`spark/`, `gcp/`), `papers/` (`v0.0.1/`, `v0.0.2/`), and `results/` (`paper1_gcp/`, `paper2_dgx_spark/`) with shared backward-compatible module aliases in `copack_agents/common/compat.py`.
 
 ## [0.0.1] - 2026-12-18
 
@@ -42,4 +42,4 @@ Initial open-source release of `copack-agents` (`v0.0.1`, [arXiv:2612.35695](htt
 - **Phase-aware `vLLM 0.35.0` KV-cache eviction plugin** (`copack_agents/scheduling/vllm_phase_policy.py`) implementing quantized `auto_belady` reuse-time estimation with closed-owner pruning on shared blocks.
 - **Deadline-key priority scheduling (label `vft`) & per-agent `cache_salt`** (`copack_agents/scheduling/priority_proxy.py`), bounding Turn-0 arrival cut-in inside `vLLM`'s static priority queue and deriving 128-bit per-agent `HMAC-SHA256` salts.
 - **Cross-pool NVMe coordination & disk GC** (`copack_agents/scheduling/io_gate.py`, `copack_agents/memory/nvme_kv_gc.py`) plus CLI diagnostics and staging-buffer cliff checks (`copack_agents/cli.py`).
-- **Paper 1 technical report, GCP datasets, and benchmark harness** (`paper-v0.0.1/`, `results/paper1_gcp/`, `benchmarks/firecracker/`, `benchmarks/vllm/`, `scripts/gcp/`).
+- **Paper 1 technical report, GCP datasets, and benchmark harness** (`papers/v0.0.1/`, `results/paper1_gcp/`, `benchmarks/firecracker/`, `benchmarks/vllm/`, `scripts/gcp/`).

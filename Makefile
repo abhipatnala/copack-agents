@@ -33,12 +33,12 @@ check: $(TEST_HELPERS)
 	python3 -m unittest discover -s tests -v
 
 figures:
-	python3 paper-v0.0.1/generate_figures.py
-	python3 paper-v0.0.2/generate_figures.py
+	python3 papers/v0.0.1/generate_figures.py
+	python3 papers/v0.0.2/generate_figures.py
 
 pdf: figures
-	python3 paper-v0.0.1/build_pdf.py
-	python3 paper-v0.0.2/build_pdf.py
+	python3 papers/v0.0.1/build_pdf.py
+	python3 papers/v0.0.2/build_pdf.py
 
 clean:
 	rm -rf $(BIN_DIR)

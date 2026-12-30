@@ -2,13 +2,13 @@
 """Generate the animated RAM-breathing GIF from the real NVIDIA DGX Spark E3 trace.
 
 Reads `results/paper2_dgx_spark/traces/e3_m2m3_full_trace.csv` and writes
-`assets/ram_breathing.gif` (800x400, ~76 frames, looping, <=2 MiB) using
+`results/paper2_dgx_spark/ram_breathing.gif` (800x400, ~76 frames, looping, <=2 MiB) using
 ONLY the Python standard library (built-in bitmap font + pure-Python GIF89a LZW
 encoder — no Pillow, matplotlib, ffmpeg, or ImageMagick required).
 
 Usage:
-    python3 scripts/media/make_breathing_gif.py
-    python3 scripts/media/make_breathing_gif.py --trace path/to/trace.csv --out out.gif
+    python3 scripts/spark/make_breathing_gif.py
+    python3 scripts/spark/make_breathing_gif.py --trace path/to/trace.csv --out out.gif
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TRACE = REPO_ROOT / "results" / "paper2_dgx_spark" / "traces" / "e3_m2m3_full_trace.csv"
-DEFAULT_OUT = REPO_ROOT / "assets" / "ram_breathing.gif"
+DEFAULT_OUT = REPO_ROOT / "results" / "paper2_dgx_spark" / "ram_breathing.gif"
 
 CAPTION = "Live NVIDIA DGX Spark trace: RAM moves 3\u219417 GiB between sandboxes and KV cache"
 TITLE = "CoPack-Agents: Elastic RAM Breathing (20 GiB Fixed Pool)"
@@ -957,7 +957,7 @@ def render_breathing_gif(
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser(description="Generate assets/ram_breathing.gif from DGX Spark trace")
+    ap = argparse.ArgumentParser(description="Generate results/paper2_dgx_spark/ram_breathing.gif from DGX Spark trace")
     ap.add_argument("--trace", type=Path, default=DEFAULT_TRACE, help="Path to e3_m2m3_full_trace.csv")
     ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="Output GIF path")
     ap.add_argument("--width", type=int, default=800)
