@@ -677,7 +677,7 @@ class TestSparkSweepScriptDryRun(unittest.TestCase):
                 self.assertEqual(args.n_agents, 192)
         return parsed_by_block
 
-    def test_script_syntax_and_dry_run_all_five_configs(self) -> None:
+    def test_script_syntax_and_dry_run_all_six_configs(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
         script = repo_root / "scripts" / "run_density_sweep_spark.sh"
         syn = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
@@ -690,6 +690,7 @@ class TestSparkSweepScriptDryRun(unittest.TestCase):
             "static_50_50_paced",
             "copack_v2_elastic",
             "copack_v2_elastic_unpaced",
+            "copack_v2_elastic_autopace",
         }
         self.assertEqual(set(parsed_by_block["closed"].keys()), expected_cfgs)
         self.assertEqual(set(parsed_by_block["poisson"].keys()), expected_cfgs)
@@ -737,6 +738,18 @@ class TestSparkSweepScriptDryRun(unittest.TestCase):
             self.assertEqual(unpaced.elastic_slab_mb, 256)
             self.assertEqual(unpaced.elastic_max_step_slabs, 8)
             self.assertEqual(unpaced.vllm_start_cmd, copack.vllm_start_cmd)
+            self.assertFalse(unpaced.pacing_auto_engage)
+
+            # 6th condition: self-engaging engine-agnostic elastic pacing
+            autopace = cfgs["copack_v2_elastic_autopace"]
+            self.assertEqual(autopace.pacing_max_inflight, 48)
+            self.assertTrue(autopace.pacing_auto_engage)
+            self.assertFalse(autopace.pacing_use_engine_metrics)
+            self.assertEqual(autopace.mode, "coloc_v24")
+            self.assertTrue(autopace.priority)
+            self.assertTrue(autopace.fadvise_enabled)
+            self.assertEqual(autopace.elastic_total_ram_mb, 32768)
+            self.assertEqual(autopace.vllm_start_cmd, copack.vllm_start_cmd)
 
     def test_only_flag_filters_single_condition_and_rejects_unknown(self) -> None:
         parsed_only = self._parse_dry_run(["--only", "copack_v2_elastic_unpaced"])
@@ -749,6 +762,12 @@ class TestSparkSweepScriptDryRun(unittest.TestCase):
         self.assertTrue(parsed_only["closed"]["copack_v2_elastic_unpaced"].summary_json.endswith("density_sweep_summary.json"))
         self.assertEqual(parsed_only["closed"]["copack_v2_elastic_unpaced"].pacing_max_inflight, 0)
         self.assertEqual(parsed_only["poisson"]["copack_v2_elastic_unpaced"].pacing_max_inflight, 0)
+
+        parsed_auto = self._parse_dry_run(["--only", "copack_v2_elastic_autopace"])
+        self.assertEqual(set(parsed_auto["closed"].keys()), {"copack_v2_elastic_autopace"})
+        self.assertEqual(set(parsed_auto["poisson"].keys()), {"copack_v2_elastic_autopace"})
+        self.assertTrue(parsed_auto["closed"]["copack_v2_elastic_autopace"].pacing_auto_engage)
+        self.assertTrue(parsed_auto["poisson"]["copack_v2_elastic_autopace"].pacing_auto_engage)
 
         repo_root = Path(__file__).resolve().parents[1]
         script = repo_root / "scripts" / "run_density_sweep_spark.sh"

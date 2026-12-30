@@ -226,6 +226,17 @@ def main(argv: list[str] | None = None) -> int:
         default="vllm",
     )
     p_srv.add_argument("--max-inflight", type=int, default=64)
+    p_srv.add_argument(
+        "--pacing-auto-engage",
+        action="store_true",
+        help="Start in 0-gate bypass and self-engage pacing only on observed latency/queue/timeout degradation",
+    )
+    p_srv.add_argument(
+        "--pacing-max-inflight-kv-gb",
+        type=float,
+        default=0.0,
+        help="Optional model-agnostic in-flight KV byte burst guard in GiB (0 = disabled)",
+    )
     p_srv.add_argument("--high-qos-reserve", type=int, default=12)
     p_srv.add_argument("--batch-max-wait-s", type=float, default=45.0)
     p_srv.add_argument("--cold-max-wait-s", type=float, default=30.0)
@@ -342,6 +353,8 @@ def main(argv: list[str] | None = None) -> int:
             listen_host=args.listen_host,
             listen_port=args.listen_port,
             max_inflight=args.max_inflight,
+            pacing_auto_engage=args.pacing_auto_engage,
+            pacing_max_inflight_kv_bytes=int(max(0.0, args.pacing_max_inflight_kv_gb) * (1024**3)),
             high_qos_reserve=args.high_qos_reserve,
             batch_max_wait_s=args.batch_max_wait_s,
             cold_max_wait_s=args.cold_max_wait_s,

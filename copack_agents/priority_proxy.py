@@ -587,6 +587,7 @@ class _GateWaiter:
     priority: int
     seq: int
     qos_class: str
+    est_kv_bytes: int = 0
     enqueue_ts: float = field(default_factory=time.monotonic)
     admitted: bool = False
     cancelled: bool = False
@@ -629,7 +630,16 @@ class _GateWaiter:
 
 
 class QueuePacingGate:
-    """Engine-agnostic bounded-wait priority admission pacer with QoS fast-lane & smooth WFQ aging."""
+    """Engine-agnostic bounded-wait priority admission pacer with QoS fast-lane, smooth WFQ aging,
+    and optional self-engaging elastic pacing (`auto_engage=True`).
+
+    When `auto_engage=True`, the gate starts in zero-overhead bypass mode (`engaged=False`) and
+    self-engages purely from engine-agnostic HTTP stream observations (token-normalized TTFT
+    inflation vs. learned unloaded baseline, upstream timeouts, or optional KV-byte burst budget),
+    optionally accelerated by generic backend queue/KV/preemption counters when available.
+    Sustainable concurrency `C_sat` is self-discovered from observed healthy in-flight concurrency
+    so the same configuration adapts across small (3B–7B) and large (32B–70B / VLM) models.
+    """
 
     def __init__(
         self,
@@ -641,29 +651,83 @@ class QueuePacingGate:
         adaptive: bool = True,
         batch_max_wait_s: float = 45.0,
         cold_max_wait_s: float = 30.0,
+        auto_engage: bool = False,
+        engage_ttft_ratio: float = 3.0,
+        disengage_ttft_ratio: float = 1.6,
+        engage_min_latency_samples: int = 6,
+        engage_min_ttft_ms: float = 500.0,
+        aimd_cooldown_s: float = 1.5,
+        engage_kv_pct: float = 90.0,
+        disengage_kv_pct: float = 75.0,
+        engage_wait_ratio: float = 0.50,
+        disengage_wait_ratio: float = 0.15,
+        disengage_hold_s: float = 5.0,
+        engage_on_timeout: bool = True,
+        high_qos_bypass: bool = True,
+        max_inflight_kv_bytes: int = 0,
+        adaptive_aging: bool = False,
     ) -> None:
         if max_inflight < 1:
             raise ValueError(f"max_inflight must be >= 1, got {max_inflight}")
         self.max_inflight = int(max_inflight)
         self.high_qos_reserve = max(0, int(high_qos_reserve))
-        self.min_inflight = max(1, min(self.max_inflight, int(min_inflight)))
+        # In auto_engage mode, allow effective floor down to 2 so large 32B/70B models with
+        # low C_sat (e.g. 4-8 concurrent requests) are never pinned above their true capacity.
+        self.auto_engage = bool(auto_engage)
+        raw_min = int(min_inflight)
+        if self.auto_engage and raw_min == 16:
+            raw_min = 2
+        self.min_inflight = max(1, min(self.max_inflight, raw_min))
         self.batch_headroom = max(0, int(batch_headroom))
         self.warm_kv_first = bool(warm_kv_first)
         self.adaptive = bool(adaptive)
         self.batch_max_wait_s = max(0.0, float(batch_max_wait_s))
         self.cold_max_wait_s = max(0.0, float(cold_max_wait_s))
 
+        # Engine-agnostic self-engaging elastic pacing parameters
+        self.engage_ttft_ratio = max(1.2, float(engage_ttft_ratio))
+        self.disengage_ttft_ratio = max(1.0, min(self.engage_ttft_ratio - 0.1, float(disengage_ttft_ratio)))
+        self.engage_min_latency_samples = max(1, int(engage_min_latency_samples))
+        self.engage_min_ttft_ms = max(0.0, float(engage_min_ttft_ms))
+        self.aimd_cooldown_s = max(0.0, float(aimd_cooldown_s))
+        self.engage_kv_pct = max(50.0, min(100.0, float(engage_kv_pct)))
+        self.disengage_kv_pct = max(10.0, min(self.engage_kv_pct - 1.0, float(disengage_kv_pct)))
+        self.engage_wait_ratio = max(0.05, float(engage_wait_ratio))
+        self.disengage_wait_ratio = max(0.0, min(self.engage_wait_ratio, float(disengage_wait_ratio)))
+        self.disengage_hold_s = max(0.0, float(disengage_hold_s))
+        self.engage_on_timeout = bool(engage_on_timeout)
+        self.high_qos_bypass = bool(high_qos_bypass)
+        self.max_inflight_kv_bytes = max(0, int(max_inflight_kv_bytes))
+        self.adaptive_aging = bool(adaptive_aging or self.auto_engage)
+
         self._lock = threading.Lock()
+        self._engaged: bool = not self.auto_engage
         self._effective_max_inflight = self.max_inflight
+        self._discovered_c_sat: int = 0
+        self._healthy_inflight_watermark: float = 0.0
         self._inflight_total = 0
+        self._last_release_inflight = 0
+        self._inflight_kv_bytes = 0
         self._inflight_by_qos: dict[str, int] = {QOS_HIGH: 0, QOS_NORMAL: 0, QOS_BATCH: 0}
         self._seq = 0
         self._waiters: list[_GateWaiter] = []
         self._waiting_by_qos: dict[str, int] = {QOS_HIGH: 0, QOS_NORMAL: 0, QOS_BATCH: 0}
 
-        # Vegas-style latency gradient state (for backends without /metrics)
+        # Engine-agnostic token-normalized Vegas latency-gradient state
         self._baseline_ttft_ms: float | None = None
         self._ewma_ttft_ms: float | None = None
+        self._ewma_raw_ttft_ms: float | None = None
+        self._latency_samples = 0
+        self._ewma_turn_s: float = 0.0
+        self._last_decrease_ts: float = 0.0
+
+        # Optional engine pressure snapshot (populated only if backend reports metrics)
+        self._has_pressure_obs = False
+        self._last_waiting_reqs = 0.0
+        self._last_running_reqs = 0.0
+        self._last_kv_pct = 0.0
+        self._last_preemptions_total: float | None = None
+        self._healthy_since: float | None = None
 
         # Telemetry
         self._admitted_by_qos: dict[str, int] = {QOS_HIGH: 0, QOS_NORMAL: 0, QOS_BATCH: 0}
@@ -671,32 +735,143 @@ class QueuePacingGate:
         self._aged_batch_promotions = 0
         self._aged_cold_promotions = 0
         self._timeouts = 0
+        self._bypass_admissions = 0
+        self._engage_transitions = 0
+        self._disengage_transitions = 0
+        self._last_engage_reason = ""
+
+    def _effective_aging_windows_locked(self) -> tuple[float, float]:
+        """Return (batch_max_wait_s, cold_max_wait_s), optionally scaled by live turn latency."""
+        b_wait = self.batch_max_wait_s
+        c_wait = self.cold_max_wait_s
+        if self.adaptive_aging and self._ewma_turn_s > 0.0:
+            if b_wait > 0.0:
+                scaled_b = max(5.0, min(b_wait, 6.0 * self._ewma_turn_s))
+                b_wait = scaled_b
+            if c_wait > 0.0:
+                scaled_c = max(3.0, min(c_wait, 4.0 * self._ewma_turn_s))
+                c_wait = scaled_c
+        return (b_wait, c_wait)
 
     def _cap_for_qos_rank_locked(self, eff_qos_rank: int) -> int:
         if eff_qos_rank <= QOS_RANK[QOS_HIGH]:
             return self._effective_max_inflight + self.high_qos_reserve
         if eff_qos_rank >= QOS_RANK[QOS_BATCH]:
+            if self.auto_engage:
+                # Model-agnostic proportional BATCH shedding (75% of effective capacity)
+                return max(1, int(round(0.75 * self._effective_max_inflight)))
             return max(
                 min(self.min_inflight, self._effective_max_inflight),
                 self._effective_max_inflight - self.batch_headroom,
             )
         return self._effective_max_inflight
 
-    def _can_admit_rank_locked(self, eff_qos_rank: int) -> bool:
+    def _kv_byte_burst_blocked_locked(self, eff_qos_rank: int, est_kv_bytes: int) -> bool:
+        """Model-agnostic KV-byte burst guard (catches t=0 stampedes before first latency sample)."""
+        if self.max_inflight_kv_bytes <= 0 or est_kv_bytes <= 0:
+            return False
+        if eff_qos_rank <= QOS_RANK[QOS_HIGH] and self.high_qos_bypass:
+            return False
+        # Always allow at least 1 in-flight request regardless of prompt size
+        if self._inflight_total == 0:
+            return False
+        return (self._inflight_kv_bytes + est_kv_bytes) > self.max_inflight_kv_bytes
+
+    def _can_admit_rank_locked(self, eff_qos_rank: int, est_kv_bytes: int = 0) -> bool:
+        if self._kv_byte_burst_blocked_locked(eff_qos_rank, est_kv_bytes):
+            return False
+        if not self._engaged:
+            return True
+        if self.auto_engage and self.high_qos_bypass and eff_qos_rank <= QOS_RANK[QOS_HIGH]:
+            return True
         return self._inflight_total < self._cap_for_qos_rank_locked(eff_qos_rank)
+
+    def _engage_locked(
+        self,
+        reason: str,
+        running_hint: float = 0.0,
+        now: float | None = None,
+    ) -> None:
+        """Activate elastic gating anchored to live self-discovered sustainable concurrency C_sat."""
+        now_ts = time.monotonic() if now is None else now
+        self._healthy_since = None
+        if self._engaged:
+            # Already engaged: pace multiplicative decreases by aimd_cooldown_s so a wave of
+            # stale in-flight completions never collapses effective_max_inflight down to min_inflight.
+            eff_cd = (
+                0.0
+                if self.aimd_cooldown_s <= 0.0
+                else min(4.0, max(self.aimd_cooldown_s, 0.5 * self._ewma_turn_s))
+            )
+            if (now_ts - self._last_decrease_ts) >= eff_cd:
+                step = max(1, self._effective_max_inflight // 8)
+                self._effective_max_inflight = max(self.min_inflight, self._effective_max_inflight - step)
+                self._last_decrease_ts = now_ts
+            self._last_engage_reason = reason
+            return
+        # Self-discover C_sat from observed healthy concurrency, live running hint, or overloaded inflight.
+        obs_inflight = max(self._inflight_total, self._last_release_inflight)
+        if self._healthy_inflight_watermark >= 1.0:
+            c_sat = max(self.min_inflight, int(round(self._healthy_inflight_watermark)))
+            target_cap = max(self.min_inflight, int(round(0.90 * c_sat)))
+        elif running_hint >= 1.0:
+            c_sat = max(self.min_inflight, int(round(running_hint)))
+            target_cap = max(self.min_inflight, int(round(0.90 * c_sat)))
+        elif obs_inflight >= 1:
+            # Cold-start burst congestion before any healthy watermark was learned:
+            # current concurrency is already overloaded, so back off to 75% (capped by max_inflight).
+            c_sat = max(self.min_inflight, min(obs_inflight, self.max_inflight))
+            target_cap = max(self.min_inflight, int(round(0.75 * c_sat)))
+        else:
+            c_sat = self.max_inflight
+            target_cap = max(self.min_inflight, int(round(0.85 * c_sat)))
+        self._discovered_c_sat = c_sat
+        self._effective_max_inflight = target_cap
+        self._engaged = True
+        self._last_decrease_ts = now_ts
+        self._engage_transitions += 1
+        self._last_engage_reason = reason
+
+    def _is_healthy_for_disengage_locked(self) -> bool:
+        if self._latency_samples >= self.engage_min_latency_samples and self._baseline_ttft_ms:
+            assert self._ewma_ttft_ms is not None
+            ratio = self._ewma_ttft_ms / max(1e-6, self._baseline_ttft_ms)
+            if ratio > self.disengage_ttft_ratio:
+                return False
+        if self._has_pressure_obs:
+            run_base = max(1.0, self._last_running_reqs)
+            wait_lo = max(2.0, self.disengage_wait_ratio * run_base)
+            if self._last_waiting_reqs > wait_lo or self._last_kv_pct >= self.disengage_kv_pct:
+                return False
+        return True
+
+    def _maybe_disengage_locked(self, now: float) -> None:
+        if not (self.auto_engage and self._engaged):
+            return
+        if self._is_healthy_for_disengage_locked():
+            if self._healthy_since is None:
+                self._healthy_since = now
+            elif (now - self._healthy_since) >= self.disengage_hold_s:
+                self._engaged = False
+                self._disengage_transitions += 1
+                self._healthy_since = None
+                self._dispatch_waiters_locked()
+        else:
+            self._healthy_since = None
 
     def _dispatch_waiters_locked(self) -> None:
         """Wake the highest effective-priority eligible waiters (with smooth WFQ aging)."""
         if not self._waiters:
             return
         now = time.monotonic()
+        batch_wait_s, cold_wait_s = self._effective_aging_windows_locked()
         evaluated: list[tuple[int, int, float, bool, bool, _GateWaiter]] = []
         aged_bands: set[tuple[int, int]] = set()
         for w in self._waiters:
             if w.cancelled or w.admitted:
                 continue
             eq, ew, credit_s, aged_b, aged_c = w.effective_state(
-                now, self.batch_max_wait_s, self.cold_max_wait_s
+                now, batch_wait_s, cold_wait_s
             )
             if aged_b or aged_c:
                 aged_bands.add((eq, ew))
@@ -715,12 +890,13 @@ class QueuePacingGate:
         remaining: list[_GateWaiter] = []
         stop_admitting = False
         for eq, _ew, _credit_s, aged_b, aged_c, waiter in evaluated:
-            if (not stop_admitting) and self._can_admit_rank_locked(eq):
+            if (not stop_admitting) and self._can_admit_rank_locked(eq, waiter.est_kv_bytes):
                 waiter.admitted = True
                 self._waiting_by_qos[waiter.qos_class] = max(
                     0, self._waiting_by_qos[waiter.qos_class] - 1
                 )
                 self._inflight_total += 1
+                self._inflight_kv_bytes += waiter.est_kv_bytes
                 self._inflight_by_qos[waiter.qos_class] += 1
                 self._admitted_by_qos[waiter.qos_class] += 1
                 if aged_b:
@@ -733,13 +909,30 @@ class QueuePacingGate:
                 remaining.append(waiter)
         self._waiters = remaining
 
+    def observe_timeout(self, reason: str = "timeout") -> bool:
+        """Engine-agnostic congestion trigger on request timeout or backend 503 overload."""
+        with self._lock:
+            self._timeouts += 1
+            if self.auto_engage and self.engage_on_timeout:
+                self._engage_locked(reason=reason)
+                return True
+            if self.adaptive and self._engaged:
+                step = max(1, self._effective_max_inflight // 8)
+                self._effective_max_inflight = max(
+                    self.min_inflight, self._effective_max_inflight - step
+                )
+                return True
+            return False
+
     def observe_engine_pressure(
         self,
         waiting_reqs: float,
         kv_usage_pct: float = 0.0,
         kv_usage_is_ratio: bool | None = None,
+        running_reqs: float = 0.0,
+        preemptions_total: float | None = None,
     ) -> int:
-        """Adapt effective_max_inflight from live backend waiting queue & KV occupancy."""
+        """Optional backend-pressure fast-path (works for vLLM, SGLang, llama.cpp when available)."""
         if kv_usage_is_ratio is True:
             kv_pct = kv_usage_pct * 100.0
         elif kv_usage_is_ratio is False:
@@ -747,15 +940,69 @@ class QueuePacingGate:
         else:
             kv_pct = kv_usage_pct * 100.0 if (0.0 < kv_usage_pct <= 1.0) else kv_usage_pct
 
+        now = time.monotonic()
         with self._lock:
+            self._has_pressure_obs = True
+            self._last_waiting_reqs = float(waiting_reqs)
+            self._last_running_reqs = float(running_reqs)
+            self._last_kv_pct = float(kv_pct)
+
+            preempt_delta = 0.0
+            if preemptions_total is not None:
+                cur_p = float(preemptions_total)
+                if self._last_preemptions_total is not None and cur_p > self._last_preemptions_total:
+                    preempt_delta = cur_p - self._last_preemptions_total
+                self._last_preemptions_total = cur_p
+
             if not self.adaptive:
                 return self._effective_max_inflight
+
+            if self.auto_engage:
+                run_base = max(1.0, float(running_reqs) if running_reqs > 0 else float(self._inflight_total))
+                wait_hi = max(4.0, self.engage_wait_ratio * run_base)
+                wait_lo = max(2.0, self.disengage_wait_ratio * run_base)
+                congested = (preempt_delta > 0.0) or (kv_pct >= self.engage_kv_pct) or (waiting_reqs >= wait_hi)
+                if congested:
+                    reason = (
+                        "preemption"
+                        if preempt_delta > 0.0
+                        else ("kv_pressure" if kv_pct >= self.engage_kv_pct else "queue_ratio")
+                    )
+                    self._engage_locked(reason=reason, running_hint=running_reqs, now=now)
+                else:
+                    # Update healthy concurrency watermark while pressure is clean.
+                    # Prefer true GPU/CPU running_reqs when reported so queued requests don't inflate C_sat.
+                    obs_conc = (
+                        float(running_reqs)
+                        if running_reqs > 0.0
+                        else float(max(self._inflight_total, self._last_release_inflight))
+                    )
+                    if obs_conc >= 1.0:
+                        if self._healthy_inflight_watermark <= 0.0:
+                            self._healthy_inflight_watermark = obs_conc
+                        elif obs_conc > self._healthy_inflight_watermark:
+                            self._healthy_inflight_watermark = (
+                                0.35 * obs_conc + 0.65 * self._healthy_inflight_watermark
+                            )
+                        else:
+                            self._healthy_inflight_watermark = (
+                                0.98 * self._healthy_inflight_watermark + 0.02 * obs_conc
+                            )
+                    if self._engaged:
+                        if waiting_reqs <= wait_lo and kv_pct < self.disengage_kv_pct:
+                            upper = max(self.max_inflight, self._discovered_c_sat or self.max_inflight)
+                            step = max(1, (upper - self._effective_max_inflight + 3) // 4)
+                            self._effective_max_inflight = min(upper, self._effective_max_inflight + step)
+                        self._maybe_disengage_locked(now)
+                self._dispatch_waiters_locked()
+                return self._effective_max_inflight
+
             cur = self._effective_max_inflight
             # Proportional queue-depth thresholds that scale cleanly from 8-slot llama-server
             # up to 64+ slot vLLM/SGLang deployments.
             wait_hi = max(4.0, 0.40 * cur)
             wait_lo = max(1.0, 0.10 * cur)
-            if waiting_reqs >= wait_hi or kv_pct >= 96.0:
+            if waiting_reqs >= wait_hi or kv_pct >= 96.0 or preempt_delta > 0.0:
                 step = max(1, cur // 8)
                 cur = max(self.min_inflight, cur - step)
             elif waiting_reqs <= wait_lo and kv_pct < 85.0:
@@ -765,13 +1012,35 @@ class QueuePacingGate:
             self._dispatch_waiters_locked()
             return cur
 
-    def observe_latency_ms(self, ttft_ms: float) -> int:
-        """Vegas-style latency-gradient pacing for engines without /metrics (e.g. MLX/Ollama)."""
-        val = max(1.0, float(ttft_ms))
+    def observe_latency_ms(
+        self,
+        ttft_ms: float,
+        est_new_tokens: int = 0,
+        total_turn_s: float = 0.0,
+    ) -> int:
+        """Engine-agnostic Vegas latency-gradient pacing (token-normalized when est_new_tokens > 0).
+
+        Works identically across vLLM, SGLang, llama.cpp, MLX, Ollama, or any OpenAI-compatible
+        endpoint without requiring a `/metrics` scrape.
+        """
+        raw_ms = max(1.0, float(ttft_ms))
+        # Affine token normalization: TTFT_unloaded(L) ~= t_fixed + L / R_prefill.
+        # Adding a 1024-token fixed-overhead floor prevents short warm turns (e.g. 200 tokens
+        # with 300ms fixed overhead) from appearing 5x slower per token than 4000-token cold turns.
+        val = (raw_ms / (float(est_new_tokens) + 1024.0)) if est_new_tokens > 0 else raw_ms
+        now = time.monotonic()
         with self._lock:
+            self._latency_samples += 1
+            if total_turn_s > 0.0:
+                self._ewma_turn_s = (
+                    total_turn_s
+                    if self._ewma_turn_s <= 0.0
+                    else (0.2 * total_turn_s + 0.8 * self._ewma_turn_s)
+                )
             if self._baseline_ttft_ms is None:
                 self._baseline_ttft_ms = val
                 self._ewma_ttft_ms = val
+                self._ewma_raw_ttft_ms = raw_ms
                 return self._effective_max_inflight
             # Slowly track lower-envelope unloaded latency floor
             if val < self._baseline_ttft_ms:
@@ -779,10 +1048,49 @@ class QueuePacingGate:
             else:
                 self._baseline_ttft_ms = 0.005 * val + 0.995 * self._baseline_ttft_ms
             assert self._ewma_ttft_ms is not None
+            assert self._ewma_raw_ttft_ms is not None
             self._ewma_ttft_ms = 0.2 * val + 0.8 * self._ewma_ttft_ms
+            self._ewma_raw_ttft_ms = 0.2 * raw_ms + 0.8 * self._ewma_raw_ttft_ms
             if not self.adaptive:
                 return self._effective_max_inflight
-            ratio = self._ewma_ttft_ms / max(1.0, self._baseline_ttft_ms)
+
+            ratio = self._ewma_ttft_ms / max(1e-6, self._baseline_ttft_ms)
+            if self.auto_engage:
+                raw_congested = (
+                    self.engage_min_ttft_ms <= 0.0
+                    or self._ewma_raw_ttft_ms >= self.engage_min_ttft_ms
+                )
+                if (
+                    self._latency_samples >= self.engage_min_latency_samples
+                    and ratio >= self.engage_ttft_ratio
+                    and raw_congested
+                ):
+                    self._engage_locked(reason=f"latency_ratio:{ratio:.2f}x", now=now)
+                else:
+                    if ratio <= self.disengage_ttft_ratio:
+                        # Update healthy watermark only once baseline has stabilized (>= 3 samples)
+                        # so a cold-start stampede's first completion never poisons C_sat.
+                        if self._latency_samples >= min(3, self.engage_min_latency_samples):
+                            obs_conc = float(max(self._inflight_total, self._last_release_inflight))
+                            if obs_conc >= 1.0:
+                                if self._healthy_inflight_watermark <= 0.0:
+                                    self._healthy_inflight_watermark = obs_conc
+                                elif obs_conc > self._healthy_inflight_watermark:
+                                    self._healthy_inflight_watermark = (
+                                        0.35 * obs_conc + 0.65 * self._healthy_inflight_watermark
+                                    )
+                                else:
+                                    self._healthy_inflight_watermark = (
+                                        0.99 * self._healthy_inflight_watermark + 0.01 * obs_conc
+                                    )
+                        if self._engaged:
+                            upper = max(self.max_inflight, self._discovered_c_sat or self.max_inflight)
+                            step = max(1, (upper - self._effective_max_inflight + 3) // 4)
+                            self._effective_max_inflight = min(upper, self._effective_max_inflight + step)
+                    self._maybe_disengage_locked(now)
+                self._dispatch_waiters_locked()
+                return self._effective_max_inflight
+
             cur = self._effective_max_inflight
             if ratio >= 3.5:
                 cur = max(self.min_inflight, cur - max(1, cur // 8))
@@ -800,10 +1108,12 @@ class QueuePacingGate:
         warm_in_cpu_kv: bool = False,
         priority: int = 0,
         timeout_s: float | None = None,
+        est_kv_bytes: int = 0,
     ) -> Iterator[float]:
         """Acquire a dispatch slot; yields exact gate wait latency in milliseconds."""
         del agent_id
         qos = normalize_qos_class(qos_class)
+        kv_b = max(0, int(est_kv_bytes))
         t0 = time.monotonic()
         waiter: _GateWaiter | None = None
         my_qos_rank = QOS_RANK[qos]
@@ -815,13 +1125,22 @@ class QueuePacingGate:
             if self._waiters:
                 self._dispatch_waiters_locked()
 
+            bypass_now = (not self._engaged) and (not self._kv_byte_burst_blocked_locked(my_qos_rank, kv_b))
+            high_bypass_now = (
+                self.auto_engage
+                and self.high_qos_bypass
+                and my_qos_rank <= QOS_RANK[QOS_HIGH]
+                and (not self._kv_byte_burst_blocked_locked(my_qos_rank, kv_b))
+            )
+
             has_higher_waiter = False
-            if self._waiters:
+            if self._waiters and not (bypass_now or high_bypass_now):
+                batch_wait_s, cold_wait_s = self._effective_aging_windows_locked()
                 for w in self._waiters:
                     if w.cancelled or w.admitted:
                         continue
                     eq, ew, credit_s, aged_b, aged_c = w.effective_state(
-                        t0, self.batch_max_wait_s, self.cold_max_wait_s
+                        t0, batch_wait_s, cold_wait_s
                     )
                     if (eq, ew) < (my_qos_rank, my_warm_rank):
                         has_higher_waiter = True
@@ -836,10 +1155,13 @@ class QueuePacingGate:
                             has_higher_waiter = True
                             break
 
-            if (not has_higher_waiter) and self._can_admit_rank_locked(my_qos_rank):
+            if (not has_higher_waiter) and self._can_admit_rank_locked(my_qos_rank, kv_b):
                 self._inflight_total += 1
+                self._inflight_kv_bytes += kv_b
                 self._inflight_by_qos[qos] += 1
                 self._admitted_by_qos[qos] += 1
+                if bypass_now:
+                    self._bypass_admissions += 1
             else:
                 self._seq += 1
                 waiter = _GateWaiter(
@@ -848,6 +1170,7 @@ class QueuePacingGate:
                     priority=my_pri,
                     seq=self._seq,
                     qos_class=qos,
+                    est_kv_bytes=kv_b,
                     enqueue_ts=t0,
                 )
                 self._waiting_by_qos[qos] += 1
@@ -861,6 +1184,7 @@ class QueuePacingGate:
                 with self._lock:
                     if waiter.admitted:
                         self._inflight_total = max(0, self._inflight_total - 1)
+                        self._inflight_kv_bytes = max(0, self._inflight_kv_bytes - kv_b)
                         self._inflight_by_qos[qos] = max(0, self._inflight_by_qos[qos] - 1)
                     else:
                         waiter.cancelled = True
@@ -890,7 +1214,9 @@ class QueuePacingGate:
             yield wait_ms
         finally:
             with self._lock:
+                self._last_release_inflight = self._inflight_total
                 self._inflight_total = max(0, self._inflight_total - 1)
+                self._inflight_kv_bytes = max(0, self._inflight_kv_bytes - kv_b)
                 self._inflight_by_qos[qos] = max(0, self._inflight_by_qos[qos] - 1)
                 self._dispatch_waiters_locked()
 
@@ -912,10 +1238,19 @@ class QueuePacingGate:
             return {
                 "max_inflight": self.max_inflight,
                 "effective_max_inflight": self._effective_max_inflight,
+                "auto_engage": self.auto_engage,
+                "engaged": self._engaged,
+                "discovered_c_sat": self._discovered_c_sat,
+                "healthy_inflight_watermark": round(self._healthy_inflight_watermark, 2),
+                "bypass_admissions": self._bypass_admissions,
+                "engage_transitions": self._engage_transitions,
+                "disengage_transitions": self._disengage_transitions,
+                "last_engage_reason": self._last_engage_reason,
                 "high_qos_reserve": self.high_qos_reserve,
                 "batch_max_wait_s": self.batch_max_wait_s,
                 "cold_max_wait_s": self.cold_max_wait_s,
                 "inflight_total": self._inflight_total,
+                "inflight_kv_bytes": self._inflight_kv_bytes,
                 "inflight_by_qos": dict(self._inflight_by_qos),
                 "waiting_by_qos": dict(self._waiting_by_qos),
                 "admitted_by_qos": dict(self._admitted_by_qos),

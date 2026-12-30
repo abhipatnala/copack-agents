@@ -620,6 +620,8 @@ def run_density_point(
     salt_scope: str = "agent",
     use_priority: bool = False,
     pacing_max_inflight: int = 0,
+    pacing_auto_engage: bool = False,
+    pacing_use_engine_metrics: bool = False,
     pacing_high_qos_reserve: int = 12,
     pacing_batch_max_wait_s: float = 25.0,
     pacing_cold_max_wait_s: float = 15.0,
@@ -730,6 +732,7 @@ def run_density_point(
             adaptive=True,
             batch_max_wait_s=pacing_batch_max_wait_s,
             cold_max_wait_s=pacing_cold_max_wait_s,
+            auto_engage=pacing_auto_engage,
         )
         if pacing_enabled
         else None
@@ -784,7 +787,11 @@ def run_density_point(
             post_resize_hook=coord.apply_memory_cap,
             sandbox_pressure_fn=_sb_pressure,
             vllm_base_url=base_url,
-            pacing_gate=pacing_gate,
+            pacing_gate=(
+                pacing_gate
+                if (pacing_gate is not None and ((not pacing_auto_engage) or pacing_use_engine_metrics))
+                else None
+            ),
         )
         elastic_orch.start(poll_interval_s=0.5)
 
@@ -814,12 +821,19 @@ def run_density_point(
             if tuner_stop.is_set():
                 break
             m = scrape_vllm_metrics(base_url, timeout_s=1.0)
-            # Feed identical adaptive engine pressure to QueuePacingGate even when elastic_orch is off
-            if pacing_gate is not None and elastic_orch is None:
+            # Feed identical adaptive engine pressure to QueuePacingGate when enabled
+            # (skipped in default auto_engage mode so pacing runs 100% engine-agnostically from HTTP streams)
+            if (
+                pacing_gate is not None
+                and elastic_orch is None
+                and ((not pacing_auto_engage) or pacing_use_engine_metrics)
+            ):
                 pacing_gate.observe_engine_pressure(
                     waiting_reqs=m.requests_waiting,
                     kv_usage_pct=m.kv_usage_pct,
                     kv_usage_is_ratio=False,
+                    running_reqs=m.requests_running,
+                    preemptions_total=m.preemptions_total,
                 )
             if phase_shm is not None:
                 gu = gpu_sampler.recent_gpu_util_avg(window=6)
@@ -962,19 +976,30 @@ def run_density_point(
                     timeout_s=remaining_s,
                 )
 
-            req_res = execute_with_unified_e2e_deadline(
-                e2e_deadline_s=e2e_deadline_s,
-                call_backend=_backend_call,
-                pacing_gate=pacing_gate,
-                agent_id=aid,
-                qos_class=qos,
-                warm_in_cpu_kv=(t > 0),
-                priority=base_pri if base_pri is not None else 0,
-                min_remaining_s=DEFAULT_MIN_REMAINING_S,
-                on_gate_admitted=_on_admitted,
-            )
+            try:
+                req_res = execute_with_unified_e2e_deadline(
+                    e2e_deadline_s=e2e_deadline_s,
+                    call_backend=_backend_call,
+                    pacing_gate=pacing_gate,
+                    agent_id=aid,
+                    qos_class=qos,
+                    warm_in_cpu_kv=(t > 0),
+                    priority=base_pri if base_pri is not None else 0,
+                    min_remaining_s=DEFAULT_MIN_REMAINING_S,
+                    on_gate_admitted=_on_admitted,
+                )
+            except TimeoutError:
+                if pacing_gate is not None and pacing_auto_engage:
+                    pacing_gate.observe_timeout("e2e_deadline_timeout")
+                raise
 
             _observe_ttft(aid, req_res.engine_ttft_ms / 1000.0, prompt_tokens=est_new_toks)
+            if pacing_gate is not None and pacing_auto_engage:
+                pacing_gate.observe_latency_ms(
+                    req_res.engine_ttft_ms,
+                    est_new_tokens=est_new_toks,
+                    total_turn_s=req_res.total_e2e_ms / 1000.0,
+                )
             with lock:
                 all_user_ttfts.append(req_res.user_ttft_ms)
                 all_engine_ttfts.append(req_res.engine_ttft_ms)
@@ -1021,6 +1046,7 @@ def run_density_point(
         )
 
     try:
+        logged_non_timeout_errs = 0
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, n_agents)) as pool:
             futs = [pool.submit(_run_agent, p) for p in profiles]
             for fut in concurrent.futures.as_completed(futs):
@@ -1031,6 +1057,12 @@ def run_density_point(
                         errors += 1
                         if is_deadline_timeout(exc):
                             deadline_timeouts += 1
+                        elif logged_non_timeout_errs < 3:
+                            logged_non_timeout_errs += 1
+                            print(
+                                f"[density-sweep] agent error ({config_label} N={n_agents}): {exc!r}",
+                                flush=True,
+                            )
 
         elapsed_s = time.monotonic() - t_run0
         tuner_stop.set()
@@ -1121,6 +1153,27 @@ def run_density_point(
             "gpu_util_avg_pct": round(float(gpu_stats.get("gpu_util_avg_pct", 0.0)), 1),
             **slo_flags,
         }
+        if pacing_gate is not None:
+            pstats = pacing_gate.stats()
+            point_tag = f"{config_label}_n{n_agents}_r{arrival_rate_per_s:g}"
+            print(
+                f"[density-sweep] pacing_gate({point_tag}): "
+                f"auto_engage={pstats['auto_engage']} engaged={pstats['engaged']} "
+                f"eff_max={pstats['effective_max_inflight']} c_sat={pstats['discovered_c_sat']} "
+                f"wm={pstats['healthy_inflight_watermark']} bypass={pstats['bypass_admissions']} "
+                f"engages={pstats['engage_transitions']} disengages={pstats['disengage_transitions']} "
+                f"reason={pstats['last_engage_reason']!r}",
+                flush=True,
+            )
+            if elastic_stats_json is not None:
+                try:
+                    p_dir = Path(elastic_stats_json).parent
+                    p_dir.mkdir(parents=True, exist_ok=True)
+                    (p_dir / f"pacing_{point_tag}.json").write_text(
+                        json.dumps(pstats, indent=2), encoding="utf-8"
+                    )
+                except OSError:
+                    pass
         return row
     finally:
         tuner_stop.set()
@@ -1164,6 +1217,16 @@ def build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--salt-scope", choices=("agent", "repo"), default="agent")
     ap.add_argument("--priority", action="store_true")
     ap.add_argument("--pacing-max-inflight", type=int, default=0)
+    ap.add_argument(
+        "--pacing-auto-engage",
+        action="store_true",
+        help="Start in 0-gate bypass and self-engage pacing only on observed degradation (engine-agnostic by default)",
+    )
+    ap.add_argument(
+        "--pacing-use-engine-metrics",
+        action="store_true",
+        help="Also feed backend /metrics queue/KV/preemption fast-path into auto-engage pacing gate",
+    )
     ap.add_argument("--pacing-high-qos-reserve", type=int, default=12)
     ap.add_argument("--pacing-batch-max-wait-s", type=float, default=25.0)
     ap.add_argument("--pacing-cold-max-wait-s", type=float, default=15.0)
@@ -1254,6 +1317,8 @@ def main(argv: list[str] | None = None) -> int:
             salt_scope=args.salt_scope,
             use_priority=args.priority,
             pacing_max_inflight=args.pacing_max_inflight,
+            pacing_auto_engage=args.pacing_auto_engage,
+            pacing_use_engine_metrics=args.pacing_use_engine_metrics,
             pacing_high_qos_reserve=args.pacing_high_qos_reserve,
             pacing_batch_max_wait_s=args.pacing_batch_max_wait_s,
             pacing_cold_max_wait_s=args.pacing_cold_max_wait_s,

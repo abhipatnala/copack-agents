@@ -68,9 +68,9 @@ case "$SWEEP_BLOCK" in
 esac
 
 case "$ONLY_CONFIG" in
-  ""|stock_vllm|stock_vllm_paced|static_50_50_paced|copack_v2_elastic|copack_v2_elastic_unpaced) ;;
+  ""|stock_vllm|stock_vllm_paced|static_50_50_paced|copack_v2_elastic|copack_v2_elastic_unpaced|copack_v2_elastic_autopace) ;;
   *)
-    echo "ERROR: --only must be one of: stock_vllm, stock_vllm_paced, static_50_50_paced, copack_v2_elastic, copack_v2_elastic_unpaced (got '$ONLY_CONFIG')" >&2
+    echo "ERROR: --only must be one of: stock_vllm, stock_vllm_paced, static_50_50_paced, copack_v2_elastic, copack_v2_elastic_unpaced, copack_v2_elastic_autopace (got '$ONLY_CONFIG')" >&2
     exit 2
     ;;
 esac
@@ -250,6 +250,16 @@ run_all_conditions() {
   run_condition "copack_v2_elastic_unpaced" "coloc_v24" "$VLLM_COPACK_ELASTIC_CMD" "$OUT_CSV" \
     --priority \
     --pacing-max-inflight 0 \
+    "${ELASTIC_ARGS[@]}" \
+    "${SWEEP_SELECTOR[@]}"
+
+  # 6. copack_v2_elastic_autopace: self-engaging engine-agnostic elastic pacing (starts in 0-gate
+  #    bypass, engages on latency-ratio / queue-ratio / KV / preemption / timeout degradation,
+  #    HIGH bypass + BATCH-first shedding, hysteresis disengage)
+  run_condition "copack_v2_elastic_autopace" "coloc_v24" "$VLLM_COPACK_ELASTIC_CMD" "$OUT_CSV" \
+    --priority \
+    "${PACING_ARGS[@]}" \
+    --pacing-auto-engage \
     "${ELASTIC_ARGS[@]}" \
     "${SWEEP_SELECTOR[@]}"
 }

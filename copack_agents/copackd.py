@@ -260,6 +260,8 @@ class CoPackDaemon:
         max_body_bytes: int = 32 * 1024 * 1024,
         max_http_workers: int = 256,
         metrics_poll_interval_s: float = 1.0,
+        pacing_auto_engage: bool = False,
+        pacing_max_inflight_kv_bytes: int = 0,
         backend_adapter: KVBackendAdapter | None = None,
         sandbox_driver: SandboxMemoryDriver | None = None,
     ) -> None:
@@ -307,6 +309,8 @@ class CoPackDaemon:
             adaptive=True,
             batch_max_wait_s=batch_max_wait_s,
             cold_max_wait_s=cold_max_wait_s,
+            auto_engage=pacing_auto_engage,
+            max_inflight_kv_bytes=pacing_max_inflight_kv_bytes,
         )
 
         self.sandbox_driver: SandboxMemoryDriver | None = sandbox_driver
@@ -484,6 +488,8 @@ class CoPackDaemon:
                     waiting_reqs=vm.requests_waiting,
                     kv_usage_pct=vm.kv_usage_pct,
                     kv_usage_is_ratio=False,
+                    running_reqs=vm.requests_running,
+                    preemptions_total=vm.preemptions_total,
                 )
             except Exception:
                 pass
@@ -763,12 +769,18 @@ class CoPackDaemon:
                 headers_sent = False
                 request_succeeded = False
                 try:
+                    est_kv_b = (
+                        total_toks * 131_072
+                        if daemon.pacing_gate.max_inflight_kv_bytes > 0
+                        else 0
+                    )
                     with daemon.pacing_gate.acquire(
                         agent_id=agent_id,
                         qos_class=qos,
                         warm_in_cpu_kv=warm,
                         priority=pri,
                         timeout_s=daemon.upstream_timeout_s,
+                        est_kv_bytes=est_kv_b,
                     ) as gate_wait_ms:
                         # Anchor post-gate VFT to original arrival `t_req0` so gate queuing
                         # NEVER penalizes the request's backend VFT deadline!
@@ -845,6 +857,8 @@ class CoPackDaemon:
                                     else (time.monotonic() - t_eng0)
                                 )
                                 request_succeeded = 200 <= resp.status < 400
+                                if resp.status in (429, 503):
+                                    daemon.pacing_gate.observe_timeout(f"http_{resp.status}")
                             else:
                                 data = resp.read()
                                 eng_ttft_s = time.monotonic() - t_eng0
@@ -861,6 +875,8 @@ class CoPackDaemon:
                                 self.end_headers()
                                 self.wfile.write(data)
                                 request_succeeded = 200 <= resp.status < 400
+                                if resp.status in (429, 503):
+                                    daemon.pacing_gate.observe_timeout(f"http_{resp.status}")
                         finally:
                             conn.close()
 
@@ -870,8 +886,12 @@ class CoPackDaemon:
                             eng_ttft_s,
                             prompt_tokens=est_new_toks,
                         )
-                        if daemon.backend.backend_name == "generic":
-                            daemon.pacing_gate.observe_latency_ms(eng_ttft_s * 1000.0)
+                        if daemon.backend.backend_name == "generic" or daemon.pacing_gate.auto_engage:
+                            daemon.pacing_gate.observe_latency_ms(
+                                eng_ttft_s * 1000.0,
+                                est_new_tokens=est_new_toks,
+                                total_turn_s=max(eng_ttft_s, time.monotonic() - t_req0),
+                            )
                         with daemon._lock:
                             if agent_id in daemon._sessions:
                                 daemon._sessions[agent_id]["turns"] += 1
@@ -879,6 +899,7 @@ class CoPackDaemon:
                                 daemon._sessions[agent_id]["last_prefix_fp"] = prefix_fp
                                 daemon._sessions[agent_id]["last_total_tokens"] = total_toks
                 except TimeoutError as exc:
+                    daemon.pacing_gate.observe_timeout("upstream_timeout")
                     with daemon._lock:
                         daemon._total_errors += 1
                     if not headers_sent:

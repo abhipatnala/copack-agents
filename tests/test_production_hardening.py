@@ -580,6 +580,164 @@ class TestPolicyPacingRebalancerHardeningC6C8(unittest.TestCase):
         self.assertEqual(gate.stats()["inflight_total"], 0)
         self.assertEqual(gate.stats()["waiting_by_qos"][QOS_NORMAL], 0)
 
+    def test_auto_engage_engine_agnostic_zero_gate_and_model_size_scaling(self) -> None:
+        """Pure engine-agnostic QueuePacingGate(auto_engage=True): ZERO observe_engine_pressure calls!
+        Verifies 0-gate bypass, affine token normalization (no warm-turn false trigger),
+        70B low-C_sat self-discovery, AIMD cooldown, HIGH bypass + BATCH shedding,
+        KV-byte t=0 burst guard, timeout trigger, and hysteresis disengage."""
+        # 1. Starts in 0-gate bypass: admits >max_inflight concurrently with ~0ms wait
+        gate = QueuePacingGate(
+            max_inflight=4,
+            auto_engage=True,
+            engage_ttft_ratio=3.0,
+            disengage_ttft_ratio=1.6,
+            engage_min_latency_samples=4,
+            engage_min_ttft_ms=500.0,
+            aimd_cooldown_s=1.5,
+            disengage_hold_s=0.05,
+        )
+        self.assertFalse(gate.stats()["engaged"])
+        self.assertEqual(gate.min_inflight, 2)  # auto-lowered from 16 for 32B/70B scaling
+
+        # Acquire 8 concurrent slots (> max_inflight=4) while unengaged -> zero blocking!
+        ctxs = [gate.acquire(f"ag_{i}", qos_class=QOS_NORMAL) for i in range(8)]
+        waits = [c.__enter__() for c in ctxs]
+        try:
+            self.assertEqual(gate.stats()["inflight_total"], 8)
+            self.assertEqual(gate.stats()["bypass_admissions"], 8)
+            self.assertTrue(all(w < 50.0 for w in waits))
+        finally:
+            for c in ctxs:
+                c.__exit__(None, None, None)
+
+        # 2. Affine token normalization: short warm turns (200 tok, 350ms) MUST NOT false-trigger
+        #    against long cold turns (4000 tok, 1200ms) on a healthy 7B model!
+        g_norm = QueuePacingGate(
+            max_inflight=48,
+            auto_engage=True,
+            engage_min_latency_samples=4,
+            engage_min_ttft_ms=500.0,
+        )
+        for _ in range(4):
+            g_norm.observe_latency_ms(1200.0, est_new_tokens=4000, total_turn_s=4.0)
+        for _ in range(8):
+            g_norm.observe_latency_ms(350.0, est_new_tokens=200, total_turn_s=1.5)
+        self.assertFalse(g_norm.stats()["engaged"], "Healthy short warm turns must not false-engage!")
+
+        # 3. 70B model profile (C_sat = 4): learns watermark ~4 purely from HTTP latency,
+        #    engages near C_sat=4 (not pinned at 16!), AIMD cooldown prevents instant collapse to 2!
+        g_70b = QueuePacingGate(
+            max_inflight=64,
+            auto_engage=True,
+            engage_ttft_ratio=3.0,
+            disengage_ttft_ratio=1.6,
+            engage_min_latency_samples=4,
+            engage_min_ttft_ms=500.0,
+            aimd_cooldown_s=5.0,
+            disengage_hold_s=0.04,
+        )
+        # Simulate 4 concurrent healthy 70B requests completing
+        holds = [g_70b.acquire(f"b70_{i}") for i in range(4)]
+        for h in holds:
+            h.__enter__()
+        try:
+            for _ in range(6):
+                g_70b.observe_latency_ms(4000.0, est_new_tokens=2000, total_turn_s=12.0)
+            self.assertFalse(g_70b.stats()["engaged"])
+            self.assertAlmostEqual(g_70b.stats()["healthy_inflight_watermark"], 4.0, delta=0.5)
+
+            # Congestion wave hits: 20 rapid high-latency completions (40s TTFT = 10x baseline!)
+            for _ in range(20):
+                g_70b.observe_latency_ms(40000.0, est_new_tokens=2000, total_turn_s=45.0)
+            st = g_70b.stats()
+            self.assertTrue(st["engaged"])
+            self.assertEqual(st["engage_transitions"], 1)
+            self.assertEqual(st["discovered_c_sat"], 4)
+            # AIMD cooldown (5s) MUST prevent those 20 stale completions from collapsing cap from 4 -> 2!
+            self.assertEqual(st["effective_max_inflight"], 4)
+            self.assertIn("latency_ratio:", st["last_engage_reason"])
+
+            # While engaged at 4/4 inflight:
+            #  - HIGH QoS bypasses with ~0ms wait!
+            with g_70b.acquire("urgent_hi", qos_class=QOS_HIGH, timeout_s=0.2) as hi_w:
+                self.assertLess(hi_w, 50.0)
+            #  - BATCH & NORMAL are gated (timeout immediately when full)
+            with self.assertRaises(TimeoutError):
+                with g_70b.acquire("bg_batch", qos_class=QOS_BATCH, timeout_s=0.02):
+                    pass
+        finally:
+            for h in holds:
+                h.__exit__(None, None, None)
+
+        # Hysteresis disengage: cool latency must hold for >= disengage_hold_s (0.04s)
+        for _ in range(25):
+            g_70b.observe_latency_ms(4000.0, est_new_tokens=2000, total_turn_s=12.0)
+        self.assertTrue(g_70b.stats()["engaged"], "Must not disengage before disengage_hold_s!")
+        time.sleep(0.06)
+        g_70b.observe_latency_ms(4000.0, est_new_tokens=2000, total_turn_s=12.0)
+        self.assertFalse(g_70b.stats()["engaged"])
+        self.assertEqual(g_70b.stats()["disengage_transitions"], 1)
+
+        # 4. Immediate engagement on observe_timeout() + proportional 75% BATCH shedding
+        g_to = QueuePacingGate(max_inflight=8, auto_engage=True, aimd_cooldown_s=1.0)
+        self.assertFalse(g_to.stats()["engaged"])
+        self.assertTrue(g_to.observe_timeout("upstream_503"))
+        self.assertTrue(g_to.stats()["engaged"])
+        self.assertEqual(g_to.stats()["last_engage_reason"], "upstream_503")
+        # eff_cap = round(0.85 * 8) = 7 -> BATCH cap = round(0.75 * 7) = 5 (< 7!)
+        eff_cap = g_to.stats()["effective_max_inflight"]
+        batch_cap = max(1, int(round(0.75 * eff_cap)))
+        self.assertLess(batch_cap, eff_cap)
+        b_holds = [g_to.acquire(f"n_{i}", qos_class=QOS_NORMAL) for i in range(batch_cap)]
+        for h in b_holds:
+            h.__enter__()
+        try:
+            # BATCH is shed at 75% cap while NORMAL still gets remaining slots!
+            with self.assertRaises(TimeoutError):
+                with g_to.acquire("batch_shed", qos_class=QOS_BATCH, timeout_s=0.02):
+                    pass
+            with g_to.acquire("norm_still_ok", qos_class=QOS_NORMAL, timeout_s=0.1) as nw:
+                self.assertLess(nw, 50.0)
+        finally:
+            for h in b_holds:
+                h.__exit__(None, None, None)
+
+        # 5. Atomic t=0 KV-byte burst guard (even while unengaged!)
+        gib = 1024**3
+        g_kv = QueuePacingGate(
+            max_inflight=64,
+            auto_engage=True,
+            max_inflight_kv_bytes=4 * gib,
+        )
+        with g_kv.acquire("big_1", qos_class=QOS_NORMAL, est_kv_bytes=3 * gib):
+            # Second 3 GiB NORMAL prompt would hit 6 GiB > 4 GiB -> gated!
+            with self.assertRaises(TimeoutError):
+                with g_kv.acquire("big_2", qos_class=QOS_NORMAL, est_kv_bytes=3 * gib, timeout_s=0.02):
+                    pass
+            # HIGH still bypasses even under KV-byte burst guard!
+            with g_kv.acquire("hi_kv", qos_class=QOS_HIGH, est_kv_bytes=3 * gib, timeout_s=0.1) as hw:
+                self.assertLess(hw, 50.0)
+        self.assertEqual(g_kv.stats()["inflight_kv_bytes"], 0)
+
+        # 6. Optional backend-pressure fast-path (preemption / KV / queue-ratio)
+        g_eng = QueuePacingGate(
+            max_inflight=64,
+            auto_engage=True,
+            disengage_hold_s=0.03,
+            aimd_cooldown_s=1.0,
+        )
+        g_eng.observe_engine_pressure(waiting_reqs=0, kv_usage_pct=50.0, running_reqs=10, preemptions_total=0)
+        self.assertFalse(g_eng.stats()["engaged"])
+        # Single preemption triggers immediate engagement anchored near running_reqs=10
+        g_eng.observe_engine_pressure(waiting_reqs=1, kv_usage_pct=60.0, running_reqs=10, preemptions_total=1)
+        self.assertTrue(g_eng.stats()["engaged"])
+        self.assertEqual(g_eng.stats()["last_engage_reason"], "preemption")
+        self.assertEqual(g_eng.stats()["discovered_c_sat"], 10)
+        g_eng.observe_engine_pressure(waiting_reqs=0, kv_usage_pct=40.0, running_reqs=8, preemptions_total=1)
+        time.sleep(0.05)
+        g_eng.observe_engine_pressure(waiting_reqs=0, kv_usage_pct=40.0, running_reqs=8, preemptions_total=1)
+        self.assertFalse(g_eng.stats()["engaged"])
+
     def test_c6_rebalancer_decouples_tier2_dram_from_gpu_hbm_and_enables_hot_evac(self) -> None:
         """With live Tier-2 peer at <5% DRAM fill, GPU HBM=90% MUST NOT steal sandbox RAM,
         and normal multi-agent burst shifts MUST preserve hot_evacuations > 0!"""

@@ -60,6 +60,7 @@ class VLLMMetricsSnapshot:
     kv_fetch_in_progress: float = 0.0
     requests_running: float = 0.0
     requests_waiting: float = 0.0
+    preemptions_total: float = 0.0
 
     @property
     def kv_usage_pct(self) -> float:
@@ -114,6 +115,8 @@ def scrape_vllm_metrics(base_url: str, timeout_s: float = 3.0) -> VLLMMetricsSna
             snap.requests_running += val
         elif metric == "vllm:num_requests_waiting" or metric.startswith("vllm:num_requests_waiting{"):
             snap.requests_waiting += val
+        elif metric.startswith("vllm:num_preemptions_total"):
+            snap.preemptions_total += val
     return snap
 
 
@@ -720,6 +723,8 @@ class ElasticMemoryOrchestrator:
                         waiting_reqs=vm.requests_waiting,
                         kv_usage_pct=vm.kv_usage_pct,
                         kv_usage_is_ratio=False,
+                        running_reqs=vm.requests_running,
+                        preemptions_total=vm.preemptions_total,
                     )
                 self.step(sb, vm)
             except Exception as exc:
