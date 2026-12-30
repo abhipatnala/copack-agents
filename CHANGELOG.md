@@ -2,6 +2,13 @@
 
 All notable changes to `copack-agents` are documented here.
 
+## [1.0.2] - 2026-12-30
+
+### Security & Hardening (`MCP01` Remediation)
+- **Strict daemon URL & redirect validation (`plugins/openclaw/copack-agents/src/core.ts`):** Added `validateCoPackUrl()` enforcing `new URL(...)` parsing, rejecting unsupported schemes and embedded URL credentials, restricting plaintext `http://` strictly to validated loopback hosts (`localhost`, `127.0.0.0/8`, `::1`), requiring `https://` for remote daemons, pinning request paths to the validated origin, and setting `redirect: "error"` on every `fetch(...)` call so credentials are never forwarded across redirects or downgraded to HTTP.
+- **Least-privilege credential separation (`copack_agents/runtime/copackd.py`, `copack_agents/cli.py`, `plugins/openclaw/copack-agents/src/core.ts`, `src/index.ts`):** Added `--control-token` / `controlToken` (`X-CoPack-Control-Token`) for routine control-plane telemetry, phase updates, and heavy-tool gating (strictly rejected with `403` for cross-session reaping), scoped `X-CoPack-Session-Token` per `(origin, sessionKey)` for self-reaping without requiring admin credentials, stripped all auth headers from `/health`, and restricted `adminToken` (`X-CoPack-Admin-Token`) strictly to explicit owner-authorized `copack_admin_reap_session` calls when `allowAdminReap: true`.
+- **Test suite cleanup & regression coverage:** Added `MCP01` transport, redirect-rejection, and credential-scope tests in `plugins/openclaw/tests/openclaw_plugins.test.ts` and `tests/test_openclaw_integration.py`, and removed brittle prose/comment meta-lint tests (`tests/test_prose_limits.py`, `tests/test_policy_names.py`, `tests/test_ci_workflow.py`).
+
 ## [1.0.1] - 2026-12-30
 
 ### Fixed

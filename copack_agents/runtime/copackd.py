@@ -10,9 +10,9 @@ Production hardening features:
   - Safe `idle_close_ttl_s = 300.0` default with in-flight request protection (prevents
     zombie `PHASE_ACTING` accumulation and `PhaseMapSHM` overflow).
   - HTTP/1.1 `Transfer-Encoding: chunked` request body decoding, `max_body_bytes` cap
-    (413 Payload Too Large), bounded worker thread pool, optional `admin_token` auth on
-    `/v1/copack/*` & `/metrics`, standalone pacing metrics loop, and graceful handler
-    drain before closing SHM on `stop()`.
+    (413 Payload Too Large), bounded worker thread pool, optional `control_token` /
+    `admin_token` auth separation on `/v1/copack/*` & `/metrics`, standalone pacing
+    metrics loop, and graceful handler drain before closing SHM on `stop()`.
 """
 
 from __future__ import annotations
@@ -430,6 +430,7 @@ class CoPackDaemon:
         upstream_timeout_s: float = 300.0,
         salt_scope: str = "agent",
         allow_client_prefix_scope: bool = False,
+        control_token: str | None = None,
         admin_token: str | None = None,
         max_body_bytes: int = 32 * 1024 * 1024,
         max_http_workers: int = 256,
@@ -449,6 +450,7 @@ class CoPackDaemon:
         self.idle_close_ttl_s = max(0.0, float(idle_close_ttl_s))
         self.salt_scope = (salt_scope or "agent").strip().lower()
         self.allow_client_prefix_scope = bool(allow_client_prefix_scope)
+        self.control_token = control_token if control_token else None
         self.admin_token = admin_token if admin_token else None
         self.max_body_bytes = max(1024, int(max_body_bytes))
         self.max_http_workers = max(8, int(max_http_workers))
@@ -818,13 +820,25 @@ class CoPackDaemon:
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                 del format, args
 
+            def _extract_bearer_token(self) -> str:
+                auth = self.headers.get("Authorization", "")
+                if auth.lower().startswith("bearer "):
+                    return auth[7:].strip()
+                return ""
+
+            def _extract_control_token(self) -> str:
+                tok = self.headers.get("X-CoPack-Control-Token", "")
+                return tok if tok else self._extract_bearer_token()
+
             def _extract_admin_token(self) -> str:
                 tok = self.headers.get("X-CoPack-Admin-Token", "")
-                if not tok:
-                    auth = self.headers.get("Authorization", "")
-                    if auth.lower().startswith("bearer "):
-                        tok = auth[7:].strip()
-                return tok
+                return tok if tok else self._extract_bearer_token()
+
+            def _has_valid_control_token(self) -> bool:
+                if daemon.control_token is None:
+                    return False
+                tok = self._extract_control_token()
+                return bool(tok and hmac.compare_digest(tok, daemon.control_token))
 
             def _has_valid_admin_token(self) -> bool:
                 if daemon.admin_token is None:
@@ -832,13 +846,13 @@ class CoPackDaemon:
                 tok = self._extract_admin_token()
                 return bool(tok and hmac.compare_digest(tok, daemon.admin_token))
 
-            def _check_admin_auth(self) -> bool:
-                if daemon.admin_token is None:
+            def _check_control_auth(self) -> bool:
+                if daemon.control_token is None and daemon.admin_token is None:
                     return True
-                if self._has_valid_admin_token():
+                if self._has_valid_control_token() or self._has_valid_admin_token():
                     return True
                 self.close_connection = True
-                self._send_json(401, {"error": "unauthorized: valid admin token required"})
+                self._send_json(401, {"error": "unauthorized: valid control or admin token required"})
                 return False
 
             def _authorize_agent_close(
@@ -851,9 +865,6 @@ class CoPackDaemon:
                 Returns `(allowed, caller_principal, invoking_session, reason)`.
                 Sends HTTP 400/401/403 and records an audit entry on denial.
                 """
-                if not self._check_admin_auth():
-                    return False, "unauthenticated", None, "admin_token_required"
-
                 caller_principal = (
                     self.headers.get("X-CoPack-Caller-Principal") or ""
                 ).strip() or "unspecified"
@@ -878,29 +889,45 @@ class CoPackDaemon:
                     self._send_json(400, {"error": "target agent_id is required"})
                     return False, caller_principal, None, "missing_target_session"
 
-                # If a session-scoped HMAC token is presented, it MUST match target_id.
-                if session_tok and not daemon.verify_session_token(target_id, session_tok):
-                    daemon.record_close_audit(
-                        caller_principal=caller_principal,
-                        invoking_session=str(raw_caller_hdr or caller_body or "") or None,
-                        target_session=target_id,
-                        authorized=False,
-                        reason="session_token_mismatch",
-                        result="denied_403",
-                    )
-                    self._send_json(
-                        403,
-                        {
-                            "error": "forbidden: session token does not match target session",
-                            "code": "session_token_mismatch",
-                        },
-                    )
-                    return False, caller_principal, None, "session_token_mismatch"
+                # Verify session-scoped HMAC proof whenever presented.
+                valid_self_session_token = False
+                if session_tok:
+                    if not daemon.verify_session_token(target_id, session_tok):
+                        daemon.record_close_audit(
+                            caller_principal=caller_principal,
+                            invoking_session=str(raw_caller_hdr or caller_body or "") or None,
+                            target_session=target_id,
+                            authorized=False,
+                            reason="session_token_mismatch",
+                            result="denied_403",
+                        )
+                        self._send_json(
+                            403,
+                            {
+                                "error": "forbidden: session token does not match target session",
+                                "code": "session_token_mismatch",
+                            },
+                        )
+                        return False, caller_principal, None, "session_token_mismatch"
+                    valid_self_session_token = True
 
-                if raw_caller_hdr is not None or caller_body is not None:
-                    invoking = str(
-                        raw_caller_hdr if raw_caller_hdr is not None else caller_body
-                    ).strip()
+                # Require routine control/admin auth unless caller holds a valid
+                # session-scoped HMAC proof bound strictly to target_id for self-reap.
+                has_caller_field = raw_caller_hdr is not None or caller_body is not None
+                invoking_preview = (
+                    str(raw_caller_hdr if raw_caller_hdr is not None else caller_body).strip()
+                    if has_caller_field
+                    else None
+                )
+                is_verified_self_session = (
+                    valid_self_session_token
+                    and (invoking_preview is None or invoking_preview == target_id)
+                )
+                if not is_verified_self_session and not self._check_control_auth():
+                    return False, "unauthenticated", invoking_preview, "control_or_admin_token_required"
+
+                if has_caller_field:
+                    invoking = invoking_preview or ""
                     if not invoking or invoking.lower() in ("unknown", "anonymous", "none", "null"):
                         daemon.record_close_audit(
                             caller_principal=caller_principal,
@@ -1033,7 +1060,7 @@ class CoPackDaemon:
             def do_GET(self) -> None:  # noqa: N802
                 path = urllib.parse.urlparse(self.path).path
                 if path == "/v1/copack/status":
-                    if not self._check_admin_auth():
+                    if not self._check_control_auth():
                         return
                     self._send_json(200, daemon.status_snapshot())
                     return
@@ -1042,7 +1069,7 @@ class CoPackDaemon:
                     self._send_json(200 if ok else 503, {"ok": ok, "backend": daemon.backend.backend_name})
                     return
                 if path == "/metrics":
-                    if not self._check_admin_auth():
+                    if not self._check_control_auth():
                         return
                     self._forward_simple_get(self.path)
                     return
@@ -1077,7 +1104,7 @@ class CoPackDaemon:
 
                 # Control API: POST /v1/copack/tools/acquire
                 if path == "/v1/copack/tools/acquire":
-                    if not self._check_admin_auth():
+                    if not self._check_control_auth():
                         return
                     try:
                         raw = self._read_body()
@@ -1131,7 +1158,7 @@ class CoPackDaemon:
 
                 # Control API: POST /v1/copack/tools/release
                 if path == "/v1/copack/tools/release":
-                    if not self._check_admin_auth():
+                    if not self._check_control_auth():
                         return
                     try:
                         raw = self._read_body()
@@ -1202,8 +1229,6 @@ class CoPackDaemon:
 
                 # Control API: POST /v1/copack/agents/<id>/phase
                 if path.startswith("/v1/copack/agents/") and path.endswith("/phase"):
-                    if not self._check_admin_auth():
-                        return
                     aid = urllib.parse.unquote(
                         path[len("/v1/copack/agents/") : -len("/phase")].strip("/")
                     )
@@ -1233,6 +1258,8 @@ class CoPackDaemon:
                             result="closed",
                         )
                         self._send_json(200, {"ok": True, "closed": True, "agent_id": aid})
+                        return
+                    if not self._check_control_auth():
                         return
                     daemon.set_agent_phase(
                         agent_id=aid,

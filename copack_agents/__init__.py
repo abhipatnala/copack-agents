@@ -20,7 +20,7 @@ from typing import Any
 
 from copack_agents.common.compat import install_legacy_module_aliases, resolve_legacy_attr
 
-__version__ = "1.0.1"
+__version__ = "1.0.2"
 
 _LEGACY_MODULE_MAP: dict[str, str] = {
     "copack_agents.budget_shm": "copack_agents.ipc.budget_shm",

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "copack-agents"
-version = "1.0.1"
+version = "1.0.2"
 description = "Elastic unified-memory KV-sandbox coordinator, phase-aware slab pool, and QoS admission proxy for co-located AI agents and local LLMs"
 readme = "README.md"
 license = { text = "Apache-2.0" }

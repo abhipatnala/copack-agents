@@ -286,11 +286,81 @@ export function classifyOpenClawSession(
 
                                      
                     
+                                                                                                              
+                        
+                                                                                                                             
                       
                             
                      
                           
  
+
+                                     
+                  
+                 
+                               
+                      
+ 
+
+const IPV4_LOOPBACK_RE = /^127(?:\.(?:25[0-5]|2[0-4]\d|1?\d?\d)){3}$/;
+
+/**
+ * Returns true strictly for validated loopback hostnames/addresses
+ * (`localhost`, `127.0.0.0/8`, `::1`, `[::1]`).
+ */
+export function isLoopbackHost(hostname        )          {
+  const lower = hostname.trim().toLowerCase();
+  if (!lower) return false;
+  if (lower === "localhost" || lower === "::1" || lower === "[::1]") {
+    return true;
+  }
+  return IPV4_LOOPBACK_RE.test(lower);
+}
+
+/**
+ * Strictly validate and normalize the configured CoPack daemon URL:
+ *   - Only `http:` and `https:` schemes are accepted.
+ *   - Embedded URL credentials (`user:pass@`), query strings, and fragments are rejected.
+ *   - Plaintext `http:` is permitted ONLY for explicitly validated loopback destinations.
+ *   - Remote (non-loopback) destinations MUST use `https:`.
+ */
+export function validateCoPackUrl(rawUrl        )                     {
+  if (typeof rawUrl !== "string" || !rawUrl.trim()) {
+    throw new Error("CoPackClient: copackUrl must be a non-empty URL string");
+  }
+  let parsed     ;
+  try {
+    parsed = new URL(rawUrl.trim());
+  } catch {
+    throw new Error(`CoPackClient: invalid copackUrl (${rawUrl})`);
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error(
+      `CoPackClient: unsupported copackUrl scheme '${parsed.protocol}' (only http: on loopback or https: are allowed)`,
+    );
+  }
+  if (parsed.username || parsed.password) {
+    throw new Error("CoPackClient: copackUrl must not contain embedded userinfo credentials");
+  }
+  if (parsed.search || parsed.hash) {
+    throw new Error("CoPackClient: copackUrl must not contain query parameters or fragments");
+  }
+  const loopback = isLoopbackHost(parsed.hostname);
+  if (parsed.protocol === "http:" && !loopback) {
+    throw new Error(
+      `CoPackClient: plaintext http:// is permitted only for loopback hosts; use https:// for remote host '${parsed.hostname}'`,
+    );
+  }
+  const cleanPath = parsed.pathname.replace(/\/+$/, "");
+  return {
+    baseUrl: `${parsed.origin}${cleanPath}`,
+    origin: parsed.origin,
+    protocol: parsed.protocol,
+    isLoopback: loopback,
+  };
+}
+
+                                                                       
 
                                     
                    
@@ -309,6 +379,10 @@ export function classifyOpenClawSession(
 
 export class CoPackClient {
            baseUrl        ;
+           origin        ;
+           protocol                    ;
+           isLoopback         ;
+           controlToken         ;
            adminToken         ;
            requestTimeoutMs        ;
            failOpen         ;
@@ -316,22 +390,47 @@ export class CoPackClient {
                    sessionTokens = new Map                ();
 
   constructor(cfg                    ) {
-    this.baseUrl = cfg.copackUrl.replace(/\/+$/, "");
-    this.adminToken = cfg.adminToken;
+    const validated = validateCoPackUrl(cfg.copackUrl);
+    this.baseUrl = validated.baseUrl;
+    this.origin = validated.origin;
+    this.protocol = validated.protocol;
+    this.isLoopback = validated.isLoopback;
+    this.controlToken = cfg.controlToken?.trim() || undefined;
+    this.adminToken = cfg.adminToken?.trim() || undefined;
     this.requestTimeoutMs = Math.max(250, cfg.requestTimeoutMs ?? 2500);
     this.failOpen = cfg.failOpen ?? true;
     this.logger = cfg.logger;
   }
 
+          sessionTokenKey(agentId        )         {
+    return `${this.origin}::${agentId}`;
+  }
+
+          resolveTargetUrl(path        )         {
+    if (!path.startsWith("/") || path.startsWith("//")) {
+      throw new Error(`CoPackClient: invalid relative request path '${path}'`);
+    }
+    const target = new URL(`${this.baseUrl}${path}`);
+    if (target.origin !== this.origin || target.protocol !== this.protocol) {
+      throw new Error(
+        `CoPackClient: resolved URL origin mismatch (expected ${this.origin}, got ${target.origin})`,
+      );
+    }
+    return target.toString();
+  }
+
           buildHeaders(
     hasJsonBody         ,
+    authScope                 ,
     extraHeaders                         ,
   )                         {
     const headers                         = {};
     if (hasJsonBody) {
       headers["Content-Type"] = "application/json";
     }
-    if (this.adminToken) {
+    if ((authScope === "control" || authScope === "session") && this.controlToken) {
+      headers["X-CoPack-Control-Token"] = this.controlToken;
+    } else if (authScope === "admin" && this.adminToken) {
       headers["X-CoPack-Admin-Token"] = this.adminToken;
     }
     if (extraHeaders) {
@@ -348,19 +447,25 @@ export class CoPackClient {
     body                          ,
     timeoutMs         ,
     extraHeaders                         ,
+    authScope                  = "control",
   )                                                           {
+    const targetUrl = this.resolveTargetUrl(path);
     const controller = new AbortController();
     const timer = setTimeout(
       () => controller.abort(),
       Math.max(250, timeoutMs ?? this.requestTimeoutMs),
     );
     try {
-      const resp = await fetch(`${this.baseUrl}${path}`, {
+      const resp = await fetch(targetUrl, {
         method,
-        headers: this.buildHeaders(body !== undefined, extraHeaders),
+        headers: this.buildHeaders(body !== undefined, authScope, extraHeaders),
         body: body !== undefined ? JSON.stringify(body) : undefined,
+        redirect: "error",
         signal: controller.signal,
       });
+      if (resp.redirected || (resp.status >= 300 && resp.status < 400)) {
+        throw new Error(`CoPackClient: unexpected HTTP redirect (${resp.status}) blocked`);
+      }
       const text = await resp.text();
       let parsed           = null;
       if (text) {
@@ -405,10 +510,13 @@ export class CoPackClient {
       "POST",
       `/v1/copack/agents/${encodeURIComponent(agentId)}/phase`,
       payload,
+      undefined,
+      undefined,
+      "control",
     );
     const tok = res.data?.session_token;
     if (res.ok && typeof tok === "string" && tok.length > 0) {
-      this.sessionTokens.set(agentId, tok);
+      this.sessionTokens.set(this.sessionTokenKey(agentId), tok);
     }
     return res.ok;
   }
@@ -428,6 +536,7 @@ export class CoPackClient {
     if (opts.callerPrincipal) {
       extra["X-CoPack-Caller-Principal"] = opts.callerPrincipal;
     }
+    let authScope                  = "session";
     if (opts.adminCrossSession) {
       if (!this.adminToken || !this.adminToken.trim()) {
         return {
@@ -438,8 +547,9 @@ export class CoPackClient {
         };
       }
       extra["X-CoPack-Admin-Action"] = "cross-session-reap";
+      authScope = "admin";
     } else {
-      const sessTok = this.sessionTokens.get(agentId);
+      const sessTok = this.sessionTokens.get(this.sessionTokenKey(agentId));
       if (sessTok) {
         extra["X-CoPack-Session-Token"] = sessTok;
       }
@@ -450,9 +560,10 @@ export class CoPackClient {
       undefined,
       undefined,
       extra,
+      authScope,
     );
     if (res.ok) {
-      this.sessionTokens.delete(agentId);
+      this.sessionTokens.delete(this.sessionTokenKey(agentId));
     }
     return {
       ok: res.ok,
@@ -571,12 +682,23 @@ export class CoPackClient {
     const res = await this.requestJson                         (
       "GET",
       "/v1/copack/status",
+      undefined,
+      undefined,
+      undefined,
+      "control",
     );
     return res.ok ? res.data : null;
   }
 
   async getHealth()                                          {
-    const res = await this.requestJson                         ("GET", "/health");
+    const res = await this.requestJson                         (
+      "GET",
+      "/health",
+      undefined,
+      undefined,
+      undefined,
+      "none",
+    );
     return res.data;
   }
 }

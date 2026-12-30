@@ -289,9 +289,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Prefix isolation scope for cache_salt derivation (default: agent)",
     )
     p_srv.add_argument(
+        "--control-token",
+        default=None,
+        help="Optional routine control-plane token (X-CoPack-Control-Token) protecting /v1/copack/* and /metrics without granting cross-session admin reap",
+    )
+    p_srv.add_argument(
         "--admin-token",
         default=None,
-        help="Optional bearer/header token protecting /v1/copack/* and /metrics",
+        help="Optional privileged admin token (X-CoPack-Admin-Token) required for cross-session admin reap (also satisfies control-plane auth if --control-token is unset)",
     )
     p_srv.add_argument(
         "--max-body-mb",
@@ -433,6 +438,7 @@ def main(argv: list[str] | None = None) -> int:
             heavy_tool_high_reserve=args.heavy_tool_high_reserve,
             idle_close_ttl_s=args.idle_close_ttl_s,
             salt_scope=args.salt_scope,
+            control_token=args.control_token,
             admin_token=args.admin_token,
             max_body_bytes=max(1, args.max_body_mb) * 1024 * 1024,
         )

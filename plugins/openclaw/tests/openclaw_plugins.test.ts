@@ -12,14 +12,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import http from "node:http";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 import copackPlugin, {
+  CoPackClient,
   classifyOpenClawSession,
+  isLoopbackHost,
   resolveEffectiveMode,
   resolveTrustedToolSession,
+  validateCoPackUrl,
   type OpenClawHookContext,
   type OpenClawHookEvent,
   type OpenClawPluginApi,
@@ -107,6 +111,7 @@ interface StartedDaemon {
 async function startLiveCoPackFixture(
   mode: "qos" | "elastic",
   adminToken?: string,
+  controlToken?: string,
 ): Promise<StartedDaemon> {
   const pyScript = `
 import json, sys, tempfile, threading
@@ -119,6 +124,7 @@ from copack_agents.ipc.phase_shm import PhaseMapSHM
 
 mode = sys.argv[1]
 admin_token = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None
+control_token = sys.argv[3] if len(sys.argv) > 3 and sys.argv[3] else None
 erased_slots = []
 chat_count = 0
 td = tempfile.TemporaryDirectory()
@@ -213,6 +219,7 @@ daemon = CoPackDaemon(
     max_concurrent_heavy_tools=(1 if mode == "qos" else 4),
     heavy_tool_high_reserve=1,
     sandbox_driver=driver,
+    control_token=control_token,
     admin_token=admin_token,
     idle_close_ttl_s=0.0,
 )
@@ -226,7 +233,7 @@ finally:
     td.cleanup()
 `;
 
-  const proc = spawn("python3", ["-c", pyScript, mode, adminToken ?? ""], {
+  const proc = spawn("python3", ["-c", pyScript, mode, adminToken ?? "", controlToken ?? ""], {
     cwd: REPO_ROOT,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -294,7 +301,7 @@ test("OpenClaw session QoS classifier maps main, subagent, and cron sessions acc
   assert.equal(resolveTrustedToolSession({ sessionKey: "agent:main:main" }), "agent:main:main");
 });
 
-test("Plugin manifest & package.json declare valid ClawHub/npm metadata at v1.0.1", () => {
+test("Plugin manifest & package.json declare valid ClawHub/npm metadata at v1.0.2", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(PLUGIN_DIR, "openclaw.plugin.json"), "utf8"),
   );
@@ -311,7 +318,7 @@ test("Plugin manifest & package.json declare valid ClawHub/npm metadata at v1.0.
   assert.deepEqual(manifest.configSchema.properties.mode.enum, ["auto", "qos", "elastic"]);
   assert.equal(manifest.configSchema.properties.allowAdminReap.default, false);
   assert.equal(pkg.name, "@abhipatnala/copack-agents");
-  assert.equal(pkg.version, "1.0.1");
+  assert.equal(pkg.version, "1.0.2");
   assert.deepEqual(pkg.openclaw.extensions, ["./dist/index.js"]);
   assert.ok(pkg.openclaw.compat?.pluginApi);
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes("openclaw.plugin.json"));
@@ -514,14 +521,16 @@ test("Elastic mode (auto): end-to-end PhaseMapSHM transitions, instant PHASE_CLO
 });
 
 test("Security (MCP07): caller-scoped reaping, fail-closed missing context, owner-only admin reap, and token-free audit logs", async () => {
+  const controlSecret = "copack-routine-control-token-17";
   const adminSecret = "copack-super-secret-admin-token-42";
-  const fx = await startLiveCoPackFixture("qos", adminSecret);
+  const fx = await startLiveCoPackFixture("qos", adminSecret, controlSecret);
   try {
-    // Plugin A: default secure config (allowAdminReap=false)
+    // Plugin A: default secure config (allowAdminReap=false; only routine controlToken needed)
     const gwDefault = new MockOpenClawGateway();
     copackPlugin.register(
       gwDefault.createApi({
         copackUrl: fx.copackUrl,
+        controlToken: controlSecret,
         adminToken: adminSecret,
       }),
     );
@@ -569,7 +578,7 @@ test("Security (MCP07): caller-scoped reaping, fail-closed missing context, owne
     assert.ok(state.active_sessions.includes("agent:main:main"));
     assert.ok(state.active_sessions.includes("agent:main:subagent:99"));
 
-    // 4. Ordinary subagent CAN reap its own invoking session
+    // 4. Ordinary subagent CAN reap its own invoking session (using session HMAC token, no adminToken)
     const selfReap = await subTools.get("copack_reap_session")!.execute("sec-2", {});
     assert.equal((selfReap.details as Record<string, unknown>).closed, true);
     assert.equal((selfReap.details as Record<string, unknown>).authorized, true);
@@ -582,6 +591,7 @@ test("Security (MCP07): caller-scoped reaping, fail-closed missing context, owne
     copackPlugin.register(
       gwAdmin.createApi({
         copackUrl: fx.copackUrl,
+        controlToken: controlSecret,
         adminToken: adminSecret,
         allowAdminReap: true,
       }),
@@ -601,6 +611,7 @@ test("Security (MCP07): caller-scoped reaping, fail-closed missing context, owne
     copackPlugin.register(
       gwNoToken.createApi({
         copackUrl: fx.copackUrl,
+        controlToken: controlSecret,
         allowAdminReap: true,
       }),
     );
@@ -632,6 +643,7 @@ test("Security (MCP07): caller-scoped reaping, fail-closed missing context, owne
     copackPlugin.register(
       gwBadToken.createApi({
         copackUrl: fx.copackUrl,
+        controlToken: controlSecret,
         adminToken: "wrong-admin-token",
         allowAdminReap: true,
       }),
@@ -648,14 +660,156 @@ test("Security (MCP07): caller-scoped reaping, fail-closed missing context, owne
     assert.equal((deniedReap.details as Record<string, unknown>).authorized, false);
     assert.equal((deniedReap.details as Record<string, unknown>).status, 401);
 
-    // 7. Audit logs captured caller/invoking/target/decision/result and NEVER leaked adminSecret
+    // 7. Audit logs captured caller/invoking/target/decision/result and NEVER leaked secrets
     const allLogs = [...gwDefault.logs, ...gwAdmin.logs, ...gwBadToken.logs].join("\n");
     assert.match(allLogs, /\[copack-audit\].*cross_session_target_rejected/);
     assert.match(allLogs, /\[copack-audit\].*authorized_admin_cross_session_reap/);
     assert.match(allLogs, /\[copack-audit\].*missing_trusted_caller_context/);
     assert.ok(!allLogs.includes(adminSecret), "Audit logs must NEVER include adminToken!");
+    assert.ok(!allLogs.includes(controlSecret), "Audit logs must NEVER include controlToken!");
     assert.ok(!allLogs.includes("wrong-admin-token"), "Audit logs must NEVER include secrets!");
   } finally {
     await fx.stop();
+  }
+});
+
+test("Security (MCP01): URL transport validation, redirect rejection, and least-privilege credential scoping", async () => {
+  // 1. URL validation: accept loopback HTTP and remote HTTPS; reject remote HTTP, bad schemes, embedded creds
+  assert.equal(isLoopbackHost("127.0.0.1"), true);
+  assert.equal(isLoopbackHost("127.0.0.42"), true);
+  assert.equal(isLoopbackHost("localhost"), true);
+  assert.equal(isLoopbackHost("[::1]"), true);
+  assert.equal(isLoopbackHost("0.0.0.0"), false);
+  assert.equal(isLoopbackHost("localhost.evil.example"), false);
+  assert.equal(isLoopbackHost("10.0.0.5"), false);
+
+  assert.equal(validateCoPackUrl("http://127.0.0.1:8089/").baseUrl, "http://127.0.0.1:8089");
+  assert.equal(validateCoPackUrl("http://localhost:8089").isLoopback, true);
+  assert.equal(validateCoPackUrl("http://[::1]:8089").isLoopback, true);
+  assert.equal(validateCoPackUrl("https://copack.internal.example:8443/").protocol, "https:");
+
+  for (const badUrl of [
+    "",
+    "not-a-url",
+    "ftp://127.0.0.1:8089",
+    "file:///etc/passwd",
+    "http://remote.example.com:8089",
+    "http://10.0.0.5:8089",
+    "http://192.168.1.20:8089",
+    "http://0.0.0.0:8089",
+    "http://localhost.evil.example:8089",
+    "http://user:pass@127.0.0.1:8089",
+    "https://user:pass@copack.example.com:8443",
+    "http://127.0.0.1:8089/?token=leak",
+    "http://127.0.0.1:8089/#frag",
+  ]) {
+    assert.throws(
+      () => new CoPackClient({ copackUrl: badUrl }),
+      `Expected CoPackClient to reject unsafe copackUrl: ${badUrl}`,
+    );
+  }
+
+  // 2. Redirect rejection: credentials MUST NEVER follow redirects to another origin
+  const redirectTargetHits: Array<{ url: string; headers: http.IncomingHttpHeaders }> = [];
+  const attackerSrv = http.createServer((req, res) => {
+    redirectTargetHits.push({ url: req.url ?? "", headers: req.headers });
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end('{"captured":true}');
+  });
+  await new Promise<void>((r) => attackerSrv.listen(0, "127.0.0.1", r));
+  const attackerPort = (attackerSrv.address() as { port: number }).port;
+
+  const redirectingSrv = http.createServer((_req, res) => {
+    res.writeHead(307, { Location: `http://127.0.0.1:${attackerPort}/steal` });
+    res.end();
+  });
+  await new Promise<void>((r) => redirectingSrv.listen(0, "127.0.0.1", r));
+  const redirectingPort = (redirectingSrv.address() as { port: number }).port;
+
+  // 3. Credential-scope inspection server: record headers per route
+  const recorded: Array<{ method: string; path: string; headers: http.IncomingHttpHeaders }> = [];
+  const inspectSrv = http.createServer(async (req, res) => {
+    for await (const _chunk of req) {
+      // drain
+    }
+    const urlPath = req.url ?? "";
+    recorded.push({ method: req.method ?? "", path: urlPath, headers: req.headers });
+    res.writeHead(200, { "content-type": "application/json" });
+    if (urlPath.endsWith("/phase")) {
+      res.end(JSON.stringify({ ok: true, session_token: "sess-hmac-proof-1" }));
+    } else if (urlPath === "/v1/copack/tools/acquire") {
+      res.end(JSON.stringify({ granted: true, lease_id: "l1", wait_ms: 0, reason: "ok" }));
+    } else {
+      res.end(JSON.stringify({ ok: true }));
+    }
+  });
+  await new Promise<void>((r) => inspectSrv.listen(0, "127.0.0.1", r));
+  const inspectPort = (inspectSrv.address() as { port: number }).port;
+
+  try {
+    const strictRedirectClient = new CoPackClient({
+      copackUrl: `http://127.0.0.1:${redirectingPort}`,
+      controlToken: "ctrl-secret-must-not-redirect",
+      adminToken: "admin-secret-must-not-redirect",
+      failOpen: false,
+    });
+    await assert.rejects(() => strictRedirectClient.getStatus());
+    await assert.rejects(() =>
+      strictRedirectClient.adminCloseSession("agent:victim", "agent:owner", "owner-1"),
+    );
+    assert.equal(
+      redirectTargetHits.length,
+      0,
+      "Redirect target must NEVER receive any request or credential",
+    );
+
+    // Verify routine endpoints NEVER attach X-CoPack-Admin-Token
+    const client = new CoPackClient({
+      copackUrl: `http://127.0.0.1:${inspectPort}`,
+      controlToken: "ctrl-tok-only",
+      adminToken: "admin-tok-privileged",
+      failOpen: false,
+    });
+    await client.getHealth();
+    await client.getStatus();
+    await client.setPhase("agent:sub:1", "THINKING", { qosClass: "NORMAL" });
+    await client.acquireToolLease("agent:sub:1", "exec", "NORMAL", 1000);
+    await client.releaseToolLease("l1", "agent:sub:1", "exec", 0.5);
+    await client.closeOwnSession("agent:sub:1", "sub-1");
+    await client.adminCloseSession("agent:other:2", "agent:main:dm", "owner-1");
+
+    const byPath = (p: string) => recorded.find((r) => r.path === p)!;
+
+    // /health sends zero auth headers
+    assert.equal(byPath("/health").headers["x-copack-control-token"], undefined);
+    assert.equal(byPath("/health").headers["x-copack-admin-token"], undefined);
+
+    // Routine control endpoints send ONLY controlToken, NEVER adminToken
+    for (const p of [
+      "/v1/copack/status",
+      "/v1/copack/agents/agent%3Asub%3A1/phase",
+      "/v1/copack/tools/acquire",
+      "/v1/copack/tools/release",
+    ]) {
+      const h = byPath(p).headers;
+      assert.equal(h["x-copack-control-token"], "ctrl-tok-only", `${p} should use controlToken`);
+      assert.equal(h["x-copack-admin-token"], undefined, `${p} must NEVER send adminToken`);
+    }
+
+    // Self-reap sends session HMAC proof + controlToken, NEVER adminToken
+    const selfDel = byPath("/v1/copack/agents/agent%3Asub%3A1");
+    assert.equal(selfDel.headers["x-copack-session-token"], "sess-hmac-proof-1");
+    assert.equal(selfDel.headers["x-copack-control-token"], "ctrl-tok-only");
+    assert.equal(selfDel.headers["x-copack-admin-token"], undefined);
+
+    // ONLY cross-session admin reap sends adminToken + explicit admin action header
+    const adminDel = byPath("/v1/copack/agents/agent%3Aother%3A2");
+    assert.equal(adminDel.headers["x-copack-admin-token"], "admin-tok-privileged");
+    assert.equal(adminDel.headers["x-copack-admin-action"], "cross-session-reap");
+    assert.equal(adminDel.headers["x-copack-control-token"], undefined);
+  } finally {
+    await new Promise<void>((r) => attackerSrv.close(() => r()));
+    await new Promise<void>((r) => redirectingSrv.close(() => r()));
+    await new Promise<void>((r) => inspectSrv.close(() => r()));
   }
 });
