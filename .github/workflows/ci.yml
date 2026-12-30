@@ -70,3 +70,20 @@ jobs:
         run: |
           python3 paper-v0.0.1/generate_figures.py
           python3 paper-v0.0.2/generate_figures.py
+
+  openclaw-plugins:
+    name: OpenClaw plugins (Node 24 E2E against live copackd)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - name: Install copack-agents (editable, zero deps)
+        run: pip install --no-deps -e .
+      - name: Run OpenClaw plugin end-to-end tests (laptop & dgx-spark)
+        run: node --test plugins/openclaw/tests/openclaw_plugins.test.ts

@@ -631,7 +631,7 @@ class TestSloFlagsAndNMaxSummary(unittest.TestCase):
 class TestSparkSweepScriptDryRun(unittest.TestCase):
     def _parse_dry_run(self, extra_args: list[str]) -> dict[str, dict[str, Any]]:
         repo_root = Path(__file__).resolve().parents[1]
-        script = repo_root / "scripts" / "run_density_sweep_spark.sh"
+        script = repo_root / "scripts" / "spark" / "run_density_sweep_spark.sh"
         self.assertTrue(script.exists())
 
         dry = subprocess.run(
@@ -645,7 +645,7 @@ class TestSparkSweepScriptDryRun(unittest.TestCase):
 
         dry_lines = [line[len("DRY-RUN:"):].strip() for line in dry.stdout.splitlines() if line.startswith("DRY-RUN:")]
         parser = sds.build_parser()
-        ctl_script = (repo_root / "scripts" / "spark_vllm_ctl.py").read_text(encoding="utf-8")
+        ctl_script = (repo_root / "scripts" / "spark" / "spark_vllm_ctl.py").read_text(encoding="utf-8")
 
         parsed_by_block: dict[str, dict[str, Any]] = {"closed": {}, "poisson": {}}
         for line in dry_lines:
@@ -679,7 +679,7 @@ class TestSparkSweepScriptDryRun(unittest.TestCase):
 
     def test_script_syntax_and_dry_run_all_six_configs(self) -> None:
         repo_root = Path(__file__).resolve().parents[1]
-        script = repo_root / "scripts" / "run_density_sweep_spark.sh"
+        script = repo_root / "scripts" / "spark" / "run_density_sweep_spark.sh"
         syn = subprocess.run(["bash", "-n", str(script)], capture_output=True, text=True, check=False)
         self.assertEqual(syn.returncode, 0, msg=syn.stderr)
 
@@ -770,7 +770,7 @@ class TestSparkSweepScriptDryRun(unittest.TestCase):
         self.assertTrue(parsed_auto["poisson"]["copack_v2_elastic_autopace"].pacing_auto_engage)
 
         repo_root = Path(__file__).resolve().parents[1]
-        script = repo_root / "scripts" / "run_density_sweep_spark.sh"
+        script = repo_root / "scripts" / "spark" / "run_density_sweep_spark.sh"
         bad = subprocess.run(
             ["bash", str(script), "--only", "nonexistent_config", "--dry-run"],
             cwd=str(repo_root),

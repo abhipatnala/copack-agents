@@ -9,7 +9,7 @@
 
 ![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](docs/assets/ram_breathing.gif)
 
-*Live NVIDIA DGX Spark (`GB10`) trace ([`e3_m2m3_full_trace.csv`](results/paper2_dgx_spark/traces/e3_m2m3_full_trace.csv)): inside one fixed `20 GiB` elastic host pool, RAM moves bidirectionally (`3 ↔ 17 GiB`) across an LLM wave, an 80-sandbox burst, and a second LLM wave with `0` conservation violations and `0` OOMs (`python3 scripts/make_breathing_gif.py`).*
+*Live NVIDIA DGX Spark (`GB10`) trace ([`e3_m2m3_full_trace.csv`](results/paper2_dgx_spark/traces/e3_m2m3_full_trace.csv)): inside one fixed `20 GiB` elastic host pool, RAM moves bidirectionally (`3 ↔ 17 GiB`) across an LLM wave, an 80-sandbox burst, and a second LLM wave with `0` conservation violations and `0` OOMs (`python3 scripts/media/make_breathing_gif.py`).*
 
 ## Try It in 60 Seconds (No GPU, No vLLM, No Root)
 
@@ -23,9 +23,24 @@ python3 -m copack_agents.demo          # ~34 s full 3-wave breathing demo (or --
 copack-agents demo --fast
 ```
 
+## OpenClaw Plugins (Local Laptops & DGX Spark)
+
+Run multiple [OpenClaw](https://openclaw.ai) agents, cron loops, and spawned subagents against one local LLM without stalling interactive chat or thrashing RAM ([full plugin docs](plugins/openclaw/README.md)):
+
+| Plugin | Target Hardware & Engines | How It Works |
+|---|---|---|
+| **[`copack-laptop`](plugins/openclaw/copack-laptop/)** | MacBook / Mac Studio (Apple Silicon), WSL, Linux laptops (`Ollama`, `llama.cpp`, `MLX`, LM Studio) | Engine-agnostic `--pacing-auto-engage` protects `HIGH` interactive chat while shedding `BATCH` crons; `before_tool_call` caps concurrent heavy tools (`exec`/`browser`/`docker`); `subagent_ended`/`session_end` erases `llama-server` KV slots immediately |
+| **[`copack-dgx-spark`](plugins/openclaw/copack-dgx-spark/)** | NVIDIA DGX Spark (`GB10`), AMD Strix Halo Linux (`vLLM 0.35.0+` + Docker `cgroup v2`) | Unpaced native-priority `vLLM` (`--max-inflight 0`) + bidirectional `mmap`/`munmap` KV slabs ↔ `openclaw-sandboxes.slice`; pushes OpenClaw hooks (`llm_input`, `before/after_tool_call`, `subagent_ended`, `session_end`) into `PhaseMapSHM` for instant `PHASE_CLOSED` slab reaping |
+
+```bash
+copack-agents openclaw detect                                         # inspect OS, RAM, GPU, local backends
+copack-agents openclaw init --profile auto --out-dir ./copack-setup   # emits openclaw.snippet.json + start-copackd.sh
+openclaw plugins install ./plugins/openclaw/copack-laptop             # or ./plugins/openclaw/copack-dgx-spark
+```
+
 ## Papers & Deeper Reading
 
-- **Paper 1 (`v0.0.1`):** *CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents* — [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [PDF](paper-v0.0.1/main.pdf) &middot; [LaTeX](paper-v0.0.1/main.tex) &middot; [GCP results](results/)
+- **Paper 1 (`v0.0.1`):** *CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents* — [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [PDF](paper-v0.0.1/main.pdf) &middot; [LaTeX](paper-v0.0.1/main.tex) &middot; [GCP results](results/paper1_gcp/)
 - **Paper 2 (`v0.0.2`):** *Elastic Unified-Memory Co-Packing for Multi-Agent LLM Workloads* — [PDF](paper-v0.0.2/main.pdf) &middot; [LaTeX](paper-v0.0.2/main.tex) &middot; [DGX Spark E1–E6 dataset](results/paper2_dgx_spark/)
 - **Replication & Setup:** [Replication Guide](docs/REPLICATION_GUIDE.md) &middot; [Changelog](CHANGELOG.md)
 
@@ -66,7 +81,7 @@ Strictly matched total host RAM pools (sandbox cgroup `memory.max` + Tier-1 CPU 
 
 ## `v0.0.2` Real-SLO Density Results (DGX Spark `GB10`, `60 s` Hard Deadline)
 
-Matched **`32.0 GiB`** host pool, `Qwen2.5-Coder-7B-Instruct` FP8 (`--gpu-mem-util 0.20`), **`fadvise_dontneed=True`** (zero OS page-cache masking), and a unified **`60 s` end-to-end deadline** (`gate_wait + engine_ttft + decode <= 60 s`) via [run_density_sweep_spark.sh](scripts/run_density_sweep_spark.sh) ([raw 6-way CSVs](results/paper2_dgx_spark/density_sweep_60s/)).
+Matched **`32.0 GiB`** host pool, `Qwen2.5-Coder-7B-Instruct` FP8 (`--gpu-mem-util 0.20`), **`fadvise_dontneed=True`** (zero OS page-cache masking), and a unified **`60 s` end-to-end deadline** (`gate_wait + engine_ttft + decode <= 60 s`) via [run_density_sweep_spark.sh](scripts/spark/run_density_sweep_spark.sh) ([raw 6-way CSVs](results/paper2_dgx_spark/density_sweep_60s/)).
 
 ### Closed-Wave Burst (`t = 0` simultaneous arrival, `N = 32, 64, 96`)
 
@@ -111,8 +126,10 @@ copack-agents gen-vllm-config \
 copack-agents serve --backend-url http://127.0.0.1:8000 --listen-port 8080
 ```
 
-- `copack_agents/` — Elastic slab pool, `BudgetSHM`, `ElasticMemoryOrchestrator`, `PhaseMapSHM`, `vLLM` eviction plugin, `QueuePacingGate`, `copackd`, Firecracker coordinator, CLI & demo.
+- `copack_agents/` — Core stdlib package organized by domain: `common/`, `ipc/` (`BudgetSHM`, `PhaseMapSHM`), `memory/` (`ElasticSlabPool`, `cgroup`, `rebalancer`), `scheduling/` (`QueuePacingGate`, `vLLM` policy), `runtime/` (`copackd`, adapters, coordinator, demo), `telemetry/`, `integrations/` (`openclaw`), `cli.py`, `config.py`.
+- `plugins/openclaw/` — Native TypeScript plugins for [local laptops](plugins/openclaw/copack-laptop/) and [DGX Spark](plugins/openclaw/copack-dgx-spark/) + shared core & Node E2E tests.
 - `csrc/` — Four C11 helpers (`uffd_daemon`, `merge_diff`, `pagemap_trim`, `memtouch_vsock`).
-- `benchmarks/` & `scripts/` — DGX Spark density & E1–E5 harnesses, Firecracker/L4 harnesses, GIF generator.
+- `benchmarks/` & `scripts/` — Organized by platform: `spark/`, `firecracker/` (`gcp/`), `vllm/`, and `media/`.
+- `results/` — [`paper1_gcp/`](results/paper1_gcp/) (Paper 1 KVM + L4) and [`paper2_dgx_spark/`](results/paper2_dgx_spark/) (Paper 2 DGX Spark E1–E6).
 - `paper-v0.0.1/` & `paper-v0.0.2/` — Paper 1 (`arXiv:2612.35695`) and Paper 2 (`v0.0.2`) LaTeX, figure scripts, and PDFs.
 - `docs/` — [Replication Guide](docs/REPLICATION_GUIDE.md) and animated breathing trace GIF.

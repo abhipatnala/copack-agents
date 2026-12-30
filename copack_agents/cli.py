@@ -222,7 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     p_srv.add_argument("--backend-url", default="http://127.0.0.1:8000")
     p_srv.add_argument(
         "--backend-type",
-        choices=("vllm", "llamacpp", "sglang", "generic"),
+        choices=("vllm", "llamacpp", "sglang", "ollama", "mlx", "generic"),
         default="vllm",
     )
     p_srv.add_argument(
@@ -264,6 +264,23 @@ def main(argv: list[str] | None = None) -> int:
         choices=("auto", "cgroup_v2", "posix"),
         default="auto",
     )
+    p_srv.add_argument(
+        "--sandbox-group",
+        default="copackd_sandboxes",
+        help="Sandbox cgroup v2 directory/slice name (e.g., openclaw-sandboxes.slice)",
+    )
+    p_srv.add_argument(
+        "--max-heavy-tools",
+        type=int,
+        default=0,
+        help="Optional concurrency cap for heavy tools via /v1/copack/tools/acquire (0 = unlimited)",
+    )
+    p_srv.add_argument(
+        "--heavy-tool-high-reserve",
+        type=int,
+        default=1,
+        help="Extra heavy-tool slots reserved exclusively for HIGH QoS interactive sessions",
+    )
     p_srv.add_argument("--idle-close-ttl-s", type=float, default=300.0)
     p_srv.add_argument(
         "--salt-scope",
@@ -282,6 +299,37 @@ def main(argv: list[str] | None = None) -> int:
         default=32,
         help="Max HTTP request body size in MiB (default: 32)",
     )
+
+    p_oc = sub.add_parser(
+        "openclaw",
+        help="Detect host profile and generate OpenClaw plugin configs (laptop & DGX Spark)",
+    )
+    oc_sub = p_oc.add_subparsers(dest="openclaw_cmd", required=True)
+    p_oc_det = oc_sub.add_parser("detect", help="Inspect OS, RAM, GPU, cgroup v2, and local LLM servers")
+    p_oc_det.add_argument("--no-probe", action="store_true", help="Skip localhost HTTP probes")
+
+    p_oc_init = oc_sub.add_parser("init", help="Generate OpenClaw plugin snippet and copackd launch command")
+    p_oc_init.add_argument(
+        "--profile",
+        choices=("auto", "laptop", "dgx-spark"),
+        default="auto",
+    )
+    p_oc_init.add_argument(
+        "--backend-type",
+        choices=("vllm", "llamacpp", "sglang", "ollama", "mlx", "generic"),
+        default=None,
+    )
+    p_oc_init.add_argument("--backend-url", default=None)
+    p_oc_init.add_argument("--listen-host", default="127.0.0.1")
+    p_oc_init.add_argument("--listen-port", type=int, default=8089)
+    p_oc_init.add_argument("--model", default=None)
+    p_oc_init.add_argument("--elastic-total-ram-gb", type=float, default=32.0)
+    p_oc_init.add_argument("--elastic-kv-pinned-gb", type=float, default=4.0)
+    p_oc_init.add_argument("--elastic-slab-mb", type=int, default=256)
+    p_oc_init.add_argument("--max-heavy-tools", type=int, default=None)
+    p_oc_init.add_argument("--sandbox-slice", default="openclaw-sandboxes.slice")
+    p_oc_init.add_argument("--out-dir", default=None, help="Optional directory to write snippet + start script")
+    p_oc_init.add_argument("--no-probe", action="store_true", help="Skip localhost HTTP probes")
 
     args = parser.parse_args(argv)
 
@@ -350,12 +398,12 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if args.cmd == "demo":
-        from .demo import main_from_args
+        from .runtime.demo import main_from_args
 
         return main_from_args(args)
 
     if args.cmd == "serve":
-        from .copackd import CoPackDaemon
+        from .runtime.copackd import CoPackDaemon
 
         daemon = CoPackDaemon(
             backend_url=args.backend_url,
@@ -379,6 +427,9 @@ def main(argv: list[str] | None = None) -> int:
             elastic_slab_bytes=args.elastic_slab_mb * 1024 * 1024,
             elastic_max_step_slabs=args.elastic_max_step_slabs,
             sandbox_driver_kind=args.sandbox_driver,
+            sandbox_group_name=args.sandbox_group,
+            max_concurrent_heavy_tools=args.max_heavy_tools,
+            heavy_tool_high_reserve=args.heavy_tool_high_reserve,
             idle_close_ttl_s=args.idle_close_ttl_s,
             salt_scope=args.salt_scope,
             admin_token=args.admin_token,
@@ -403,6 +454,36 @@ def main(argv: list[str] | None = None) -> int:
         finally:
             daemon.stop()
         return 0
+
+    if args.cmd == "openclaw":
+        from .integrations.openclaw import (
+            detect_openclaw_environment,
+            generate_openclaw_bundle,
+            write_openclaw_bundle,
+        )
+
+        if args.openclaw_cmd == "detect":
+            print(json.dumps(detect_openclaw_environment(probe_endpoints=not args.no_probe), indent=2))
+            return 0
+        if args.openclaw_cmd == "init":
+            bundle = generate_openclaw_bundle(
+                profile=args.profile,
+                backend_type=args.backend_type,
+                backend_url=args.backend_url,
+                listen_host=args.listen_host,
+                listen_port=args.listen_port,
+                model_id=args.model,
+                elastic_total_ram_gb=args.elastic_total_ram_gb,
+                elastic_kv_pinned_gb=args.elastic_kv_pinned_gb,
+                elastic_slab_mb=args.elastic_slab_mb,
+                max_heavy_tools=args.max_heavy_tools,
+                sandbox_cgroup_slice=args.sandbox_slice,
+                probe_endpoints=not args.no_probe,
+            )
+            if args.out_dir:
+                bundle["written_files"] = write_openclaw_bundle(bundle, args.out_dir)
+            print(json.dumps(bundle, indent=2))
+            return 0
 
     return 0
 
