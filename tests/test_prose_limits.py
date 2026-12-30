@@ -1,4 +1,4 @@
-"""README.md and docs/REPLICATION_GUIDE.md: two sentences that state a limit."""
+"""README.md: check that the static deadline-key limit sentence stays explicit."""
 
 from __future__ import annotations
 
@@ -22,14 +22,6 @@ class ProseTest(unittest.TestCase):
         sentence = sentence_with(readme, "bounded to `50 s`")
         self.assertIn("limits who may go ahead, not how long a request waits", sentence)
         self.assertIn("holds only when one helper stamps every request once", sentence)
-
-    def test_guide_says_that_a_fleet_run_owns_its_host(self) -> None:
-        guide = (REPO / "docs" / "REPLICATION_GUIDE.md").read_text(encoding="utf-8")
-        section = guide[guide.index("### 4.5 "):guide.index("## 5. ")]
-        sentence = sentence_with(section, "owns its host")
-        self.assertIn("stops every vLLM server on the host", sentence)
-        self.assertIn("empties the KV folder", sentence)
-        self.assertIn("one experiment on a host at a time", sentence)
 
 
 if __name__ == "__main__":

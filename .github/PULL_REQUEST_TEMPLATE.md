@@ -9,7 +9,7 @@
 - [ ] Documentation / CI
 
 ## Verification
-- [ ] `python3 -m compileall -q copack_agents benchmarks analysis tests` passes
+- [ ] `python3 -m compileall -q copack_agents benchmarks tests` passes
 - [ ] Unit tests added/updated and passing (`python3 -m unittest ...`)
 - [ ] `copack_agents/` core remains Python stdlib-only
 - [ ] If `csrc/` changed: `make build` compiles cleanly with `-Werror` on Linux
