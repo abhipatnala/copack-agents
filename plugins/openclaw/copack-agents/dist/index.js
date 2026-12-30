@@ -279,7 +279,7 @@ const copackPlugin                           = {
           };
         },
       };
-    });
+    }, { name: "copack_reap_session" });
 
     // Administrative cross-session cleanup: disabled by default and strictly limited
     // to authenticated owner sessions when allowAdminReap=true AND adminToken is set.
@@ -376,7 +376,7 @@ const copackPlugin                           = {
           };
         },
       };
-    });
+    }, { name: "copack_admin_reap_session", optional: true });
 
     api.logger?.info?.(
       `[copack] Active -> ${client.baseUrl} (mode=${configuredMode}, backend=${backendLabel}, toolGate=${String(cfg.enableToolGate ?? true)}, adminReap=${String(allowAdminReap && hasAdminToken)})`,

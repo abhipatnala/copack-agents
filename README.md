@@ -56,7 +56,7 @@ Install the unified, zero-dependency plugin from [ClawHub](https://clawhub.ai) (
 | **`elastic`** | Linux unified-memory & single-GPU hosts (`vLLM 0.35.0+` + Docker `cgroup v2`) | Unpaced native-priority `vLLM` (`--max-inflight 0`) + bidirectional KV slabs ↔ `openclaw-sandboxes.slice`; pushes OpenClaw lifecycle hooks into `PhaseMapSHM` for instant slab reaping |
 
 ```bash
-openclaw plugins install copack-agents                                # install from ClawHub
+openclaw plugins install clawhub:@abhipatnala/copack-agents           # install from ClawHub
 copack-agents openclaw detect                                         # inspect OS, RAM, GPU, local backends
 copack-agents openclaw init --profile auto --out-dir ./copack-setup   # generates openclaw.snippet.json + start-copackd.sh
 ```
@@ -94,7 +94,7 @@ copack-agents gen-vllm-config \
 - **Experimental Results & Benchmarks:** [results/README.md](results/README.md) — Paper 2 `E1–E5` DGX Spark summary, `E6` 6-way `60 s` real-SLO density sweep, honest trade-offs, and raw datasets ([`paper1_gcp/`](results/paper1_gcp/), [`paper2_dgx_spark/`](results/paper2_dgx_spark/)).
 - **Paper 1 (`v0.0.1`):** *CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents* — [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [PDF](papers/v0.0.1/main.pdf) &middot; [LaTeX](papers/v0.0.1/main.tex)
 - **Paper 2 (`v0.0.2`):** *Elastic Unified-Memory Co-Packing for Multi-Agent LLM Workloads* — [PDF](papers/v0.0.2/main.pdf) &middot; [LaTeX](papers/v0.0.2/main.tex)
-- **Release Notes (`v1.0.0`):** [GitHub Releases](https://github.com/abhipatnala/copack-agents/releases) &middot; [Changelog](CHANGELOG.md) &middot; [Security Policy](SECURITY.md)
+- **Release Notes (`v1.0.1`):** [GitHub Releases](https://github.com/abhipatnala/copack-agents/releases) &middot; [Changelog](CHANGELOG.md) &middot; [Security Policy](SECURITY.md)
 
 ## Repository Layout
 

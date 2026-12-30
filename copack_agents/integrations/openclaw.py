@@ -27,7 +27,7 @@ from copack_agents.common.http import urlopen_direct_if_local
 from copack_agents.common.posix import read_total_ram_gb as _read_total_ram_gb
 
 PLUGIN_ID = "copack-agents"
-PLUGIN_PACKAGE = "copack-agents"
+PLUGIN_PACKAGE = "@abhipatnala/copack-agents"
 PLUGIN_REL_PATH = "plugins/openclaw/copack-agents"
 
 _PROFILE_ALIASES: dict[str, str] = {
@@ -318,7 +318,7 @@ def generate_openclaw_bundle(
         "backend_url": burl,
         "copackd_command": copackd_cmd,
         "copackd_command_str": " ".join(copackd_cmd),
-        "openclaw_install_cmd": f"openclaw plugins install {PLUGIN_PACKAGE}",
+        "openclaw_install_cmd": f"openclaw plugins install clawhub:{PLUGIN_PACKAGE}",
         "openclaw_local_install_cmd": f"openclaw plugins install ./{PLUGIN_REL_PATH}",
         "openclaw_config_snippet": openclaw_config,
         "notes": extra_notes,
