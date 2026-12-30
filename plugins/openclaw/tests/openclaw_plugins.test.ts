@@ -266,9 +266,10 @@ test("Plugin manifest & package.json declare valid ClawHub/npm metadata", () => 
   assert.equal(manifest.configSchema.type, "object");
   assert.deepEqual(manifest.configSchema.properties.mode.enum, ["auto", "qos", "elastic"]);
   assert.equal(pkg.name, "openclaw-copack");
-  assert.deepEqual(pkg.openclaw.extensions, ["./src/index.ts"]);
+  assert.deepEqual(pkg.openclaw.extensions, ["./dist/index.js"]);
   assert.ok(pkg.openclaw.compat?.pluginApi);
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes("openclaw.plugin.json"));
+  assert.ok(pkg.files.includes("dist"));
   assert.equal(resolveEffectiveMode("auto", null), "qos");
 });
 
@@ -298,11 +299,13 @@ test("npm pack builds a self-contained tarball that imports cleanly outside the 
     assert.ok(fs.existsSync(path.join(pkgRoot, "package.json")));
     assert.ok(fs.existsSync(path.join(pkgRoot, "LICENSE")));
     assert.ok(fs.existsSync(path.join(pkgRoot, "README.md")));
+    assert.ok(fs.existsSync(path.join(pkgRoot, "dist", "core.js")));
+    assert.ok(fs.existsSync(path.join(pkgRoot, "dist", "index.js")));
     assert.ok(fs.existsSync(path.join(pkgRoot, "src", "core.ts")));
     assert.ok(fs.existsSync(path.join(pkgRoot, "src", "index.ts")));
 
-    // Dynamic import from isolated unpacked directory proves zero external relative imports
-    const mod = await import(pathToFileURL(path.join(pkgRoot, "src", "index.ts")).href);
+    // Dynamic import of compiled pure ESM JS from isolated unpacked directory
+    const mod = await import(pathToFileURL(path.join(pkgRoot, "dist", "index.js")).href);
     assert.equal(mod.default.id, "copack");
     const gw = new MockOpenClawGateway();
     mod.default.register(gw.createApi({ copackUrl: "http://127.0.0.1:19999" }));
