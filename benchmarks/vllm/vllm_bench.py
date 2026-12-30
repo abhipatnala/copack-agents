@@ -39,8 +39,8 @@ from copack_agents.config import MODEL_KV_BYTES_PER_TOKEN
 from copack_agents.priority_proxy import CacheSaltRegistry, PrioritySchedulerHelper
 from copack_agents.vllm_phase_policy import PHASE_ACTING, PHASE_IDLE, PHASE_THINKING
 
-from .density_stress import detect_block_device, get_block_rw_bytes, percentile
-from .workloads import build_real_code_corpus, load_or_generate_trace
+from benchmarks.firecracker.density_stress import detect_block_device, get_block_rw_bytes, percentile
+from benchmarks.vllm.workloads import build_real_code_corpus, load_or_generate_trace
 
 _DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -88,7 +88,7 @@ MAX_SWEEP_RATIO = 16.0
 DEFAULT_NVME_MOUNT = "/mnt/nvme"
 
 
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 
 
 class HarnessError(ValueError):

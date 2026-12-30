@@ -686,7 +686,7 @@ def run_density_point(
         else:
             agent_qos[prof.agent_id] = QOS_NORMAL
 
-    daemon_script = Path(__file__).resolve().parent / "real_coding_sandbox_daemon.py"
+    daemon_script = Path(__file__).resolve().parents[1] / "vllm" / "real_coding_sandbox_daemon.py"
     python_bin = sys.executable
     pytest_bin = str(Path(sys.executable).parent / "pytest")
     if not Path(pytest_bin).exists():

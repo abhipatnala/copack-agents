@@ -45,9 +45,9 @@ from pathlib import Path
 from typing import Any
 
 import copack_agents
-from benchmarks import fault_plan
-from benchmarks import mem_harness as mh
-from benchmarks import mem_modes
+from benchmarks.firecracker import fault_plan
+from benchmarks.firecracker import mem_harness as mh
+from benchmarks.firecracker import mem_modes
 from copack_agents.cgroup import CgroupV2Controller, read_host_mem_available_bytes
 from copack_agents.config import CoordinatorConfig, PathsConfig, ensure_private_dir
 from copack_agents.fc_coordinator import (
@@ -63,7 +63,7 @@ MILESTONES = mh.MILESTONES
 
 # Where the harness looks for its own tree, the host's meminfo and the cgroup root.
 # Tests point them at scratch files.
-REPO_DIR = Path(__file__).resolve().parents[1]
+REPO_DIR = Path(__file__).resolve().parents[2]
 MEMINFO_PATH = Path("/proc/meminfo")
 CGROUP_ROOT = Path("/sys/fs/cgroup")
 GIB = 1024 ** 3
@@ -1089,7 +1089,7 @@ def run_density_mode(
         # E-MEM-10: freeze and wake cycles of fresh VMs, when a run through
         # benchmarks/freeze_cycles.py asked for them. With no such plan the call
         # returns at once. (Imported here: that file imports this one for its main.)
-        from benchmarks import freeze_cycles
+        from benchmarks.firecracker import freeze_cycles
         freeze_cycles.after_ramp(coord, workload, max_vms, ctx.runs, run_id, mode_label,
                                  ok=not stop_flag.is_set(), stop=_STOP, touch_mb=shape.touch_mb)
       except KeyboardInterrupt:
@@ -1215,7 +1215,7 @@ def run_density_mode(
         entries = getattr(coord, "freeze_entries", list)()
         if entries:
             # Here and not at the top: the import puts that mode into the registry.
-            from benchmarks import mode_copack_loss
+            from benchmarks.firecracker import mode_copack_loss
             for entry in entries:
                 ctx.runs.append_or_rescue(
                     mode_copack_loss.FREEZES_FILE,

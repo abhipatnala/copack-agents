@@ -45,10 +45,10 @@ from copack_agents.priority_proxy import CacheSaltRegistry, PrioritySchedulerHel
 from copack_agents.rebalancer import ElasticMemoryOrchestrator, SandboxPressure
 from copack_agents.vllm_phase_policy import PHASE_ACTING, PHASE_CLOSED, PHASE_IDLE, PHASE_THINKING
 
-from .density_stress import detect_block_device, get_block_rw_bytes, percentile
-from .messy_real_world_stress import _build_unique_repo_dossier, scrape_vllm_kv_metrics
-from .real_agent_stress import CoLocatedSandboxCoordinator, GpuTelemetrySampler, unix_json_rpc
-from .vllm_bench import stream_vllm_completion
+from benchmarks.firecracker.density_stress import detect_block_device, get_block_rw_bytes, percentile
+from benchmarks.vllm.messy_real_world_stress import _build_unique_repo_dossier, scrape_vllm_kv_metrics
+from benchmarks.vllm.real_agent_stress import CoLocatedSandboxCoordinator, GpuTelemetrySampler, unix_json_rpc
+from benchmarks.vllm.vllm_bench import stream_vllm_completion
 
 
 def run_phase_shift(
@@ -75,7 +75,7 @@ def run_phase_shift(
     pacing_max_inflight: int = 0,
 ) -> dict[str, Any]:
     mb = 1024 * 1024
-    daemon_script = Path(__file__).resolve().parent / "real_coding_sandbox_daemon.py"
+    daemon_script = Path(__file__).resolve().parents[1] / "vllm" / "real_coding_sandbox_daemon.py"
     pytest_bin = str(Path(sys.executable).parent / "pytest")
     if not Path(pytest_bin).exists():
         pytest_bin = shutil.which("pytest") or "pytest"

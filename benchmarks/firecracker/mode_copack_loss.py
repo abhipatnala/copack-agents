@@ -30,7 +30,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from benchmarks import mem_harness as mh
+from benchmarks.firecracker import mem_harness as mh
 
 # The file and the schema of the lines that a harness writes from
 # `CopackLoss.freeze_entries()`: one line for each freeze. This file writes none.

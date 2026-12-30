@@ -454,8 +454,8 @@ check_mount build
 cd "$REPO_DIR"
 run make clean
 run make build
-run sudo bash scripts/build_c_rootfs.sh ./bin/memtouch_vsock "$MOUNT_DIR/coloc/assets/rootfs.ext4"
-run sudo bash scripts/build_py_rootfs.sh ./scripts/guest_py_agent.py "$MOUNT_DIR/coloc/assets/rootfs_py.ext4"
+run sudo bash scripts/gcp/build_c_rootfs.sh ./bin/memtouch_vsock "$MOUNT_DIR/coloc/assets/rootfs.ext4"
+run sudo bash scripts/gcp/build_py_rootfs.sh ./scripts/gcp/guest_py_agent.py "$MOUNT_DIR/coloc/assets/rootfs_py.ext4"
 fi
 
 if want fio; then

@@ -43,7 +43,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
-from benchmarks import mem_harness as mh
+from benchmarks.firecracker import mem_harness as mh
 
 MIB = 1024 * 1024
 JOURNAL_SCHEMA = "host-tuning-journal/1"

@@ -79,7 +79,7 @@ IP_TOKEN = "<ip>"
 # Replaces a free text that still matches a pattern after sanitizing. Free text
 # only: a label, an id or a model name is never replaced, and a match refuses the row.
 REDACTED_TEXT = _leak.REDACTED
-REPO_ROOT = Path(__file__).resolve().parents[1]
+REPO_ROOT = Path(__file__).resolve().parents[2]
 # On-off switches from the environment. Each takes 0 or 1 and nothing else.
 FLAG_VARS = ("COPACK_PROVENANCE_FAKE", "COPACK_ENFORCE_EAGER")
 RAW_DIR_ENV = "COPACK_RAW_DIR"

@@ -66,9 +66,9 @@ from copack_agents.vllm_phase_policy import (
     PHASE_THINKING,
 )
 
-from .agent_swap import AgentSwap
-from .density_stress import detect_block_device, get_block_rw_bytes, percentile
-from .real_agent_provenance import (
+from benchmarks.firecracker.agent_swap import AgentSwap
+from benchmarks.firecracker.density_stress import detect_block_device, get_block_rw_bytes, percentile
+from benchmarks.vllm.real_agent_provenance import (
     COMMON_COLUMNS,
     FLAG_VARS,
     append_row,
@@ -87,7 +87,7 @@ from .real_agent_provenance import (
     utc_now,
     vllm_server_version,
 )
-from .vllm_bench import stream_vllm_completion
+from benchmarks.vllm.vllm_bench import stream_vllm_completion
 
 HARNESS_NAME = "real_agent"
 EVICT_LABELS = ("lru", "arc", "auto_belady", "high_queue", "low_queue", "eta_s", "none")
@@ -478,7 +478,7 @@ class CoLocatedSandboxCoordinator:
             )
         if sandbox_runtime == "firecracker":
             # Fail before anything is created, and never fall back to another runtime.
-            from .fc_sandbox_runtime import require_kvm
+            from benchmarks.firecracker.fc_sandbox_runtime import require_kvm
 
             require_kvm()
         if sandbox_runtime in VM_RUNTIMES and use_smart_admit_order is not None:
@@ -564,7 +564,7 @@ class CoLocatedSandboxCoordinator:
         # The microVM runtimes: FCCoordinator owns the cgroup and the VM life cycle.
         self._fc: Any = None
         if sandbox_runtime != "process":
-            from .fc_sandbox_runtime import FCSandboxRuntime
+            from benchmarks.firecracker.fc_sandbox_runtime import FCSandboxRuntime
 
             self._fc = FCSandboxRuntime(
                 self, sandbox_runtime, cgroup_name, sandbox_ram_mb, io_gate_path
@@ -902,7 +902,7 @@ class CoLocatedSandboxCoordinator:
             cmd = [self.python_bin, str(self.daemon_script), str(slot.sock_path), self.pytest_bin]
             if self.is_v23 and self.io_gate_path:
                 cmd.append(self.io_gate_path)
-            repo_root = str(Path(__file__).resolve().parent.parent)
+            repo_root = str(Path(__file__).resolve().parents[2])
             if repo_root not in os.environ.get("PYTHONPATH", ""):
                 os.environ["PYTHONPATH"] = f"{repo_root}:{os.environ.get('PYTHONPATH', '')}".rstrip(":")
             proc = self.cgroup.spawn_in_cgroup(cmd)
@@ -1416,7 +1416,7 @@ def _run_step_n(
     parent_name = parent_cgroup_name()
     recorded = {"cgroup": f"{parent_name}/{cg_name}" if parent_name else cg_name}
     if sandbox_runtime == "firecracker":
-        from .fc_sandbox_runtime import diff_slot_path
+        from benchmarks.firecracker.fc_sandbox_runtime import diff_slot_path
 
         recorded["diff_slot"] = diff_slot_path(recorded["cgroup"])
     recorded["work_dir"] = str(res.step_dir.resolve())
@@ -1982,7 +1982,7 @@ def preflight(args: argparse.Namespace, server_version: str = "") -> dict[str, A
             )
     if args.sandbox_runtime == "process" and parent_cgroup_name():
         # On a cgroup v1 host a parent cgroup is a plain folder that counts nothing.
-        from .fc_host_guard import require_cgroup_v2
+        from benchmarks.firecracker.fc_host_guard import require_cgroup_v2
 
         require_cgroup_v2()
 
@@ -1990,7 +1990,7 @@ def preflight(args: argparse.Namespace, server_version: str = "") -> dict[str, A
         step_dir = Path(args.work_dir) / f"run_{args.mode}_n{n}"
         agent_ids = [f"dev_{n - 1:03d}"]
         if args.sandbox_runtime in VM_RUNTIMES:
-            from .fc_sandbox_runtime import preflight_vm_runtime
+            from benchmarks.firecracker.fc_sandbox_runtime import preflight_vm_runtime
 
             preflight_vm_runtime(
                 args.sandbox_runtime, args.mode, step_dir, args.sandbox_ram_mb, agent_ids
@@ -2000,7 +2000,7 @@ def preflight(args: argparse.Namespace, server_version: str = "") -> dict[str, A
 
     # A file with another header would refuse the row after the cell ran.
     check_header(out_p, row_columns(elastic=bool(args.elastic_total_ram_mb > 0 and args.budget_shm)))
-    repo_root = Path(__file__).resolve().parents[1]
+    repo_root = Path(__file__).resolve().parents[2]
     # Build the common columns once now. A host label or a kernel string that
     # the leak check refuses then stops the run before it starts, not after.
     provenance(
@@ -2131,7 +2131,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.sandbox_runtime == "firecracker":
         # Stop here on a host without KVM, before a gate, a table or a thread exists.
-        from .fc_sandbox_runtime import require_kvm
+        from benchmarks.firecracker.fc_sandbox_runtime import require_kvm
 
         require_kvm()
 

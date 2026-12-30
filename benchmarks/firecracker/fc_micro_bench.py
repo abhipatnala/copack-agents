@@ -18,11 +18,11 @@ from pathlib import Path
 from typing import Any
 
 import copack_agents
-from benchmarks import mem_harness as mh
+from benchmarks.firecracker import mem_harness as mh
 from copack_agents.config import CoordinatorConfig, PathsConfig
 from copack_agents.fc_coordinator import AgentPhase, FCCoordinator
 
-REPO_DIR = Path(__file__).resolve().parents[1]  # tests point it at a tree with no .git
+REPO_DIR = Path(__file__).resolve().parents[2]  # tests point it at a tree with no .git
 
 
 def run_25_cycle_integrity(

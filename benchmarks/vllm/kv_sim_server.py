@@ -25,7 +25,7 @@ from copack_agents.io_gate import NVMeIOGate
 from copack_agents.priority_proxy import PrioritySchedulerHelper
 from copack_agents.vllm_phase_policy import ARCCachePolicy, PhaseAwareCachePolicy
 
-from .workloads import ModelComputeProfile
+from benchmarks.vllm.workloads import ModelComputeProfile
 
 
 BLOCK_TOKENS = 256

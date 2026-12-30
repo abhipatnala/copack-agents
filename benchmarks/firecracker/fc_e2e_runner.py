@@ -25,9 +25,9 @@ from typing import Any
 from copack_agents.config import CoordinatorConfig, PathsConfig, ensure_private_dir
 from copack_agents.fc_coordinator import AgentPhase, FCCoordinator
 
-from .density_stress import detect_block_device, get_block_rw_bytes, percentile
-from .kv_sim_server import CalibratedNVMeKVServer
-from .workloads import PROFILES, load_or_generate_trace
+from benchmarks.firecracker.density_stress import detect_block_device, get_block_rw_bytes, percentile
+from benchmarks.vllm.kv_sim_server import CalibratedNVMeKVServer
+from benchmarks.vllm.workloads import PROFILES, load_or_generate_trace
 
 
 def run_e2e_mode(

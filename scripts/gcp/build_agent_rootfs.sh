@@ -15,7 +15,7 @@ set -euo pipefail
 
 REPOS_DIR="${1:-/mnt/nvme/repos}"
 OUT_IMG="${2:-/mnt/nvme/coloc/assets/rootfs_agent.ext4}"
-DAEMON_PY="./benchmarks/real_coding_sandbox_daemon.py"
+DAEMON_PY="./benchmarks/vllm/real_coding_sandbox_daemon.py"
 ALPINE_VER="${ALPINE_VER:-3.21}"
 ALPINE_BASE="https://dl-cdn.alpinelinux.org/alpine/v${ALPINE_VER}/releases/x86_64"
 IMG_SIZE="${IMG_SIZE:-1G}"

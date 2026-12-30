@@ -24,7 +24,7 @@ from pathlib import Path
 # Trace model
 # ---------------------------------------------------------------------------
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_TRACE = REPO_ROOT / "results" / "paper2_dgx_spark" / "traces" / "e3_m2m3_full_trace.csv"
 DEFAULT_OUT = REPO_ROOT / "docs" / "assets" / "ram_breathing.gif"
 

@@ -35,7 +35,7 @@ from typing import Any
 from copack_agents.copackd import CoPackDaemon
 from copack_agents.phase_shm import QOS_BATCH, QOS_HIGH, QOS_NORMAL
 
-from .density_stress import percentile
+from benchmarks.firecracker.density_stress import percentile
 
 _LOCAL_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 

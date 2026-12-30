@@ -68,7 +68,7 @@ RAW_DIR="$COPACK_RAW_DIR/runs/$COPACK_EXPERIMENT_ID"
 
 # No raw log goes under results/. The whole folder is resolved, with every link,
 # and results/ is taken from the repository root and from the working folder.
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/.." 2>/dev/null && pwd -P || pwd -P)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")/../.." 2>/dev/null && pwd -P || pwd -P)"
 raw_dir_ok() {
   local RAW RES
   RAW="$(realpath -m -- "$RAW_DIR")"

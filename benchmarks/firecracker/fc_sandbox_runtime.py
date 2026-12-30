@@ -47,16 +47,16 @@ from copack_agents.config import CoordinatorConfig, PathsConfig, ensure_private_
 from copack_agents.fc_coordinator import AgentPhase, FCCoordinator
 from copack_agents.io_gate import NVMeIOGate
 
-from .agent_swap import AgentSwap
-from .real_agent_provenance import PATH_TOKEN, check_fc_config_copy
-from .real_agent_stress import (
+from benchmarks.firecracker.agent_swap import AgentSwap
+from benchmarks.vllm.real_agent_provenance import PATH_TOKEN, check_fc_config_copy
+from benchmarks.vllm.real_agent_stress import (
     ASWAP_COLUMNS,
     RUNTIME_COLUMNS,
     CodingSandboxSlot,
     check_socket_path_len,
     wait_cgroup_empty,
 )
-from .real_coding_sandbox_daemon import RealCodingAgentState, handle_request
+from benchmarks.vllm.real_coding_sandbox_daemon import RealCodingAgentState, handle_request
 
 FC_CONFIG_ENV = "COPACK_FC_CONFIG"
 # How the guest pads an agent's state to its target size: `shared` (also when
@@ -477,7 +477,7 @@ def build_fc_config(
     themselves (apply_mode_backend).
     """
     fc_dir = Path(work_dir) / "fc"
-    repo_root = Path(__file__).resolve().parents[1]
+    repo_root = Path(__file__).resolve().parents[2]
     defaults = PathsConfig()
     paths = PathsConfig(
         work_dir=str(fc_dir),
@@ -835,7 +835,7 @@ class FCSandboxRuntime:
         if self.sandbox_mode != "snap_full":
             return FCCoordinator(self.cfg, io_gate=self._gate, mock_runtime=self.mock)
         # Only this mode loads the density harness's module.
-        from .mem_modes import HarnessCoordinator
+        from benchmarks.firecracker.mem_modes import HarnessCoordinator
 
         return HarnessCoordinator(self.cfg, mock_runtime=self.mock, style="fullsnap", io_gate=self._gate)
 

@@ -72,15 +72,15 @@ from copack_agents.vllm_phase_policy import (
     VALID_MODES as PLUGIN_EVICT_MODES,
 )
 
-from .density_stress import detect_block_device, get_block_rw_bytes, percentile
-from .real_agent_stress import (
+from benchmarks.firecracker.density_stress import detect_block_device, get_block_rw_bytes, percentile
+from benchmarks.vllm.real_agent_stress import (
     CoLocatedSandboxCoordinator,
     GpuTelemetrySampler,
     parent_cgroup_name,
     record_run_names,
     unix_json_rpc,
 )
-from .vllm_bench import stream_vllm_completion
+from benchmarks.vllm.vllm_bench import stream_vllm_completion
 
 
 @dataclass(frozen=True)
@@ -721,7 +721,7 @@ def resolve_cell(
 # deny pattern. The names below are this harness's names for the shared rule.
 RESULTS_SCHEMA = _prov.RESULTS_SCHEMA
 HARNESS_NAME = "messy"
-REPO_DIR = Path(__file__).resolve().parent.parent
+REPO_DIR = Path(__file__).resolve().parents[2]
 EXPERIMENT_ID_RE = re.compile(r"(DRY|OLD|E\d\d[a-z]?)")  # used with fullmatch
 LEAK_PATTERNS = tuple(_leak.GENERIC_LEAK_PATTERNS)
 PATH_RULE = _leak.PATH_RULE
@@ -2219,7 +2219,7 @@ def run_messy_batch(
         parent_name = parent_cgroup_name()
         recorded = {"cgroup": f"{parent_name}/{cg_name}" if parent_name else cg_name}
         if cell.sandbox_runtime == "firecracker":
-            from .fc_sandbox_runtime import diff_slot_path
+            from benchmarks.firecracker.fc_sandbox_runtime import diff_slot_path
 
             recorded["diff_slot"] = diff_slot_path(recorded["cgroup"])
         recorded["work_dir"] = str((work_dir / f"messy_{mode}_n{total_n}").resolve())
@@ -3505,7 +3505,7 @@ def run_messy_batch(
         try:
             git_sha = subprocess.check_output(
                 ["git", "rev-parse", "--short", "HEAD"],
-                cwd=str(Path(__file__).resolve().parent.parent),
+                cwd=str(Path(__file__).resolve().parents[2]),
                 stderr=subprocess.DEVNULL,
                 text=True,
                 timeout=2.0,
@@ -4013,7 +4013,7 @@ def main(argv: list[str] | None = None) -> int:
         )
         check_e1_options(e1, fleet, cell.sandbox_runtime)
         if e1.settle_cap_s is not None:
-            from .fc_sandbox_runtime import FCSandboxRuntime
+            from benchmarks.firecracker.fc_sandbox_runtime import FCSandboxRuntime
 
             if not callable(getattr(FCSandboxRuntime, "parks_in_flight", None)):
                 raise ValueError("--settle-cap-s: the sandbox runtime has no parks_in_flight()")
@@ -4122,7 +4122,7 @@ def main(argv: list[str] | None = None) -> int:
         sandbox_mode = "none"
         try:
             if cell.sandbox_runtime != "process":
-                from .fc_sandbox_runtime import preflight_sandbox_mode, preflight_vm_runtime
+                from benchmarks.firecracker.fc_sandbox_runtime import preflight_sandbox_mode, preflight_vm_runtime
 
                 agent_ids = [a["agent_id"] for a in fleet["agents"]] if fleet is not None else []
                 for n in n_list:

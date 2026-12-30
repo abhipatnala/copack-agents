@@ -62,9 +62,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from benchmarks import guest_pages as gp
-from benchmarks import mem_harness as mh
-from benchmarks import mem_modes
+from benchmarks.firecracker import guest_pages as gp
+from benchmarks.firecracker import mem_harness as mh
+from benchmarks.firecracker import mem_modes
 from copack_agents.fc_coordinator import AgentPhase, VMState
 
 KINDS = ("helper_kill", "coord_kill_freeze", "pager_kill", "disk_full")

@@ -23,7 +23,7 @@ import time
 from pathlib import Path
 from typing import Any, Callable
 
-from benchmarks import mem_harness as mh
+from benchmarks.firecracker import mem_harness as mh
 from copack_agents.cgroup import CgroupV2Controller
 from copack_agents.config import CoordinatorConfig
 from copack_agents.fc_coordinator import AgentPhase, AgentRecord, FCCoordinator, drop_file_page_cache

@@ -179,7 +179,7 @@ def check_server_in_cgroup(server_pid: int, cgroup_dir: str | Path, proc_dir: st
 
 def remove_cgroup(cgroup_dir: Path, timeout_s: float = 5.0) -> str:
     """End every process of one cgroup and remove it. Returns "" or what went wrong."""
-    from .real_agent_stress import wait_cgroup_empty
+    from benchmarks.vllm.real_agent_stress import wait_cgroup_empty
 
     if not cgroup_dir.is_dir():
         return ""

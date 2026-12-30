@@ -75,7 +75,7 @@ case "$ONLY_CONFIG" in
     ;;
 esac
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 OUT_DIR="${OUT_DIR:-/workspace/results/density_sweep}"
 STATS_DIR="${STATS_DIR:-$OUT_DIR/stats}"
 TRACE_DIR="${TRACE_DIR:-$OUT_DIR/traces}"
@@ -131,7 +131,7 @@ export PYTHONHASHSEED=0
 
 cleanup() {
   if [[ "$DRY_RUN" != "1" ]]; then
-    "$PYTHON_BIN" "$REPO_ROOT/scripts/spark_vllm_ctl.py" stop || true
+    "$PYTHON_BIN" "$REPO_ROOT/scripts/spark/spark_vllm_ctl.py" stop || true
   fi
 }
 
@@ -192,7 +192,7 @@ run_condition() {
 }
 
 # Build spark_vllm_ctl.py start templates for all five matched 32.0 GiB conditions
-VLLM_COMMON="$PYTHON_BIN $REPO_ROOT/scripts/spark_vllm_ctl.py start --run-id {run_id} --model $MODEL --quantization fp8 --kv-cache-dtype fp8 --max-model-len $MAX_MODEL_LEN --gpu-mem-util $GPU_MEM_UTIL --port $PORT --stats-dir {stats_dir}"
+VLLM_COMMON="$PYTHON_BIN $REPO_ROOT/scripts/spark/spark_vllm_ctl.py start --run-id {run_id} --model $MODEL --quantization fp8 --kv-cache-dtype fp8 --max-model-len $MAX_MODEL_LEN --gpu-mem-util $GPU_MEM_UTIL --port $PORT --stats-dir {stats_dir}"
 
 VLLM_STOCK_CMD="$VLLM_COMMON --scheduling-policy fcfs --stock-lru --cpu-gb 16.0 --elastic-init-gb 0.0 --elastic-max-gb 0.0"
 

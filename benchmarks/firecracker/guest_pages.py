@@ -20,7 +20,7 @@ import struct
 from pathlib import Path
 from typing import Callable
 
-from benchmarks import mem_modes
+from benchmarks.firecracker import mem_modes
 
 PAGE = 4096
 TAG = 40  # bytes of the tag at each end of a page: five 64-bit numbers

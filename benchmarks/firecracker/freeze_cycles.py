@@ -36,8 +36,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Iterator
 
-from benchmarks import mem_harness as mh
-from benchmarks import mem_modes
+from benchmarks.firecracker import mem_harness as mh
+from benchmarks.firecracker import mem_modes
 from copack_agents.fc_coordinator import AgentPhase, VMState, drop_file_page_cache
 
 PAGE = mem_modes.PAGE
@@ -481,7 +481,7 @@ def main(argv: list[str] | None = None) -> int:
                     help="pairs of a cycled VM and its never-frozen clone, one after the other "
                          f"(default 1, at most {MAX_AGENTS})")
     own, rest = ap.parse_known_args(argv)
-    from benchmarks import density_stress  # here: that file imports this one at its call
+    from benchmarks.firecracker import density_stress  # here: that file imports this one at its call
 
     args = density_stress.build_arg_parser().parse_args(rest)
     # Like the density harness: every refusal comes before any VM, cgroup or file.
@@ -496,6 +496,6 @@ if __name__ == "__main__":
     # As `python3 -m benchmarks.freeze_cycles` this file is the module __main__. The
     # density harness imports benchmarks.freeze_cycles, which would be a second copy
     # with no plan. So the work is given to that one copy.
-    from benchmarks import freeze_cycles as _the_module
+    from benchmarks.firecracker import freeze_cycles as _the_module
 
     raise SystemExit(_the_module.main())
