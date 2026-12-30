@@ -65,6 +65,44 @@ svg {{ display: block; width: {w}px; height: {h}px; }}
         print(f"  Exported vector {svg_path.with_suffix('.pdf').name}")
 
 
+def _inject_wbr(html: str) -> str:
+    """Insert invisible <wbr> break points in long code spans and URLs outside SVG/CSS.
+
+    Prevents Chromium's greedy 2-column justifier from creating stretched whitespace
+    rivers before long identifiers (e.g., ElasticRAMSlabTierManager, POSIX_FADV_DONTNEED)
+    or repository URLs, while keeping short code tokens unbroken.
+    """
+    def _break_code(m: re.Match[str]) -> str:
+        inner = m.group(1)
+        # Skip ones containing nested HTML tags
+        if "<" in inner:
+            return m.group(0)
+        s = inner
+        # Keep leading CLI flag double-dash glued to the first word so `--` never orphans at EOL
+        s = re.sub(r"(^|\s)--(?=[A-Za-z0-9])", r"\1&#8209;&#8209;", s)
+        if len(inner) >= 11:
+            # Break after _, /, :, =, .
+            s = re.sub(r"([_/:=.])(?=[A-Za-z0-9])", r"\1<wbr>", s)
+            # Break after internal hyphen (not leading --)
+            s = re.sub(r"(?<=[A-Za-z0-9])-(?=[A-Za-z0-9])", "-<wbr>", s)
+        return f"<code>{s}</code>"
+
+    def _break_link(m: re.Match[str]) -> str:
+        prefix, text = m.group(1), m.group(2)
+        if len(text) < 18 or "<" in text:
+            return m.group(0)
+        s = re.sub(r"([/])(?=[A-Za-z0-9])", r"\1<wbr>", text)
+        return f"{prefix}{s}</a>"
+
+    parts = re.split(r"(<svg\b.*?</svg>|<style\b.*?</style>)", html, flags=re.DOTALL)
+    for i in range(0, len(parts), 2):
+        chunk = parts[i]
+        chunk = re.sub(r"<code>([^<]+)</code>", _break_code, chunk)
+        chunk = re.sub(r"(<a\b[^>]*>)([^<]+)</a>", _break_link, chunk)
+        parts[i] = chunk
+    return "".join(parts)
+
+
 def build_paper_html() -> str:
     def _embed_svg(name: str) -> str:
         raw = (FIG_DIR / name).read_text(encoding="utf-8")
@@ -85,7 +123,7 @@ def build_paper_html() -> str:
     fig_e4 = _embed_svg("fig5_e4_32b_and_vlm.svg")
 
     return f"""<!doctype html>
-<html lang="en">
+<html lang="en-US">
 <head>
 <meta charset="utf-8">
 <title>Elastic Unified-Memory Co-Packing: Bidirectional KV-Sandbox Slab Swapping and Lifecycle-Aware Admission for Local AI Agent Fleets</title>
@@ -110,10 +148,15 @@ def build_paper_html() -> str:
     padding: 0;
     text-align: justify;
     hyphens: auto;
+    -webkit-hyphens: auto;
+    hyphenate-limit-chars: 6 3 2;
+    text-wrap: pretty;
   }}
   a {{
     color: #1D4ED8;
     text-decoration: none;
+    hyphens: none;
+    -webkit-hyphens: none;
   }}
   .title-block {{
     text-align: center;
@@ -166,6 +209,9 @@ def build_paper_html() -> str:
     font-weight: 700;
     color: #0F172A;
     margin: 8.5pt 0 3.5pt 0;
+    text-align: left;
+    hyphens: none;
+    -webkit-hyphens: none;
     break-after: avoid;
   }}
   h3 {{
@@ -174,6 +220,9 @@ def build_paper_html() -> str:
     font-weight: 700;
     color: #1E293B;
     margin: 6.5pt 0 2.4pt 0;
+    text-align: left;
+    hyphens: none;
+    -webkit-hyphens: none;
     break-after: avoid;
   }}
   p {{
@@ -184,8 +233,11 @@ def build_paper_html() -> str:
     border-left: 2.4pt solid #0D9488;
     padding: 3.5pt 6pt;
     margin: 2pt 0 5pt 0;
-    font-size: 8.45pt;
+    font-size: 8.4pt;
     line-height: 1.24;
+    text-align: left;
+    hyphens: none;
+    -webkit-hyphens: none;
     break-inside: avoid;
   }}
   ul, ol {{
@@ -197,8 +249,10 @@ def build_paper_html() -> str:
   }}
   code {{
     font-family: "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
-    font-size: 7.55pt;
+    font-size: 7.4pt;
     color: #0F172A;
+    hyphens: none;
+    -webkit-hyphens: none;
   }}
   .eq-block {{
     margin: 5pt 0;
@@ -232,6 +286,8 @@ def build_paper_html() -> str:
     color: #334155;
     margin-top: 3.5pt;
     text-align: left;
+    hyphens: none;
+    -webkit-hyphens: none;
   }}
   .caption b {{ color: #0F172A; }}
   table {{
@@ -250,6 +306,8 @@ def build_paper_html() -> str:
     white-space: normal;
     vertical-align: top;
     padding: 3.0pt 4.5pt;
+    hyphens: none;
+    -webkit-hyphens: none;
   }}
   .tbl-wrap {{
     margin: 5pt 0 6.5pt 0;
@@ -261,6 +319,8 @@ def build_paper_html() -> str:
     color: #1E293B;
     margin-bottom: 2.8pt;
     text-align: left;
+    hyphens: none;
+    -webkit-hyphens: none;
   }}
   th {{
     text-align: right;
@@ -307,6 +367,8 @@ def build_paper_html() -> str:
     color: #475569;
     margin-top: 2pt;
     text-align: left;
+    hyphens: none;
+    -webkit-hyphens: none;
   }}
   .lesson-box {{
     margin: 0 0 4.6pt 0;
@@ -316,6 +378,9 @@ def build_paper_html() -> str:
     line-height: 1.18;
     padding-left: 14pt;
     margin-top: 2pt;
+    text-align: left;
+    hyphens: none;
+    -webkit-hyphens: none;
   }}
   .refs li {{
     margin-bottom: 1.1pt;
@@ -334,9 +399,9 @@ def build_paper_html() -> str:
 
   <div class="abstract">
     <div class="abstract-title">Abstract</div>
-    Single-node unified-memory workstations such as NVIDIA DGX Spark (121&nbsp;GiB) eliminate the PCIe transfer wall between CPU and GPU, making it practical to co-locate an open-weights LLM alongside dozens or hundreds of stateful AI agent sandboxes on one host. Yet stock inference engines still carve host DRAM into a rigid, startup-pinned KV cache pool disconnected from co-located sandboxes. In our prior work (<code>CoPack-Agents v0.0.1</code> [1]), this static boundary caused KV hit rates to collapse from 70.1% to 28.7% at <i>N</i>&nbsp;=&nbsp;96 agents even while sandbox RAM sat idle.<br><br>
-    We present <code>CoPack</code> (<code>v0.0.2</code>), an elastic memory and admission-control layer for single-node Linux unified-memory hosts (TP=1) requiring no kernel patches or core <code>vLLM</code> forks. <code>CoPack</code> combines four mechanisms: (1)&nbsp;an OS <code>mmap</code>/<code>munmap</code> elastic Tier-2 KV slab pool (<code>ElasticRAMSlabTierManager</code>) paired with a two-phase shrink-before-grow conservation protocol (<code>BudgetSHM</code>&nbsp;v2) that shifts physical RAM bidirectionally between KV slabs and zero-swap sandbox <code>cgroup v2</code> limits; (2)&nbsp;proactive <code>PHASE_CLOSED</code> reaping, lock-free slab compaction, and write-on-evict <code>ExclusiveDiskSpillStore</code> (<code>POSIX_FADV_DONTNEED</code>) replacing write-through SSD mirroring; (3)&nbsp;tier-specialized eviction (<code>low_queue</code> on the Tier-1 DMA gateway, <code>auto_belady</code> on Tier-2 retention slabs); and (4)&nbsp;an OpenAI-compatible proxy (<code>copackd</code>) defaulting to unpaced native-priority pass-through (<code>--max-inflight 0</code>) while offering static smooth-WFQ pacing and an <i>opt-in</i> engine-agnostic self-engaging auto-pacer (<code>--pacing-auto-engage</code>).<br><br>
-    We evaluate <code>CoPack</code> on a live NVIDIA DGX Spark (GB10, zero swap) running <code>vLLM 0.35.0</code> across six matched-memory workloads spanning 7B FP8, 32B FP8, and multimodal VLM fleets. Physical memory conservation holds with 0 violations and 0 OOM kills across all 16 elastic traces. In a zero-confounder six-way 60&nbsp;s real-SLO density sweep (<code>fadvise_dontneed=True</code>, unified end-to-end deadline), <b>unpaced Elastic RAM + native <code>vLLM</code> priority</b> doubles zero-error closed-wave density (32&nbsp;&rarr;&nbsp;64 agents), cuts <code>HIGH</code> p95 11.2&times; at <i>N</i>&nbsp;=&nbsp;64 (24.2&nbsp;&rarr;&nbsp;2.16&nbsp;s), is the <i>only</i> configuration meeting both 15&nbsp;s User (9.61&nbsp;s) and 5&nbsp;s <code>HIGH</code> (2.63&nbsp;s) SLOs under overloaded Poisson arrivals (&lambda;&nbsp;=&nbsp;1.0/s), and cuts unmasked physical NVMe writes by <b>85.1%&ndash;94.7%</b>. Across our broader evaluation, <code>CoPack</code> breathes bidirectionally across 3.0&nbsp;&harr;&nbsp;17.0&nbsp;GiB in 4.2&nbsp;s, cuts logical KV disk reads 83.3%&ndash;90.8% on 7B and 32B models, and transparently quantifies its remaining trade-offs: a +6.5%&ndash;11.3% Tier-1&harr;Tier-2 DRAM copy tax and black-box <i>C</i><sub>sat</sub> underestimation under opt-in auto-pacing. Code, unit tests, and full raw CSV/trace artifacts are open-sourced at <a href="https://github.com/abhipatnala/copack-agents">github.com/abhipatnala/copack-agents</a>.
+    Single-node unified-memory workstations such as NVIDIA DGX Spark (121&nbsp;GiB) eliminate the PCIe transfer wall between CPU and GPU, making it practical to co-locate an open-weights LLM alongside dozens or hundreds of stateful AI agent sandboxes on one host. Yet stock inference engines still carve host DRAM into a rigid, startup-pinned KV cache pool disconnected from co-located sandboxes. In our prior work (<code>CoPack-Agents v0.0.1</code> [1]), this static boundary caused KV hit rates to collapse from 70.1% to 28.7% at <i>N</i>=96 agents even while sandbox RAM sat idle.<br><br>
+    We present <code>CoPack</code> (<code>v0.0.2</code>), an elastic memory and admission-control layer for single-node Linux unified-memory hosts (TP=1) requiring no kernel patches or core <code>vLLM</code> forks. <code>CoPack</code> replaces static host-RAM partitioning with four coordinated mechanisms: (1)&nbsp;an OS <code>mmap</code>/<code>munmap</code> elastic KV slab pool paired with a two-phase shrink-before-grow protocol that shifts physical DRAM bidirectionally between KV cache and zero-swap sandbox cgroups; (2)&nbsp;proactive reaping of finished agents&rsquo; KV blocks, lock-free slab compaction, and write-on-evict exclusive disk spilling that bypasses host page cache to eliminate write-through SSD wear; (3)&nbsp;tier-specialized eviction that protects imminent prefills in the Tier-1 staging buffer while retaining tool-blocked contexts in Tier-2; and (4)&nbsp;an OpenAI-compatible proxy (<code>copackd</code>) defaulting to unpaced native-priority pass-through, with opt-in fair-queueing and engine-agnostic auto-pacing for non-priority or heavily overcommitted fleets.<br><br>
+    We evaluate <code>CoPack</code> on a live NVIDIA DGX Spark (GB10, zero swap) running <code>vLLM 0.35.0</code> across six matched-memory workloads spanning 7B FP8, 32B FP8, and multimodal VLM fleets. Physical memory conservation holds with 0 violations and 0 OOM kills across all 16 elastic traces. In a zero-confounder six-way 60&nbsp;s real-SLO density sweep (with OS page-cache bypass and a unified end-to-end deadline), <b>unpaced Elastic RAM + native <code>vLLM</code> priority</b> doubles zero-error closed-wave density (32&rarr;64 agents), cuts <code>HIGH</code> p95 11.2&times; at <i>N</i>=64 (24.2&rarr;2.16&nbsp;s), is the <i>only</i> configuration meeting both 15&nbsp;s User (9.61&nbsp;s) and 5&nbsp;s <code>HIGH</code> (2.63&nbsp;s) SLOs under overloaded Poisson arrivals (&lambda;=1.0/s), and cuts unmasked physical NVMe writes by <b>85.1%&ndash;94.7%</b>. Across our broader evaluation, <code>CoPack</code> breathes bidirectionally across 3.0&harr;17.0&nbsp;GiB in 4.2&nbsp;s, cuts logical KV disk reads 83.3%&ndash;90.8% on 7B and 32B models, and transparently quantifies its remaining trade-offs: a +6.5%&ndash;11.3% Tier-1&harr;Tier-2 DRAM copy tax and black-box <i>C</i><sub>sat</sub> underestimation under opt-in auto-pacing. Code, tests, and raw datasets are publicly available at <a href="https://github.com/abhipatnala/copack-agents">github.com/abhipatnala/copack-agents</a>.
   </div>
 
   <h2>1. Introduction</h2>
@@ -364,9 +429,9 @@ def build_paper_html() -> str:
   <p>Figure&nbsp;1 illustrates <code>CoPack</code>&rsquo;s architecture. All components use pure Python stdlib with zero external runtime dependencies and target single-node TP=1 hosts (TP&gt;1 sharding is rejected fail-fast across three layers).</p>
 
   <h3>3.1 Elastic <code>mmap</code>/<code>munmap</code> Slabs and Physical Conservation</h3>
-  <p><code>ElasticRAMSlabTierManager</code> implements <code>vLLM 0.35.0</code>&rsquo;s out-of-tree <code>SecondaryTierManager</code> atop <code>ElasticSlabPool</code>, allocating anonymous OS <code>mmap</code> slabs aligned to each model&rsquo;s exact 256-token KV chunk geometry (256&nbsp;MiB slabs for 7B FP8 / VLM BF16 at 98.4% packing; 512&nbsp;MiB slabs for 32B FP8 at 100% packing), avoiding the 37.5% waste naive slabs incur on 32B&ndash;70B models. Calling <code>mm.close()</code> invokes kernel <code>munmap()</code>, immediately dropping <code>vLLM</code>&rsquo;s OS <code>VmRSS</code>.</p>
-  <p><b>Per-Slot Pinning and Safe Drain Rollback:</b> Concurrent I/O threads synchronize via per-slot pins (<code>slot_pins</code>), duplicate-put deduplication, and a slab <code>draining</code> gate. Before unmapping a victim slab, the pool waits for active DMA copies, evacuates high-value survivors into non-draining slabs (or spills under urgent pressure), and calls <code>munmap()</code>. Because draining pinned slabs under saturated 32B/<i>N</i>=512 load takes 0.2&ndash;2.25&nbsp;s, the orchestrator enforces bounded timeouts and rolls back cleanly without risking OOMs.</p>
-  <p><b>Two-Phase Shrink-Before-Grow (<code>BudgetSHM</code>&nbsp;v2):</b> Coordinator and engine coordinate via a 256-byte shared-memory block split into two isolated 128-byte seqlock cache lines: Line&nbsp;0 (Coordinator&rarr;KV: target bytes, urgent flags, sequence number) and Line&nbsp;1 (KV&rarr;Coordinator: acknowledged and physically allocated slab bytes, live hit/eviction counters, drain latency, and single-rank <code>kv_pid</code>). Every resize enforces strict physical conservation:</p>
+  <p>Our Tier-2 manager (<code>ElasticRAMSlabTierManager</code>) implements <code>vLLM 0.35.0</code>&rsquo;s <code>SecondaryTierManager</code> interface atop an elastic slab pool (<code>ElasticSlabPool</code>), allocating anonymous OS <code>mmap</code> slabs aligned to each model&rsquo;s exact 256-token KV chunk geometry (256&nbsp;MiB slabs for 7B FP8 / VLM BF16 at 98.4% packing; 512&nbsp;MiB slabs for 32B FP8 at 100% packing), avoiding the 37.5% waste naive slabs incur on 32B&ndash;70B models. Calling <code>mm.close()</code> invokes kernel <code>munmap()</code>, immediately dropping <code>vLLM</code>&rsquo;s OS <code>VmRSS</code>.</p>
+  <p><b>Per-Slot Pinning and Rollback:</b> Concurrent I/O threads synchronize via per-slot pins (<code>slot_pins</code>), duplicate-put deduplication, and a slab <code>draining</code> gate. Before unmapping a victim slab, the pool waits for active DMA copies, evacuates high-value survivors into non-draining slabs (or spills under urgent pressure), and calls <code>munmap()</code>. Because draining pinned slabs under saturated 32B/<i>N</i>=512 load takes 0.2&ndash;2.25&nbsp;s, the orchestrator enforces bounded timeouts and rolls back cleanly without risking OOMs.</p>
+  <p><b>Shrink-Before-Grow (<code>BudgetSHM</code>&nbsp;v2):</b> The orchestrator and engine coordinate via a 256-byte shared-memory block split into two isolated 128-byte seqlock cache lines: Line&nbsp;0 (Coordinator&rarr;KV: target bytes, urgent flags, sequence number) and Line&nbsp;1 (KV&rarr;Coordinator: acknowledged and physically allocated slab bytes, live hit/eviction counters, drain latency, and single-rank <code>kv_pid</code>). Every resize enforces strict physical conservation:</p>
 
   <div class="eq-block">
     <div class="eq-row">
@@ -375,8 +440,8 @@ def build_paper_html() -> str:
     </div>
   </div>
 
-  <p>For SB&rarr;KV transfers, <code>CoPack</code> freezes <code>IDLE</code> sandboxes, invokes Linux 6.1+ <code>memory.reclaim</code>, and verifies the tightened <code>memory.max</code> before raising <code>target_kv_bytes</code>. For KV&rarr;SB transfers, it lowers <code>target_kv_bytes</code> and waits until <code>BudgetSHM</code> confirms <i>physical</i> <code>allocated_kv_bytes</code> &le; target (post-<code>munmap</code>) before raising <code>memory.max</code>. Proportional multi-slab steps (&Delta;&nbsp;&isin;&nbsp;[1, <code>max_step_slabs</code>]) respond rapidly to admission bursts or Linux PSI [16] spikes.</p>
-  <p><b>Clean-Cache-Stripped Accounting:</b> Because raw <code>cgroup v2</code> <code>memory.current</code> retains gigabytes of dead clean page cache from exited sandboxes (&sect;6), <code>CgroupV2Controller</code> controls on non-reclaimable working memory from <code>memory.stat</code>:</p>
+  <p>For SB&rarr;KV transfers, <code>CoPack</code> freezes <code>IDLE</code> sandboxes, invokes Linux 6.1+ <code>memory.reclaim</code>, and verifies the tightened <code>memory.max</code> before raising <code>target_kv_bytes</code>. For KV&rarr;SB transfers, it lowers <code>target_kv_bytes</code> and waits until <code>BudgetSHM</code> confirms <i>physical</i> <code>allocated_kv_bytes</code> &le; target (post-<code>munmap</code>) before raising <code>memory.max</code>. Proportional multi-slab steps (&Delta; &isin; [1, <code>max_step_slabs</code>]) respond rapidly to admission bursts or Linux PSI [16] spikes.</p>
+  <p><b>Working-Set Accounting:</b> Because raw <code>cgroup v2</code> <code>memory.current</code> retains gigabytes of dead clean page cache from exited sandboxes (&sect;6), <code>CgroupV2Controller</code> controls on non-reclaimable working memory from <code>memory.stat</code>:</p>
 
   <div class="eq-block">
     <div class="eq-row">
@@ -389,8 +454,8 @@ def build_paper_html() -> str:
 
   <h3>3.2 Tier-Specialized Eviction, Reaping, and Exclusive Spill</h3>
   <p><b>Tier-Specialized Eviction:</b> Tier-1 is a transient DMA gateway that must protect imminent <code>PHASE_THINKING</code> prefills, whereas Tier-2 is a multi-gigabyte retention pool preserving <code>PHASE_ACTING</code> contexts across turns. <code>CoPack</code> assigns <code>low_queue</code> on Tier-1 and <code>auto_belady</code> [9] on Tier-2 (auto-selected when elastic Tier-2 is active), preventing <i>Two-Tier Policy Inversion</i> (&sect;6).</p>
-  <p><b>Proactive Reaping and Lock-Free Compaction:</b> <code>PhaseAwareCachePolicy</code> maintains an <i>O</i>(<i>k</i><sub>agent</sub>) inverted owner index. Every 0.25&nbsp;s, a background watcher polls <code>PhaseMapSHM</code> in ~20&nbsp;ns (even standalone without <code>BudgetSHM</code>): it immediately evicts exclusive chunks owned by <code>PHASE_CLOSED</code> agents (preserving <code>PHASE_SHARED</code> prefix blocks), relocates survivors out of &lt;50%-full slabs via dual-pinned lock-free copies, and <code>munmap()</code>s emptied slabs.</p>
-  <p><b>Write-on-Evict Exclusive Spill (<code>ExclusiveDiskSpillStore</code>):</b> Replacing <code>vLLM</code>&rsquo;s inclusive <code>fs</code> tier, writes hit NVMe <i>only</i> upon live Tier-2 DRAM eviction. Monotonic generation IDs (<code>&lt;hash&gt;.&lt;gen&gt;.kv</code>) eliminate unlink-vs-respill races, exact length checks reject torn reads, a 256&nbsp;MiB pending-write cap prevents heap OOMs during urgent shrinks, and <code>fdatasync</code> + <code>posix_fadvise(POSIX_FADV_DONTNEED)</code> (default on Linux in <code>v0.0.2</code>) prevents spill files from polluting host page cache.</p>
+  <p><b>Proactive Reaping and Compaction:</b> An <i>O</i>(<i>k</i><sub>agent</sub>) inverted owner index inside <code>PhaseAwareCachePolicy</code> lets a background watcher poll <code>PhaseMapSHM</code> every 0.25&nbsp;s (~20&nbsp;ns, even standalone without <code>BudgetSHM</code>): it immediately evicts exclusive chunks owned by <code>PHASE_CLOSED</code> agents (preserving <code>PHASE_SHARED</code> prefix blocks), relocates survivors out of &lt;50%-full slabs via dual-pinned lock-free copies, and <code>munmap()</code>s emptied slabs.</p>
+  <p><b>Write-on-Evict Exclusive Spill:</b> Replacing <code>vLLM</code>&rsquo;s inclusive <code>fs</code> tier, <code>ExclusiveDiskSpillStore</code> writes blocks to NVMe <i>only</i> upon live Tier-2 DRAM eviction. Monotonic generation IDs (<code>&lt;hash&gt;.&lt;gen&gt;.kv</code>) eliminate unlink-vs-respill races, exact length checks reject torn reads, a 256&nbsp;MiB pending-write cap prevents heap OOMs during urgent shrinks, and <code>fdatasync</code> + <code>posix_fadvise(POSIX_FADV_DONTNEED)</code> (default on Linux in <code>v0.0.2</code>) prevents spill files from polluting host page cache.</p>
 
   <h3>3.3 Selectable Admission Pacing and <code>copackd</code> Proxy</h3>
   <p>Admission gating trades engine queue protection against external queueing wait. Rather than forcing one global policy, <code>copackd</code> (<code>copack-agents serve</code>) exposes three explicit admission regimes alongside base64-free multimodal token estimation, rolling-prefix warm detection (<code>msgs[:2]</code>), HMAC-SHA256 <code>cache_salt</code> isolation, and automatic <code>idle_close_ttl_s</code> reaping:</p>
@@ -413,7 +478,7 @@ def build_paper_html() -> str:
     </div>
     where the 1024-token floor prevents short warm turns from falsely inflating <i>&tau;&#771;<sub>i</sub></i> relative to long cold prefills. It self-engages on &ge;3.0&times; normalized inflation (raw EWMA &ge;500&nbsp;ms), upstream timeout / HTTP 429/503, or an optional KV-byte burst guard (<code>--pacing-max-inflight-kv-gb</code>); anchors <i>C</i>(<i>t</i>) to 0.90&thinsp;<i>C</i><sub>sat</sub> (floor <i>C</i><sub>min</sub>=2) with <code>aimd_cooldown_s=1.5&nbsp;s</code>; keeps <code>HIGH</code> in bypass while shedding <code>BATCH</code> at 0.75&thinsp;<i>C</i>(<i>t</i>); and disengages after 5&nbsp;s at &le;1.6&times;. Optional backend <code>/metrics</code> stay off unless <code>--pacing-use-engine-metrics</code> is set.</li>
   </ol>
-  <p><b>Portability Scope:</b> Pluggable adapters (<code>SGLangAdapter</code> [3], <code>LlamaCppAdapter</code> [17], <code>PortablePosixDriver</code>) are unit-tested against mocks; <i>all live hardware measurements run exclusively on Linux NVIDIA DGX Spark with <code>vLLM 0.35.0</code></i>.</p>
+  <p><b>Portability Scope:</b> Pluggable backend and OS adapters (<code>SGLangAdapter</code> [3], <code>LlamaCppAdapter</code> [17], and <code>PortablePosixDriver</code>) are unit-tested against mocks; <i>all live hardware measurements run exclusively on Linux NVIDIA DGX Spark with <code>vLLM 0.35.0</code></i>.</p>
 
   <h2>4. Evaluation Methodology</h2>
   <p>All experiments run on a single-node <b>NVIDIA DGX Spark</b> (GB10 Blackwell, 121&nbsp;GiB unified LPDDR5X, 0&nbsp;B swap, 20 ARM64 cores, Ubuntu Linux, <code>cgroup v2</code>) serving Docker <code>vllm/vllm-openai:v0.35.0</code> (TP=1, <code>--enable-prefix-caching</code>, <code>--enforce-eager</code>). Containers, <code>/dev/shm/*</code>, and <code>/workspace/kvcache*</code> are wiped cleanly between runs. Coding fleets execute real AST-indexed Python <code>pytest</code> mutations across four cloned OSS repos (<code>click</code>, <code>flask</code>, <code>requests</code>, <code>httpx</code>) inside a zero-swap cgroup slice with SHA-256 verification (running a deterministic turn script rather than executing LLM-generated patches). Physical NVMe I/O is measured on resolved <code>dm-2</code>, and process RAM via <code>VmRSS</code> and <code>memory.stat</code>. Complete raw CSVs, JSON telemetry, and per-second traces are archived under <code>results/paper2_dgx_spark/</code> at <a href="https://github.com/abhipatnala/copack-agents">github.com/abhipatnala/copack-agents</a>.</p>
@@ -424,7 +489,7 @@ def build_paper_html() -> str:
 
   <h3>5.1 RQ1: Real-SLO Density, Physical SSD Wear, and Pacing Regimes (E6)</h3>
   <div class="takeaway"><b>Key finding:</b> Under a strict 60&nbsp;s end-to-end SLO with unmasked NVMe I/O (<code>fadvise_dontneed=True</code>), unpaced Elastic RAM + native <code>vLLM</code> priority (<code>CoPack Unpaced</code>) is the clear overall winner&mdash;doubling zero-error burst density (32&rarr;64), slashing <code>HIGH</code> p95 11.2&times;, passing all latency SLOs under overload, and cutting physical SSD writes 85.1%&ndash;94.7%.</div>
-  <p>Experiment E6 compares six matched configurations in one 32.0&nbsp;GiB host pool on <code>Qwen2.5-Coder-7B-Instruct</code> FP8 [13] (<code>--gpu-memory-utilization 0.20</code>) under a unified 60&nbsp;s deadline across Closed-Wave bursts (<i>N</i>=32, 64, 96) and Open-Loop Poisson arrivals (<i>N</i>=192 at &lambda;=0.5, 1.0/s), halting once error rate exceeds 5% (Table&nbsp;1, Fig.&nbsp;2). Four clear conclusions follow:</p>
+  <p>Experiment E6 compares six matched configurations in one 32.0&nbsp;GiB host pool on <code>Qwen2.5-Coder-7B</code> FP8 [13] (<code>--gpu-memory-utilization 0.20</code>) under a unified 60&nbsp;s deadline across Closed-Wave bursts (<i>N</i>=32, 64, 96) and Open-Loop Poisson arrivals (<i>N</i>=192 at &lambda;=0.5, 1.0/s), halting once error rate exceeds 5% (Table&nbsp;1, Fig.&nbsp;2). Four clear conclusions follow:</p>
   <ul>
     <li><b>True unmasked SSD endurance:</b> With <code>POSIX_FADV_DONTNEED</code> active on every spill I/O, all three elastic <code>CoPack</code> variants cut physical <code>dm-2</code> writes by <b>91.7%&ndash;94.7%</b> below saturation and <b>85.1%&ndash;85.8%</b> under overload, reaping 10&ndash;92 closed slabs per run.</li>
     <li><b>Unpaced Elastic RAM beats static gating under 60&nbsp;s SLOs:</b> Static <i>C</i>=48 gating added 17&ndash;29&nbsp;s external wait across Stock and CoPack, starving continuous batching. Dropping the gate while keeping elastic RAM, proactive reaping, and native priority (<code>CoPack Unpaced</code>) reaches 64/64 zero-error at <i>N</i>=64 (vs. Stock&rsquo;s timeout), 2.16&nbsp;s <code>HIGH</code> p95 (6.1&times; below <code>Stock + Pacing</code>), and at &lambda;=1.0/s the highest completions (165/192), fastest makespan (363.0&nbsp;s), and the <i>only</i> joint pass of 5&nbsp;s <code>HIGH</code> (2.63&nbsp;s) and 15&nbsp;s User (9.61&nbsp;s) SLOs.</li>
@@ -475,6 +540,8 @@ def build_paper_html() -> str:
       </table>
       <div class="tbl-note">At <i>N</i>=32 and &lambda;=0.5/s, all six arms reach 100% completion (0 errors), with elastic <code>CoPack</code> cutting physical <code>dm-2</code> writes &minus;91.7% (0.54 vs. 6.50&nbsp;GiB) and &minus;94.7% (2.03&ndash;2.04 vs. 38.55&nbsp;GiB). At &lambda;=1.0/s, GPU util is 91%&ndash;95% across all arms (115&ndash;123&nbsp;gen&nbsp;tok/s).</div>
     </div>
+  </div>
+  <div class="span-all">
     <div class="fig-box">{fig_e6}</div>
     <div class="caption"><b>Figure 2:</b> Experiment E6 (RQ1) zero-confounder six-way 60&nbsp;s real-SLO sweep (32.0&nbsp;GiB pool, <code>fadvise_dontneed=True</code>). (a)&nbsp;At <i>N</i>=64, <code>CoPack Unpaced</code> achieves 64/64 zero-error completion, 2.16&nbsp;s <code>HIGH</code> p95 (11.2&times; below Stock, 6.1&times; below <code>Stock + Pacing</code>), and &minus;92.1% unmasked physical SSD writes. (b)&nbsp;At overloaded &lambda;=1.0/s, <code>CoPack Unpaced</code> uniquely passes both the 15&nbsp;s User and 5&nbsp;s <code>HIGH</code> SLOs with the highest completions.</div>
   </div>
@@ -525,6 +592,8 @@ def build_paper_html() -> str:
       </table>
       <div class="tbl-note">*Phase&nbsp;I buffered spill reads hit Linux page cache (&sect;4); compare <b>Logical KV R</b> (&minus;84.9% vs. Stock). <sup>&dagger;</sup>R4 has 0 spills (zero page-cache confounder).</div>
     </div>
+  </div>
+  <div class="span-all">
     <div class="fig-box">{fig_e1}</div>
     <div class="caption"><b>Figure 4:</b> Experiment E1 (RQ3) and Two-Tier Policy Inversion evidence. (a)&nbsp;Matched 24.0&nbsp;GiB NVMe read comparison. (b)&nbsp;Apples-to-apples <code>Static 50/50</code> v1 (1.5&nbsp;GiB Tier-1 <code>auto_belady</code>) vs. v2 (4.0&nbsp;GiB Tier-1 <code>low_queue</code>): &minus;67.8% evictions and &minus;40.6% makespan (&sect;6).</div>
   </div>
@@ -565,6 +634,8 @@ def build_paper_html() -> str:
       </table>
       <div class="tbl-note"><sup>&ddagger;</sup>Aborted early by socket timeouts. <sup>&dagger;</sup>Phase&nbsp;I timeout-placement confounder: gate wait sat outside the 600&nbsp;s socket timeout while Static ran unpaced (&sect;4).</div>
     </div>
+  </div>
+  <div class="span-all">
     <div class="fig-box">{fig_e5}</div>
     <div class="caption"><b>Figure 6:</b> Experiment E5 (RQ4): (a)&nbsp;Confounder-free steady-state E5a holds Tier-2 below 13.3&nbsp;GiB with 0 spills and &minus;94.5% physical SSD writes. (b)&nbsp;High-density <i>N</i>=512 showdown (E5b) cuts logical KV reads &minus;84.7% (&minus;82.7% <code>dm-2</code>) and <code>HIGH</code> p50 53.5&times;.</div>
   </div>
@@ -572,7 +643,7 @@ def build_paper_html() -> str:
   <h3>5.5 RQ5: 32B Model Scaling and Multimodal VLM Generality (E4a &amp; E4b)</h3>
   <div class="takeaway"><b>Key finding:</b> Geometry-aligned 512&nbsp;MiB slabs scale cleanly to 64-layer <code>Qwen2.5-32B-FP8</code> (2.80&nbsp;TiB Tier-2 hits, &minus;83.3% logical KV reads), while standalone <code>copackd</code> cuts multimodal VLM <code>HIGH</code> alerts 31&times; with zero client edits&mdash;yet tight slot caps regress cold <code>GUI</code>/<code>API</code> turns.</div>
   <p>On 64-layer 32B FP8 [14] (E4a, 32&nbsp;MiB KV blocks, <i>N</i>=64 in 32&nbsp;GiB; Table&nbsp;4, Fig.&nbsp;7a), sandboxes peaked at just 8.25&nbsp;GiB while KV demand hit ~47&nbsp;GiB. <code>CoPack</code> dynamically shifted 13 slabs to Tier-2 (24&nbsp;GiB KV), served <b>2.80&nbsp;TiB</b> from DRAM (100% slab packing, 65 slabs freed), cut logical KV reads <b>&minus;83.3%</b>, and cut <code>HIGH</code> p95 6.6&times;, while paying an +11.3% makespan copy tax (+6.3% User p95) vs. Stock.</p>
-  <p>On multimodal <code>Qwen2.5-VL-7B</code> [15] (E4b, 88 mixed GUI/RAG/API/alert/batch agents; Table&nbsp;4, Fig.&nbsp;7b), standalone <code>copackd</code> cut <code>HIGH</code> p50/p95 <b>31.0&times;/25.4&times;</b> (1.05/1.32&nbsp;s), held <code>RAG</code> flat (7.2&nbsp;s), and TTL-reaped 88/88 sessions (7 slabs freed), yet reserving 8 of <code>max_inflight=16</code> slots for <code>HIGH</code> severely slowed cold rolling <code>GUI</code> (5.7&times;) and stateless <code>API</code> (45.7&times;) classes&mdash;further reinforcing why tight static gating should never be default.</p>
+  <p>On multimodal <code>Qwen2.5-VL-7B</code> [15] (E4b, 88 mixed GUI, RAG, API, alert, and batch agents; Table&nbsp;4, Fig.&nbsp;7b), standalone <code>copackd</code> cut <code>HIGH</code> p50/p95 <b>31.0&times;/25.4&times;</b> (1.05/1.32&nbsp;s), held <code>RAG</code> flat (7.2&nbsp;s), and TTL-reaped 88/88 sessions (7 slabs freed), yet reserving 8 of <code>max_inflight=16</code> slots for <code>HIGH</code> severely slowed cold rolling <code>GUI</code> (5.7&times;) and stateless <code>API</code> (45.7&times;) classes&mdash;further reinforcing why tight static gating should never be default.</p>
 
   <div class="span-all">
     <div class="tbl-wrap">
@@ -610,6 +681,8 @@ def build_paper_html() -> str:
       </table>
       <div class="tbl-note">*Buffered spill reads in E4a hit Linux page cache (85.9%); compare <b>Logical KV R</b> (&minus;83.3% vs. Stock). <sup>&dagger;</sup>Phase&nbsp;I un-unified timeout confounder (&sect;4).</div>
     </div>
+  </div>
+  <div class="span-all">
     <div class="fig-box">{fig_e4}</div>
     <div class="caption"><b>Figure 7:</b> Experiment E4 (RQ5): (a)&nbsp;On 64-layer <code>Qwen2.5-32B-FP8</code>, <code>CoPack</code> serves 2.80&nbsp;TiB from Tier-2 DRAM and cuts logical KV reads &minus;83.3% while paying an +11.3% makespan copy tax. (b)&nbsp;On live <code>Qwen2.5-VL-7B</code> via <code>copackd</code>, <code>HIGH</code> alerts speed up 31&times; while tight <code>max_inflight=16</code> regresses cold <code>GUI</code> and <code>API</code> classes.</div>
   </div>
@@ -617,7 +690,7 @@ def build_paper_html() -> str:
   <h2>6. Design Lessons for Unified-Memory Serving</h2>
   <p>Twelve hours of live DGX Spark stress testing surfaced four generalizable systems principles for unified-memory LLM co-location stacks (summarized in Table&nbsp;5).</p>
   <p class="lesson-box"><b>1. Heterogeneous Cache Tiers Must Not Share One Eviction Policy (<i>Two-Tier Policy Inversion</i>).</b> Our initial E1 run stacked <code>auto_belady</code> on both a 1.5&nbsp;GiB Tier-1 buffer and Tier-2 slabs, causing <code>Static 50/50</code> makespan to double to 1,009.7&nbsp;s (98.4% of 142k Tier-1 evictions were active <code>THINKING</code> prefills). Because <code>auto_belady</code> scores queued prefills as farther-in-future than short tool calls, Tier-1 evicted blocks staging for prefill to protect <code>ACTING</code> blocks already durable in Tier-2. Specializing Tier-1 to <code>low_queue</code> (4&nbsp;GiB) cut evictions &minus;67.8% and makespan &minus;40.6% (Fig.&nbsp;4b; noting size and policy changed together). This principle generalizes to all multi-tier KV stores (<code>vLLM</code>, <code>LMCache</code> [6], <code>Mooncake</code> [5], <code>CachedAttention</code> [4]).</p>
-  <p class="lesson-box"><b>2. Unified Memory Eliminates PCIe Copies, Not Engine-Internal DRAM Copies.</b> Across E1 and E4a, <code>CoPack</code> cut logical KV disk reads 83%&ndash;85% yet ran 6.5%&ndash;11.3% slower than Stock because out-of-tree elasticity sits behind a startup-pinned Tier-1 buffer, paying a CPU&harr;CPU <code>memcpy</code> on every store and promotion (2.80&nbsp;TiB in E4a). <b>Recommendation for engine authors (<code>vLLM</code> [2], <code>SGLang</code> [3]):</b> make the <i>primary Tier-1 CPU KV allocator</i> natively <code>mmap</code>/<code>munmap</code> slab-elastic to capture zero-copy throughput and cross-boundary elasticity simultaneously.</p>
+  <p class="lesson-box"><b>2. Unified Memory Eliminates PCIe Copies, Not Engine-Internal DRAM Copies.</b> Across E1 and E4a, <code>CoPack</code> cut logical KV disk reads 83%&ndash;85% yet ran 6.5%&ndash;11.3% slower than Stock because out-of-tree elasticity sits behind a startup-pinned Tier-1 buffer, paying a CPU&harr;CPU <code>memcpy</code> on every store and promotion (2.80&nbsp;TiB in E4a). <b>Recommendation for engine authors (<code>vLLM</code> [2], <code>SGLang</code> [3]):</b> make the <i>primary Tier-1 CPU KV allocator</i> natively <code>mmap</code>/<code>munmap</code> slab-elastic to capture both zero-copy speed and cross-boundary elasticity.</p>
 
   <div class="span-all">
     <div class="tbl-wrap">
@@ -702,7 +775,7 @@ def main() -> int:
     chrome = _find_chrome()
     print(f"Using Chrome: {chrome}")
     convert_svg_figures_to_pdf(chrome)
-    html = build_paper_html()
+    html = _inject_wbr(build_paper_html())
     out_pdf = PAPER_DIR / "main.pdf"
     with tempfile.TemporaryDirectory() as td:
         hp = Path(td) / "paper2.html"
