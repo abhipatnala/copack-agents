@@ -1,6 +1,6 @@
 # `openclaw-copack` — CoPack-Agents Plugin for OpenClaw
 
-Zero-dependency TypeScript plugin (`id: "copack"`) connecting [OpenClaw](https://openclaw.ai) multi-agent fleets to [`copack-agents`](https://github.com/abhipatnala/copack-agents) (`copackd`).
+Zero-dependency plugin (`id: "copack"`) connecting [OpenClaw](https://openclaw.ai) multi-agent fleets to [`copack-agents`](https://github.com/abhipatnala/copack-agents) (`copackd`).
 
 One plugin adapts automatically (`mode: "auto"`) to any local hardware and OpenAI-compatible LLM engine:
 
@@ -54,7 +54,8 @@ Merge `./copack-setup/openclaw.snippet.json` into `~/.openclaw/openclaw.json`, t
 }
 ```
 
-## Tools Registered
+## Tools & Security Model
 
-- `copack_status` — Shows live effective mode (`qos` or `elastic`), active sessions by QoS, pacing state, heavy-tool gate utilization, host memory pressure, and (in `elastic` mode) `BudgetSHM` Tier-2 slab / `cgroup v2` metrics.
-- `copack_reap_session` — Immediately closes a session in `copackd` (emits `PHASE_CLOSED` to `PhaseMapSHM` or erases its `llama-server` KV slot).
+- `copack_status` — Read-only telemetry showing live effective mode (`qos` or `elastic`), active sessions by QoS, pacing state, heavy-tool gate utilization, host memory pressure, and (in `elastic` mode) `BudgetSHM` Tier-2 slab / `cgroup v2` metrics.
+- `copack_reap_session` — Closes and reaps **only the invoking session**, bound strictly to OpenClaw's authenticated tool execution context (`toolCtx.sessionKey`) with a session-scoped HMAC proof verified by `copackd`. Accepts no model-supplied target parameter and fails closed (tool withheld) if caller identity is unavailable.
+- `copack_admin_reap_session` *(disabled by default)* — Optional cross-session administrative cleanup exposed **only** when `allowAdminReap: true`, `toolCtx.senderIsOwner === true`, and `adminToken` matches `copackd --admin-token`. Every allowed and denied reap decision is audit-logged without logging tokens.

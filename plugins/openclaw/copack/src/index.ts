@@ -10,14 +10,25 @@
  *                 (`THINKING` -> `ACTING` -> `CLOSED`), proactive Tier-2 `mmap`/`munmap`
  *                 KV slab reaping, and Linux `cgroup v2` bidirectional RAM telemetry
  *                 (`vLLM 0.35.0+` + Docker `openclaw-sandboxes.slice`).
+ *
+ * Security boundary (session-scoped reaping):
+ *   - `copack_reap_session` is bound exclusively to the invoking session from
+ *     OpenClaw's authenticated tool context (fails closed if caller identity is
+ *     unavailable; never accepts a model-supplied target session).
+ *   - Cross-session cleanup (`copack_admin_reap_session`) is disabled by default
+ *     and exposed only when `allowAdminReap: true`, `toolCtx.senderIsOwner === true`,
+ *     and a server-verified `adminToken` is configured.
  */
 
 import {
   CoPackClient,
   attachCoPackLifecycleHooks,
   formatCoPackStatus,
+  recordReapAudit,
+  resolveTrustedToolSession,
   type OpenClawPluginApi,
   type OpenClawPluginDefinition,
+  type OpenClawToolContext,
 } from "./core.ts";
 
 export * from "./core.ts";
@@ -28,6 +39,7 @@ export interface CoPackPluginConfig {
   mode?: CoPackMode;
   copackUrl?: string;
   adminToken?: string;
+  allowAdminReap?: boolean;
   backendType?: "auto" | "vllm" | "ollama" | "llamacpp" | "mlx" | "sglang" | "generic";
   sandboxCgroupSlice?: string;
   enableToolGate?: boolean;
@@ -89,6 +101,8 @@ const copackPlugin: OpenClawPluginDefinition = {
     const configuredMode: CoPackMode = cfg.mode ?? "auto";
     const sliceName = cfg.sandboxCgroupSlice ?? "openclaw-sandboxes.slice";
     const backendLabel = cfg.backendType ?? "auto";
+    const allowAdminReap = cfg.allowAdminReap === true;
+    const hasAdminToken = Boolean(cfg.adminToken && cfg.adminToken.trim().length > 0);
 
     const client = new CoPackClient({
       copackUrl: cfg.copackUrl ?? "http://127.0.0.1:8089",
@@ -145,45 +159,226 @@ const copackPlugin: OpenClawPluginDefinition = {
       },
     });
 
-    api.registerTool({
-      name: "copack_reap_session",
-      description:
-        "Immediately close an OpenClaw session in CoPack, releasing held heavy-tool leases, emitting PHASE_CLOSED to PhaseMapSHM (reaping vLLM Tier-2 KV slabs), or erasing its llama-server KV slot.",
-      parameters: {
-        type: "object",
-        properties: {
-          sessionKey: {
-            type: "string",
-            description: "The OpenClaw sessionKey or agentId to close and reap.",
-          },
+    // Routine cleanup: strictly self-scoped via authenticated OpenClaw tool context.
+    // Fails closed (returns null) if caller identity is unavailable.
+    api.registerTool((toolCtx: OpenClawToolContext) => {
+      const invokingSession = resolveTrustedToolSession(toolCtx);
+      const caller = toolCtx?.requesterSenderId ?? "unknown";
+      const isOwner = toolCtx?.senderIsOwner === true;
+      if (!invokingSession) {
+        recordReapAudit(api.logger, {
+          action: "register_copack_reap_session",
+          caller,
+          invokingSession: null,
+          targetSession: null,
+          senderIsOwner: isOwner,
+          authorized: false,
+          reason: "missing_trusted_caller_context",
+          result: "tool_withheld_fail_closed",
+        });
+        return null;
+      }
+
+      return {
+        name: "copack_reap_session",
+        description:
+          "Close and reap ONLY the current invoking OpenClaw session in CoPack, releasing its heavy-tool leases and freeing its KV-cache slot/slabs. Always bound to trusted caller identity.",
+        parameters: {
+          type: "object",
+          properties: {},
+          additionalProperties: false,
         },
-        required: ["sessionKey"],
-        additionalProperties: false,
-      },
-      async execute(_id, params) {
-        const key = String(params.sessionKey ?? "").trim();
-        if (!key) {
+        async execute(_id, params) {
+          toolCtx.assertInvocationCurrent?.();
+          const currentSession = resolveTrustedToolSession(toolCtx);
+          if (!currentSession) {
+            recordReapAudit(api.logger, {
+              action: "copack_reap_session",
+              caller,
+              invokingSession: null,
+              targetSession: null,
+              senderIsOwner: isOwner,
+              authorized: false,
+              reason: "missing_trusted_caller_context",
+              result: "denied",
+            });
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "Denied: trusted caller session identity is unavailable (fail-closed).",
+                },
+              ],
+              details: { closed: false, authorized: false, reason: "missing_trusted_caller_context" },
+            };
+          }
+
+          // Defense in depth: reject any unexpected model-supplied target parameter.
+          const suppliedTarget =
+            params && typeof params.sessionKey === "string"
+              ? params.sessionKey.trim()
+              : "";
+          if (suppliedTarget && suppliedTarget !== currentSession) {
+            recordReapAudit(api.logger, {
+              action: "copack_reap_session",
+              caller,
+              invokingSession: currentSession,
+              targetSession: suppliedTarget,
+              senderIsOwner: isOwner,
+              authorized: false,
+              reason: "cross_session_target_rejected",
+              result: "denied",
+            });
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "Denied: copack_reap_session may only reap the invoking session. Cross-session cleanup requires an authorized administrator.",
+                },
+              ],
+              details: {
+                closed: false,
+                authorized: false,
+                reason: "cross_session_target_rejected",
+                invokingSession: currentSession,
+                targetSession: suppliedTarget,
+              },
+            };
+          }
+
+          const res = await client.closeOwnSession(currentSession, caller);
+          const authorized = res.status !== 401 && res.status !== 403;
+          recordReapAudit(api.logger, {
+            action: "copack_reap_session",
+            caller,
+            invokingSession: currentSession,
+            targetSession: currentSession,
+            senderIsOwner: isOwner,
+            authorized,
+            reason: res.ok ? "self_session_reap" : (res.code ?? `http_${res.status}`),
+            result: res.ok ? "closed" : (authorized ? "daemon_error" : "denied_by_daemon"),
+          });
           return {
-            content: [{ type: "text", text: "Error: sessionKey is required." }],
-          };
-        }
-        const ok = await client.closeAgent(key);
-        return {
-          content: [
-            {
-              type: "text",
-              text: ok
-                ? `Closed and reaped CoPack session '${key}'.`
-                : `Failed to reach CoPack daemon while reaping '${key}'.`,
+            content: [
+              {
+                type: "text",
+                text: res.ok
+                  ? `Closed and reaped invoking CoPack session '${currentSession}'.`
+                  : !authorized
+                    ? `Denied by CoPack daemon (${res.code ?? res.status}) while reaping '${currentSession}'.`
+                    : `Failed to reach CoPack daemon while reaping '${currentSession}'.`,
+              },
+            ],
+            details: {
+              closed: res.ok,
+              authorized,
+              status: res.status,
+              sessionKey: currentSession,
             },
-          ],
-          details: { closed: ok, sessionKey: key },
-        };
-      },
+          };
+        },
+      };
+    });
+
+    // Administrative cross-session cleanup: disabled by default and strictly limited
+    // to authenticated owner sessions when allowAdminReap=true AND adminToken is set.
+    api.registerTool((toolCtx: OpenClawToolContext) => {
+      const invokingSession = resolveTrustedToolSession(toolCtx);
+      const caller = toolCtx?.requesterSenderId ?? "unknown";
+      const isOwner = toolCtx?.senderIsOwner === true;
+
+      if (!allowAdminReap || !isOwner || !invokingSession || !hasAdminToken) {
+        return null;
+      }
+
+      return {
+        name: "copack_admin_reap_session",
+        description:
+          "Administrator-only: close and reap a specified OpenClaw session in CoPack. Requires authenticated owner context, allowAdminReap=true, and server-verified adminToken.",
+        parameters: {
+          type: "object",
+          properties: {
+            sessionKey: {
+              type: "string",
+              description: "Target OpenClaw sessionKey to close and reap (admin-only).",
+            },
+          },
+          required: ["sessionKey"],
+          additionalProperties: false,
+        },
+        async execute(_id, params) {
+          toolCtx.assertInvocationCurrent?.();
+          const currentSession = resolveTrustedToolSession(toolCtx);
+          const targetKey = String(params?.sessionKey ?? "").trim();
+
+          if (!allowAdminReap || toolCtx?.senderIsOwner !== true || !currentSession || !hasAdminToken) {
+            recordReapAudit(api.logger, {
+              action: "copack_admin_reap_session",
+              caller,
+              invokingSession: currentSession,
+              targetSession: targetKey || null,
+              senderIsOwner: toolCtx?.senderIsOwner === true,
+              authorized: false,
+              reason: "admin_privilege_required",
+              result: "denied",
+            });
+            return {
+              content: [
+                {
+                  type: "text",
+                  text: "Denied: cross-session reap requires authenticated owner context, allowAdminReap=true, and configured adminToken.",
+                },
+              ],
+              details: { closed: false, authorized: false, reason: "admin_privilege_required" },
+            };
+          }
+
+          if (!targetKey) {
+            return {
+              content: [{ type: "text", text: "Error: target sessionKey is required." }],
+              details: { closed: false, authorized: false, reason: "missing_target_session" },
+            };
+          }
+
+          const res = await client.adminCloseSession(targetKey, currentSession, caller);
+          const authorized = res.status !== 401 && res.status !== 403;
+          recordReapAudit(api.logger, {
+            action: "copack_admin_reap_session",
+            caller,
+            invokingSession: currentSession,
+            targetSession: targetKey,
+            senderIsOwner: true,
+            authorized,
+            reason: res.ok
+              ? (targetKey === currentSession ? "self_session_reap" : "authorized_admin_cross_session_reap")
+              : (res.code ?? `http_${res.status}`),
+            result: res.ok ? "closed" : (authorized ? "daemon_error" : "denied_by_daemon"),
+          });
+          return {
+            content: [
+              {
+                type: "text",
+                text: res.ok
+                  ? `Administrator closed and reaped CoPack session '${targetKey}'.`
+                  : !authorized
+                    ? `Denied by CoPack daemon (${res.code ?? res.status}) for target '${targetKey}'.`
+                    : `Failed to reach CoPack daemon while reaping '${targetKey}'.`,
+              },
+            ],
+            details: {
+              closed: res.ok,
+              authorized,
+              status: res.status,
+              invokingSession: currentSession,
+              sessionKey: targetKey,
+            },
+          };
+        },
+      };
     });
 
     api.logger?.info?.(
-      `[copack] Active -> ${client.baseUrl} (mode=${configuredMode}, backend=${backendLabel}, toolGate=${String(cfg.enableToolGate ?? true)})`,
+      `[copack] Active -> ${client.baseUrl} (mode=${configuredMode}, backend=${backendLabel}, toolGate=${String(cfg.enableToolGate ?? true)}, adminReap=${String(allowAdminReap && hasAdminToken)})`,
     );
   },
 };

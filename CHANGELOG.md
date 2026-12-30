@@ -2,6 +2,21 @@
 
 All notable changes to `copack-agents` are documented here.
 
+## [1.0.0] - 2026-12-29
+
+First stable release of `copack-agents` (PyPI) and `openclaw-copack` (ClawHub), hardening cross-session authorization across both the daemon and OpenClaw plugin (`MCP07` remediation) with zero impact on inference hot paths or benchmark performance.
+
+### Security & Hardening
+- **Caller-scoped OpenClaw session reaping (`plugins/openclaw/copack/src/index.ts`, `src/core.ts`):** Bound `copack_reap_session` strictly to OpenClaw's authenticated tool factory execution context (`api.registerTool((toolCtx) => ...)`), removed model-supplied target parameters, and failed closed (withholding the tool) when trusted caller identity is unavailable.
+- **Separated owner-only admin reaping:** Added opt-in `copack_admin_reap_session` (disabled by default via `allowAdminReap: false`), exposed exclusively when `allowAdminReap: true`, `toolCtx.senderIsOwner === true`, a valid invoking session is present, and `adminToken` is configured for server-side verification.
+- **Daemon-side ownership & HMAC session tokens (`copack_agents/runtime/copackd.py`):** Minted per-daemon, session-scoped 256-bit HMAC proofs (`X-CoPack-Session-Token`), enforced fail-closed `403 Forbidden` checks across `DELETE /v1/copack/agents/<id>`, `POST /v1/copack/agents/<id>/close`, and `POST /v1/copack/agents/<id>/phase` (`CLOSED`) for mismatched session tokens, missing/unknown caller identities, or cross-session deletion without `--admin-token` + `X-CoPack-Admin-Action: cross-session-reap`.
+- **Token-free destructive audit logging & authorization tests:** Added structured audit records on every allowed/denied close decision (never logging tokens) and end-to-end Python + Node authorization regression tests (`tests/test_openclaw_integration.py`, `plugins/openclaw/tests/openclaw_plugins.test.ts`).
+
+### Added & Changed
+- **PyPI distribution & Trusted Publishing (`.github/workflows/publish.yml`):** Clean `copack_agents*`-only wheel, isolated venv wheel smoke tests, and OIDC Trusted Publishing to PyPI.
+- **Compiled ESM plugin runtime (`plugins/openclaw/copack/dist/`):** Zero-dependency `scripts/build.mjs` emitting `dist/core.js` and `dist/index.js` for Node 20+ and ClawHub compatibility.
+- **Streamlined repository layout:** Consolidated papers under `papers/` (`v0.0.1/`, `v0.0.2/`), benchmark tables under `results/README.md`, and breathing trace GIF under `results/paper2_dgx_spark/`.
+
 ## [0.0.2] - 2026-12-29
 
 Elastic unified-memory co-packing release (`v0.0.2`), validated across the full Paper 2 (`E1–E6`) evaluation matrix on live NVIDIA DGX Spark (`GB10`, 121 GiB unified memory, `TP = 1`), plus native OpenClaw plugins and a domain-organized repository layout.

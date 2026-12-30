@@ -22,7 +22,12 @@
       },
       "adminToken": {
         "type": "string",
-        "description": "Optional X-CoPack-Admin-Token if copackd was launched with --admin-token."
+        "description": "Optional X-CoPack-Admin-Token if copackd was launched with --admin-token (required alongside allowAdminReap for cross-session admin cleanup)."
+      },
+      "allowAdminReap": {
+        "type": "boolean",
+        "default": false,
+        "description": "Opt-in: expose copack_admin_reap_session exclusively to authenticated owner sessions (senderIsOwner=true) when adminToken is also configured for server-side verification."
       },
       "backendType": {
         "type": "string",
