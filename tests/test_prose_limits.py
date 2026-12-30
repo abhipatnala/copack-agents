@@ -1,4 +1,4 @@
-"""README.md: check that the static deadline-key limit sentence stays explicit."""
+"""CHANGELOG.md: check that the static deadline-key limit sentence stays explicit."""
 
 from __future__ import annotations
 
@@ -17,9 +17,9 @@ def sentence_with(text: str, words: str) -> str:
 
 
 class ProseTest(unittest.TestCase):
-    def test_readme_cut_in_bound_states_its_two_limits(self) -> None:
-        readme = (REPO / "README.md").read_text(encoding="utf-8")
-        sentence = sentence_with(readme, "bounded to `50 s`")
+    def test_release_notes_cut_in_bound_states_its_two_limits(self) -> None:
+        changelog = (REPO / "CHANGELOG.md").read_text(encoding="utf-8")
+        sentence = sentence_with(changelog, "bounded to `50 s`")
         self.assertIn("limits who may go ahead, not how long a request waits", sentence)
         self.assertIn("holds only when one helper stamps every request once", sentence)
 
