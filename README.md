@@ -9,10 +9,6 @@
 
 Built for single-GPU Linux hosts and unified-memory workstations (`TP = 1`: NVIDIA DGX Spark, AMD Strix Halo, Apple Silicon), with **zero external runtime dependencies** in its Python 3.11+ core.
 
-![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](assets/ram_breathing.gif)
-
-*Live NVIDIA DGX Spark (`GB10`) trace: inside one fixed `20 GiB` host pool, RAM moves bidirectionally (`3 ↔ 17 GiB`) between the LLM KV cache and an 80-sandbox burst with `0` conservation violations and `0` OOMs.*
-
 ## Why CoPack-Agents?
 
 When multiple coding agents, cron loops, and subagents share one local machine with an LLM server, two failure modes hit immediately:
@@ -87,6 +83,10 @@ copack-agents gen-vllm-config \
 ---
 
 ## Papers, Results & Releases
+
+![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](assets/ram_breathing.gif)
+
+*Live NVIDIA DGX Spark (`GB10`) trace ([`e3_m2m3_full_trace.csv`](results/paper2_dgx_spark/traces/e3_m2m3_full_trace.csv)): inside one fixed `20 GiB` host pool, RAM moves bidirectionally (`3 ↔ 17 GiB`) between the LLM KV cache and an 80-sandbox burst with `0` conservation violations and `0` OOMs.*
 
 - **Experimental Results & Benchmarks:** [results/README.md](results/README.md) — Paper 2 `E1–E5` DGX Spark summary, `E6` 6-way `60 s` real-SLO density sweep, honest trade-offs, and raw datasets ([`paper1_gcp/`](results/paper1_gcp/), [`paper2_dgx_spark/`](results/paper2_dgx_spark/)).
 - **Paper 1 (`v0.0.1`):** *CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents* — [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [PDF](paper-v0.0.1/main.pdf) &middot; [LaTeX](paper-v0.0.1/main.tex)

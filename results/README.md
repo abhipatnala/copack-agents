@@ -7,6 +7,10 @@ This directory stores all raw benchmark CSVs, JSON statistics, and live memory t
 
 Regenerate all vector SVG figures from these datasets with `make figures` (or `python3 paper-v0.0.1/generate_figures.py` and `python3 paper-v0.0.2/generate_figures.py`).
 
+![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](../assets/ram_breathing.gif)
+
+*Live NVIDIA DGX Spark (`GB10`) E3 trace ([`e3_m2m3_full_trace.csv`](paper2_dgx_spark/traces/e3_m2m3_full_trace.csv)): bidirectional `3 ↔ 17 GiB` RAM movement inside a fixed `20 GiB` pool with `0` conservation violations and `0` OOMs.*
+
 ---
 
 ## Paper 2 Observed Improvements (Live NVIDIA DGX Spark `GB10`)
