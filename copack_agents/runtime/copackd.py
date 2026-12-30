@@ -17,6 +17,7 @@ Production hardening features:
 
 from __future__ import annotations
 
+import collections
 import concurrent.futures
 import contextlib
 import hashlib
@@ -24,6 +25,7 @@ import hmac
 import http.client
 import json
 import logging
+import secrets
 import socket
 import threading
 import time
@@ -537,6 +539,9 @@ class CoPackDaemon:
         self._total_requests = 0
         self._total_errors = 0
         self._total_closed = 0
+        self._close_denied_total = 0
+        self._session_hmac_key = secrets.token_bytes(32)
+        self._audit_log: collections.deque[dict[str, Any]] = collections.deque(maxlen=256)
         self.tool_gate = ToolConcurrencyGate(
             max_concurrent=max_concurrent_heavy_tools,
             high_qos_reserve=heavy_tool_high_reserve,
@@ -569,6 +574,64 @@ class CoPackDaemon:
             except Exception:
                 pass
         return float(read_host_memory_pressure_score())
+
+    def derive_session_token(self, agent_id: str) -> str:
+        """Derive a per-daemon, session-scoped HMAC proof bound strictly to `agent_id`."""
+        return hmac.new(
+            self._session_hmac_key,
+            agent_id.encode("utf-8"),
+            hashlib.sha256,
+        ).hexdigest()
+
+    def verify_session_token(self, agent_id: str, token: str) -> bool:
+        """Constant-time check that `token` was minted for `agent_id` by this daemon."""
+        if not token or not agent_id:
+            return False
+        expected = self.derive_session_token(agent_id)
+        return hmac.compare_digest(token.strip(), expected)
+
+    def record_close_audit(
+        self,
+        *,
+        caller_principal: str,
+        invoking_session: str | None,
+        target_session: str,
+        authorized: bool,
+        reason: str,
+        result: str,
+    ) -> None:
+        """Record destructive close decisions without ever logging credentials or tokens."""
+        entry = {
+            "ts": round(time.time(), 3),
+            "caller": caller_principal or "unspecified",
+            "invoking_session": invoking_session,
+            "target_session": target_session,
+            "authorized": bool(authorized),
+            "reason": reason,
+            "result": result,
+        }
+        with self._lock:
+            self._audit_log.append(entry)
+            if not authorized:
+                self._close_denied_total += 1
+        if authorized:
+            log.info(
+                "copackd close audit: caller=%s invoking=%s target=%s authorized=true reason=%s result=%s",
+                entry["caller"],
+                entry["invoking_session"],
+                entry["target_session"],
+                entry["reason"],
+                entry["result"],
+            )
+        else:
+            log.warning(
+                "copackd close audit DENIED: caller=%s invoking=%s target=%s authorized=false reason=%s result=%s",
+                entry["caller"],
+                entry["invoking_session"],
+                entry["target_session"],
+                entry["reason"],
+                entry["result"],
+            )
 
     def close_agent(self, agent_id: str) -> None:
         """Mark an agent PHASE_CLOSED, release tool leases, notify backend adapter, and clear warm session."""
@@ -654,6 +717,7 @@ class CoPackDaemon:
             total_reqs = self._total_requests
             total_errs = self._total_errors
             total_closed = self._total_closed
+            close_denied = self._close_denied_total
             by_qos = {QOS_HIGH: 0, QOS_NORMAL: 0, QOS_BATCH: 0}
             for sess in self._sessions.values():
                 q = normalize_qos_class(str(sess.get("qos_class", QOS_NORMAL)))
@@ -669,6 +733,7 @@ class CoPackDaemon:
             "errors_total": total_errs,
             "agents_active": active_sessions,
             "agents_closed": total_closed,
+            "close_denied_total": close_denied,
             "sessions_by_qos": by_qos,
             "host_memory_pressure": round(self.current_host_pressure(), 3),
             "salt_scope": self.salt_scope,
@@ -753,19 +818,130 @@ class CoPackDaemon:
             def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
                 del format, args
 
-            def _check_admin_auth(self) -> bool:
-                if daemon.admin_token is None:
-                    return True
+            def _extract_admin_token(self) -> str:
                 tok = self.headers.get("X-CoPack-Admin-Token", "")
                 if not tok:
                     auth = self.headers.get("Authorization", "")
                     if auth.lower().startswith("bearer "):
                         tok = auth[7:].strip()
-                if tok and hmac.compare_digest(tok, daemon.admin_token):
+                return tok
+
+            def _has_valid_admin_token(self) -> bool:
+                if daemon.admin_token is None:
+                    return False
+                tok = self._extract_admin_token()
+                return bool(tok and hmac.compare_digest(tok, daemon.admin_token))
+
+            def _check_admin_auth(self) -> bool:
+                if daemon.admin_token is None:
+                    return True
+                if self._has_valid_admin_token():
                     return True
                 self.close_connection = True
                 self._send_json(401, {"error": "unauthorized: valid admin token required"})
                 return False
+
+            def _authorize_agent_close(
+                self,
+                target_id: str,
+                body: dict[str, Any] | None = None,
+            ) -> tuple[bool, str, str | None, str]:
+                """Enforce session ownership and explicit admin privilege on destructive closes.
+
+                Returns `(allowed, caller_principal, invoking_session, reason)`.
+                Sends HTTP 400/401/403 and records an audit entry on denial.
+                """
+                if not self._check_admin_auth():
+                    return False, "unauthenticated", None, "admin_token_required"
+
+                caller_principal = (
+                    self.headers.get("X-CoPack-Caller-Principal") or ""
+                ).strip() or "unspecified"
+                raw_caller_hdr = self.headers.get("X-CoPack-Caller-Session")
+                caller_body = (
+                    body.get("caller_session")
+                    if isinstance(body, dict) and "caller_session" in body
+                    else None
+                )
+                session_tok = (self.headers.get("X-CoPack-Session-Token") or "").strip()
+                admin_action = (self.headers.get("X-CoPack-Admin-Action") or "").strip().lower()
+
+                if not target_id or not target_id.strip():
+                    daemon.record_close_audit(
+                        caller_principal=caller_principal,
+                        invoking_session=None,
+                        target_session="",
+                        authorized=False,
+                        reason="missing_target_session",
+                        result="denied_400",
+                    )
+                    self._send_json(400, {"error": "target agent_id is required"})
+                    return False, caller_principal, None, "missing_target_session"
+
+                # If a session-scoped HMAC token is presented, it MUST match target_id.
+                if session_tok and not daemon.verify_session_token(target_id, session_tok):
+                    daemon.record_close_audit(
+                        caller_principal=caller_principal,
+                        invoking_session=str(raw_caller_hdr or caller_body or "") or None,
+                        target_session=target_id,
+                        authorized=False,
+                        reason="session_token_mismatch",
+                        result="denied_403",
+                    )
+                    self._send_json(
+                        403,
+                        {
+                            "error": "forbidden: session token does not match target session",
+                            "code": "session_token_mismatch",
+                        },
+                    )
+                    return False, caller_principal, None, "session_token_mismatch"
+
+                if raw_caller_hdr is not None or caller_body is not None:
+                    invoking = str(
+                        raw_caller_hdr if raw_caller_hdr is not None else caller_body
+                    ).strip()
+                    if not invoking or invoking.lower() in ("unknown", "anonymous", "none", "null"):
+                        daemon.record_close_audit(
+                            caller_principal=caller_principal,
+                            invoking_session=invoking or None,
+                            target_session=target_id,
+                            authorized=False,
+                            reason="missing_caller_identity",
+                            result="denied_403",
+                        )
+                        self._send_json(
+                            403,
+                            {
+                                "error": "forbidden: valid caller session identity required",
+                                "code": "missing_caller_identity",
+                            },
+                        )
+                        return False, caller_principal, None, "missing_caller_identity"
+
+                    if invoking != target_id:
+                        if self._has_valid_admin_token() and admin_action == "cross-session-reap":
+                            return True, caller_principal, invoking, "authorized_admin_cross_session_reap"
+                        daemon.record_close_audit(
+                            caller_principal=caller_principal,
+                            invoking_session=invoking,
+                            target_session=target_id,
+                            authorized=False,
+                            reason="cross_session_reap_forbidden",
+                            result="denied_403",
+                        )
+                        self._send_json(
+                            403,
+                            {
+                                "error": "forbidden: cross-session reap requires configured admin_token and explicit cross-session-reap action",
+                                "code": "cross_session_reap_forbidden",
+                            },
+                        )
+                        return False, caller_principal, invoking, "cross_session_reap_forbidden"
+
+                    return True, caller_principal, invoking, "self_session_reap"
+
+                return True, caller_principal, None, "direct_control_api"
 
             def _send_json(
                 self,
@@ -879,11 +1055,20 @@ class CoPackDaemon:
                 path = urllib.parse.urlparse(self.path).path
                 prefix = "/v1/copack/agents/"
                 if path.startswith(prefix) and len(path) > len(prefix):
-                    if not self._check_admin_auth():
-                        return
                     aid = urllib.parse.unquote(path[len(prefix) :].strip("/"))
+                    allowed, caller_p, invoking, reason = self._authorize_agent_close(aid)
+                    if not allowed:
+                        return
                     daemon.close_agent(aid)
-                    self._send_json(200, {"closed": True, "agent_id": aid})
+                    daemon.record_close_audit(
+                        caller_principal=caller_p,
+                        invoking_session=invoking,
+                        target_session=aid,
+                        authorized=True,
+                        reason=reason,
+                        result="closed",
+                    )
+                    self._send_json(200, {"closed": True, "agent_id": aid, "reason": reason})
                     return
                 self._send_json(404, {"error": f"unknown route {path}"})
 
@@ -984,13 +1169,35 @@ class CoPackDaemon:
 
                 # Control API: POST /v1/copack/agents/<id>/close
                 if path.startswith("/v1/copack/agents/") and path.endswith("/close"):
-                    if not self._check_admin_auth():
-                        return
                     aid = urllib.parse.unquote(
                         path[len("/v1/copack/agents/") : -len("/close")].strip("/")
                     )
+                    try:
+                        raw = self._read_body()
+                        body = json.loads(raw.decode("utf-8") or "{}") if raw else {}
+                        if not isinstance(body, dict):
+                            raise ValueError("JSON body must be an object")
+                    except _PayloadTooLargeError as exc:
+                        self.close_connection = True
+                        self._send_json(413, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self.close_connection = True
+                        self._send_json(400, {"error": f"invalid json: {exc}"})
+                        return
+                    allowed, caller_p, invoking, reason = self._authorize_agent_close(aid, body)
+                    if not allowed:
+                        return
                     daemon.close_agent(aid)
-                    self._send_json(200, {"closed": True, "agent_id": aid})
+                    daemon.record_close_audit(
+                        caller_principal=caller_p,
+                        invoking_session=invoking,
+                        target_session=aid,
+                        authorized=True,
+                        reason=reason,
+                        result="closed",
+                    )
+                    self._send_json(200, {"closed": True, "agent_id": aid, "reason": reason})
                     return
 
                 # Control API: POST /v1/copack/agents/<id>/phase
@@ -1011,9 +1218,25 @@ class CoPackDaemon:
                         self.close_connection = True
                         self._send_json(400, {"error": f"invalid json: {exc}"})
                         return
+                    req_phase = str(body.get("phase", "ACTING")).upper()
+                    if req_phase == PHASE_CLOSED:
+                        allowed, caller_p, invoking, reason = self._authorize_agent_close(aid, body)
+                        if not allowed:
+                            return
+                        daemon.close_agent(aid)
+                        daemon.record_close_audit(
+                            caller_principal=caller_p,
+                            invoking_session=invoking,
+                            target_session=aid,
+                            authorized=True,
+                            reason=reason,
+                            result="closed",
+                        )
+                        self._send_json(200, {"ok": True, "closed": True, "agent_id": aid})
+                        return
                     daemon.set_agent_phase(
                         agent_id=aid,
-                        phase=body.get("phase", "ACTING"),
+                        phase=req_phase,
                         qos_class=body.get("qos_class"),
                         eta_s=body.get("eta_s"),
                         expected_tool_s=body.get("expected_tool_s"),
@@ -1021,7 +1244,14 @@ class CoPackDaemon:
                         model=body.get("model"),
                         provider=body.get("provider"),
                     )
-                    self._send_json(200, {"ok": True, "agent_id": aid})
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "agent_id": aid,
+                            "session_token": daemon.derive_session_token(aid),
+                        },
+                    )
                     return
 
                 if path not in ("/v1/completions", "/v1/chat/completions"):

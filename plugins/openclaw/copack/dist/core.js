@@ -57,6 +57,21 @@
                                                         
  
 
+                                      
+                      
+                   
+                        
+                          
+                             
+                          
+                       
+                                       
+ 
+
+                                   
+                           
+                                         
+
                                  
                                                
                                                
@@ -75,8 +90,70 @@
                                 
                                                                                     
             
-                                                 
+                                                                                
  
+
+const INVALID_CALLER_IDENTITIES = new Set(["unknown", "anonymous", "none", "null", "undefined"]);
+
+/**
+ * Extract an authenticated caller session identifier exclusively from OpenClaw's
+ * trusted tool execution context. Returns null (fail-closed) when unavailable.
+ */
+export function resolveTrustedToolSession(ctx                             )                {
+  if (!ctx || typeof ctx !== "object") {
+    return null;
+  }
+  const raw =
+    (typeof ctx.sessionKey === "string" && ctx.sessionKey.trim()) ||
+    (typeof ctx.agentId === "string" && ctx.agentId.trim()) ||
+    "";
+  if (!raw || INVALID_CALLER_IDENTITIES.has(raw.toLowerCase())) {
+    return null;
+  }
+  return raw;
+}
+
+                                 
+                 
+                 
+                                 
+                               
+                         
+                      
+                 
+                 
+ 
+
+/**
+ * Emit a structured audit log for destructive session-reap decisions.
+ * Never logs admin tokens, bearer secrets, or session HMAC tokens.
+ */
+export function recordReapAudit(
+  logger                            ,
+  entry                ,
+)       {
+  const safeMeta = {
+    action: entry.action,
+    caller: entry.caller || "unknown",
+    invokingSession: entry.invokingSession,
+    targetSession: entry.targetSession,
+    senderIsOwner: Boolean(entry.senderIsOwner),
+    authorized: Boolean(entry.authorized),
+    reason: entry.reason,
+    result: entry.result,
+  };
+  const msg =
+    `[copack-audit] action=${safeMeta.action} caller=${safeMeta.caller} ` +
+    `invoking=${String(safeMeta.invokingSession ?? "none")} ` +
+    `target=${String(safeMeta.targetSession ?? "none")} ` +
+    `owner=${String(safeMeta.senderIsOwner)} authorized=${String(safeMeta.authorized)} ` +
+    `reason=${safeMeta.reason} result=${safeMeta.result}`;
+  if (safeMeta.authorized) {
+    logger?.info?.(msg, safeMeta);
+  } else {
+    logger?.warn?.(msg, safeMeta);
+  }
+}
 
                                            
              
@@ -214,12 +291,20 @@ export function classifyOpenClawSession(
                          
  
 
+                                     
+              
+                 
+                
+                 
+ 
+
 export class CoPackClient {
            baseUrl        ;
            adminToken         ;
            requestTimeoutMs        ;
            failOpen         ;
            logger                 ;
+                   sessionTokens = new Map                ();
 
   constructor(cfg                    ) {
     this.baseUrl = cfg.copackUrl.replace(/\/+$/, "");
@@ -229,13 +314,21 @@ export class CoPackClient {
     this.logger = cfg.logger;
   }
 
-          buildHeaders(hasJsonBody         )                         {
+          buildHeaders(
+    hasJsonBody         ,
+    extraHeaders                         ,
+  )                         {
     const headers                         = {};
     if (hasJsonBody) {
       headers["Content-Type"] = "application/json";
     }
     if (this.adminToken) {
       headers["X-CoPack-Admin-Token"] = this.adminToken;
+    }
+    if (extraHeaders) {
+      for (const [k, v] of Object.entries(extraHeaders)) {
+        headers[k] = v;
+      }
     }
     return headers;
   }
@@ -245,6 +338,7 @@ export class CoPackClient {
     path        ,
     body                          ,
     timeoutMs         ,
+    extraHeaders                         ,
   )                                                           {
     const controller = new AbortController();
     const timer = setTimeout(
@@ -254,7 +348,7 @@ export class CoPackClient {
     try {
       const resp = await fetch(`${this.baseUrl}${path}`, {
         method,
-        headers: this.buildHeaders(body !== undefined),
+        headers: this.buildHeaders(body !== undefined, extraHeaders),
         body: body !== undefined ? JSON.stringify(body) : undefined,
         signal: controller.signal,
       });
@@ -298,20 +392,115 @@ export class CoPackClient {
     if (opts.sessionKind) payload.session_kind = opts.sessionKind;
     if (opts.model) payload.model = opts.model;
     if (opts.provider) payload.provider = opts.provider;
-    const res = await this.requestJson(
+    const res = await this.requestJson                         (
       "POST",
       `/v1/copack/agents/${encodeURIComponent(agentId)}/phase`,
       payload,
     );
+    const tok = res.data?.session_token;
+    if (res.ok && typeof tok === "string" && tok.length > 0) {
+      this.sessionTokens.set(agentId, tok);
+    }
     return res.ok;
   }
 
-  async closeAgent(agentId        )                   {
-    const res = await this.requestJson(
+  async closeAgent(
+    agentId        ,
+    opts   
+                             
+                               
+                                  
+      = {},
+  )                              {
+    const extra                         = {};
+    if (opts.callerSession !== undefined) {
+      extra["X-CoPack-Caller-Session"] = opts.callerSession;
+    }
+    if (opts.callerPrincipal) {
+      extra["X-CoPack-Caller-Principal"] = opts.callerPrincipal;
+    }
+    if (opts.adminCrossSession) {
+      if (!this.adminToken || !this.adminToken.trim()) {
+        return {
+          ok: false,
+          status: 403,
+          code: "admin_token_not_configured",
+          error: "adminToken must be configured for cross-session reaping",
+        };
+      }
+      extra["X-CoPack-Admin-Action"] = "cross-session-reap";
+    } else {
+      const sessTok = this.sessionTokens.get(agentId);
+      if (sessTok) {
+        extra["X-CoPack-Session-Token"] = sessTok;
+      }
+    }
+    const res = await this.requestJson                         (
       "DELETE",
       `/v1/copack/agents/${encodeURIComponent(agentId)}`,
+      undefined,
+      undefined,
+      extra,
     );
-    return res.ok;
+    if (res.ok) {
+      this.sessionTokens.delete(agentId);
+    }
+    return {
+      ok: res.ok,
+      status: res.status,
+      code: typeof res.data?.code === "string" ? res.data.code : undefined,
+      error: typeof res.data?.error === "string" ? res.data.error : undefined,
+    };
+  }
+
+  async closeOwnSession(
+    invokingSession        ,
+    callerPrincipal         ,
+  )                              {
+    const clean = invokingSession.trim();
+    if (!clean || INVALID_CALLER_IDENTITIES.has(clean.toLowerCase())) {
+      return {
+        ok: false,
+        status: 403,
+        code: "missing_caller_identity",
+        error: "valid invoking session identity is required",
+      };
+    }
+    return this.closeAgent(clean, {
+      callerSession: clean,
+      callerPrincipal: callerPrincipal || "session-agent",
+      adminCrossSession: false,
+    });
+  }
+
+  async adminCloseSession(
+    targetSession        ,
+    invokingSession        ,
+    callerPrincipal         ,
+  )                              {
+    const cleanTarget = targetSession.trim();
+    const cleanInvoking = invokingSession.trim();
+    if (!cleanInvoking || INVALID_CALLER_IDENTITIES.has(cleanInvoking.toLowerCase())) {
+      return {
+        ok: false,
+        status: 403,
+        code: "missing_caller_identity",
+        error: "valid administrator invoking session identity is required",
+      };
+    }
+    if (!cleanTarget) {
+      return {
+        ok: false,
+        status: 400,
+        code: "missing_target_session",
+        error: "target sessionKey is required",
+      };
+    }
+    return this.closeAgent(cleanTarget, {
+      callerSession: cleanInvoking,
+      callerPrincipal: callerPrincipal || "owner-admin",
+      adminCrossSession: cleanTarget !== cleanInvoking,
+    });
   }
 
   async acquireToolLease(
@@ -534,7 +723,10 @@ export function attachCoPackLifecycleHooks(
       }
     }
     if (opts.reapOnSubagentEnd) {
-      await client.closeAgent(targetKey);
+      await client.closeAgent(targetKey, {
+        callerSession: targetKey,
+        callerPrincipal: "openclaw-gateway-subagent-ended",
+      });
     }
   });
 
@@ -547,7 +739,10 @@ export function attachCoPackLifecycleHooks(
       }
     }
     if (opts.reapOnSessionEnd) {
-      await client.closeAgent(sessionKey);
+      await client.closeAgent(sessionKey, {
+        callerSession: sessionKey,
+        callerPrincipal: "openclaw-gateway-session-end",
+      });
     }
   });
 
