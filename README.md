@@ -7,7 +7,7 @@
 
 **`copack-agents`** packs stateful AI agent sandboxes alongside a local LLM server (`vLLM 0.35.0`, SGLang, llama.cpp) inside one tight physical RAM pool and local NVMe SSD — built for single-GPU Linux hosts and single-node unified-memory workstations (`TP = 1`: NVIDIA DGX Spark, AMD Strix Halo, Apple Silicon).
 
-![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](docs/assets/ram_breathing.gif)
+![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](assets/ram_breathing.gif)
 
 *Live NVIDIA DGX Spark (`GB10`) trace ([`e3_m2m3_full_trace.csv`](results/paper2_dgx_spark/traces/e3_m2m3_full_trace.csv)): inside one fixed `20 GiB` elastic host pool, RAM moves bidirectionally (`3 ↔ 17 GiB`) across an LLM wave, an 80-sandbox burst, and a second LLM wave with `0` conservation violations and `0` OOMs (`python3 scripts/media/make_breathing_gif.py`).*
 
@@ -42,7 +42,7 @@ openclaw plugins install ./plugins/openclaw/copack-laptop             # or ./plu
 
 - **Paper 1 (`v0.0.1`):** *CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents* — [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [PDF](paper-v0.0.1/main.pdf) &middot; [LaTeX](paper-v0.0.1/main.tex) &middot; [GCP results](results/paper1_gcp/)
 - **Paper 2 (`v0.0.2`):** *Elastic Unified-Memory Co-Packing for Multi-Agent LLM Workloads* — [PDF](paper-v0.0.2/main.pdf) &middot; [LaTeX](paper-v0.0.2/main.tex) &middot; [DGX Spark E1–E6 dataset](results/paper2_dgx_spark/)
-- **Replication & Setup:** [Replication Guide](docs/REPLICATION_GUIDE.md) &middot; [Changelog](CHANGELOG.md)
+- **Release History:** [Changelog](CHANGELOG.md)
 
 ---
 
@@ -132,4 +132,4 @@ copack-agents serve --backend-url http://127.0.0.1:8000 --listen-port 8080
 - `benchmarks/` & `scripts/` — Organized by platform: `spark/`, `firecracker/` (`gcp/`), `vllm/`, and `media/`.
 - `results/` — [`paper1_gcp/`](results/paper1_gcp/) (Paper 1 KVM + L4) and [`paper2_dgx_spark/`](results/paper2_dgx_spark/) (Paper 2 DGX Spark E1–E6).
 - `paper-v0.0.1/` & `paper-v0.0.2/` — Paper 1 (`arXiv:2612.35695`) and Paper 2 (`v0.0.2`) LaTeX, figure scripts, and PDFs.
-- `docs/` — [Replication Guide](docs/REPLICATION_GUIDE.md) and animated breathing trace GIF.
+- `assets/` — Animated DGX Spark breathing trace GIF (`ram_breathing.gif`).
