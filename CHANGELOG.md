@@ -6,6 +6,19 @@ All notable changes to `copack-agents` are documented here.
 
 Elastic unified-memory co-packing release (`v0.0.2`), validated across the full Paper 2 (`E1–E6`) evaluation matrix on live NVIDIA DGX Spark (`GB10`, 121 GiB unified memory, `TP = 1`), plus native OpenClaw plugins and a domain-organized repository layout.
 
+### `v0.0.1` vs. `v0.0.2` — What Changed
+
+| Area | `v0.0.1` (Paper 1, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695)) | `v0.0.2` (Paper 2, [paper-v0.0.2/main.pdf](paper-v0.0.2/main.pdf)) |
+|---|---|---|
+| **Core idea** | Zero-swap dirty-page sandbox freezing (`userfaultfd` + `O_DIRECT` delta paging), `PhaseMapSHM`, `auto_belady` KV eviction, and `vft` deadline queue key | **Bidirectional elastic RAM sharing** between sandboxes and `vLLM`'s offloaded KV cache inside one conserved host RAM pool |
+| **Host RAM boundary** | Static RAM split (sandbox cgroup vs. startup-pinned `vLLM` CPU KV tier) | `BudgetSHM` v2 two-phase shrink-before-grow conservation + `ElasticSlabPool` (`mmap`/`munmap` slabs) + `effective_working_bytes` stripping dead cgroup v2 `inactive_file` |
+| **KV eviction & NVMe tier** | Single-tier `auto_belady` over write-through `fs` tier | Tier-specialized `low_queue` on Tier-1 DMA gateway (fixes Two-Tier Policy Inversion), workload-adaptive `auto_belady_v2` + QoS on Tier-2, proactive `PHASE_CLOSED` slab reaping + sparse compaction, and write-on-evict `ExclusiveDiskSpillStore` (`POSIX_FADV_DONTNEED` default on Linux) |
+| **Scheduling & pacing** | Removed active-agent SLA cap (never caps running agents); static `vft` deadline key¹ | **Zero active-agent cap** (all `N` sandboxes stay running). Adds `QueuePacingGate` (smooth WFQ pacing on in-flight *LLM HTTP requests* only, with `HIGH` reserve + `BATCH` aging, plus opt-in engine-agnostic `--pacing-auto-engage` across `3B–70B` models); benchmarked 6-way against pure unpaced elastic RAM (`--pacing-max-inflight 0`) |
+| **Engines & workloads** | `vLLM 0.35.0` text coding agents (`7B` / `14B-AWQ`) | Engine-agnostic `copackd` OpenAI reverse proxy, multimodal VLM token estimator, and `VLLMAdapter` / `SGLangAdapter` / `LlamaCppAdapter` (`TP = 1`) |
+| **Validated hardware** | **GCP** (`n2-standard-32` Firecracker KVM + `g2-standard-8`/`12` NVIDIA L4 24 GiB) | **NVIDIA DGX Spark** (`GB10`, 121 GiB unified LPDDR5X, `0 B` swap) across `7B` FP8, `32B` FP8, `7B` VLM, `N = 32..512`, and Poisson steady state |
+
+*¹ Note on `v0.0.1`'s static deadline key (`vft`): arrival cut-in inside `vLLM`'s static priority queue is bounded to `50 s` at the default settings, a bound that limits who may go ahead, not how long a request waits, and that holds only when one helper stamps every request once.*
+
 ### Added
 - **Elastic `mmap`/`munmap` Tier-2 KV slab pool** (`copack_agents/memory/elastic_slab_pool.py`, `copack_agents/memory/elastic_kv_tier.py`): out-of-tree `vLLM 0.35.0` `SecondaryTierManager` with slot-aligned OS slabs (`256–512 MiB`), per-slot pinning, duplicate-put dedup, hot-chunk evacuation, proactive `PHASE_CLOSED` reaping (both `BudgetSHM` and standalone modes), lock-free dual-pinned sparse-slab compaction, and write-on-evict `ExclusiveDiskSpillStore` (`fdatasync` + `POSIX_FADV_DONTNEED` enabled by default on Linux).
 - **Two-phase shrink-before-grow conservation & `BudgetSHM` v2** (`copack_agents/ipc/budget_shm.py`, `copack_agents/memory/rebalancer.py`): dual 128 B cache-line seqlocks with 64-bit slab fields, `TP = 1` PID ownership enforcement, proportional multi-slab burst control (`max_step_slabs`), decoupled Tier-2 DRAM vs. GPU HBM pressure, and `effective_working_bytes` stripping clean `inactive_file` from cgroup v2 (`copack_agents/memory/cgroup.py`).
