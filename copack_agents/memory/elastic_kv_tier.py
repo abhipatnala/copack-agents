@@ -20,8 +20,8 @@ from enum import Enum
 from pathlib import Path
 from typing import Any, ClassVar, Sequence
 
-from .elastic_slab_pool import ElasticSlabPool
-from .vllm_phase_policy import _extract_agent_id_from_req
+from copack_agents.memory.elastic_slab_pool import ElasticSlabPool
+from copack_agents.scheduling.vllm_phase_policy import _extract_agent_id_from_req
 
 log = logging.getLogger("copack_agents.elastic_kv_tier")
 

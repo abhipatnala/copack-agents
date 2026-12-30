@@ -54,6 +54,15 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from copack_agents.common.posix import (
+    _U32_MAX,
+    _U64_MAX,
+    clamp_u32 as _clamp_u32,
+    clamp_u64 as _clamp_u64,
+    memory_fence as _memory_fence,
+    pid_alive as _pid_alive,
+)
+
 BUDGET_SHM_MAGIC = 0x434F504B42444732  # "COPKBDG2"
 BUDGET_SHM_VERSION = 2
 BUDGET_SHM_LINE_SIZE = 128
@@ -61,9 +70,6 @@ BUDGET_SHM_SIZE = 256
 
 FLAG_ACTIVE = 1 << 0
 FLAG_DRAIN_URGENT = 1 << 1
-
-_U64_MAX = (1 << 64) - 1
-_U32_MAX = (1 << 32) - 1
 
 _LINE0_PAYLOAD_FMT = "<QIIQQQQQQQ48x"
 _LINE0_FULL_FMT = "<Q" + _LINE0_PAYLOAD_FMT[1:]
@@ -77,48 +83,6 @@ assert struct.calcsize(_LINE1_PAYLOAD_FMT) == BUDGET_SHM_LINE_SIZE - 8
 
 _LINE0_OFF = 0
 _LINE1_OFF = BUDGET_SHM_LINE_SIZE
-
-# Module-local uncontended OS mutex used purely as a portable full hardware
-# acquire/release memory barrier on weakly-ordered ARM64 (Grace / Apple Silicon)
-# and x86_64 when publishing/reading cross-process mmap seqlocks.
-_FENCE_LOCK = threading.Lock()
-
-
-def _memory_fence() -> None:
-    with _FENCE_LOCK:
-        pass
-
-
-def _clamp_u64(val: int) -> int:
-    iv = int(val)
-    if iv < 0:
-        return 0
-    if iv > _U64_MAX:
-        return _U64_MAX
-    return iv
-
-
-def _clamp_u32(val: int) -> int:
-    iv = int(val)
-    if iv < 0:
-        return 0
-    if iv > _U32_MAX:
-        return _U32_MAX
-    return iv
-
-
-def _pid_alive(pid: int) -> bool:
-    if pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-        return True
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
 
 
 @dataclass(frozen=True)

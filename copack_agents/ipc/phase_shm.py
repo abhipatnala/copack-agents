@@ -55,18 +55,9 @@ PHASE_SHM_SLOT_SIZE = 64
 PHASE_SHM_MAX_SLOTS = 4095
 PHASE_SHM_TOTAL_SIZE = PHASE_SHM_HEADER_SIZE + PHASE_SHM_MAX_SLOTS * PHASE_SHM_SLOT_SIZE
 
-_U32_MAX = (1 << 32) - 1
+from copack_agents.common.posix import _U32_MAX, _U64_MAX, memory_fence as _memory_fence
+
 _I32_MAX = (1 << 31) - 1
-_U64_MAX = (1 << 64) - 1
-
-# Uncontended OS mutex providing a portable hardware acquire/release fence across
-# ARM64 (Grace / Apple Silicon) and x86_64 for cross-process mmap seqlock ordering.
-_FENCE_LOCK = threading.Lock()
-
-
-def _memory_fence() -> None:
-    with _FENCE_LOCK:
-        pass
 
 
 def _finite_nonneg_float(val: float, default: float = 0.0, hi: float = 1e9) -> float:

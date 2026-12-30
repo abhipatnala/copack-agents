@@ -70,9 +70,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
-from .config import atomic_write_json
-from .phase_shm import QOS_BATCH, QOS_HIGH, QOS_NORMAL, PhaseMapSHM
-from .vllm_phase_policy import PHASE_ACTING, PHASE_CLOSED, PHASE_IDLE, PHASE_THINKING
+from copack_agents.config import atomic_write_json
+from copack_agents.ipc.phase_shm import QOS_BATCH, QOS_HIGH, QOS_NORMAL, PhaseMapSHM
+from copack_agents.scheduling.vllm_phase_policy import PHASE_ACTING, PHASE_CLOSED, PHASE_IDLE, PHASE_THINKING
 
 QOS_RANK: dict[str, int] = {
     QOS_HIGH: 0,

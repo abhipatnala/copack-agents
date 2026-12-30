@@ -35,31 +35,19 @@ import platform
 import signal
 import subprocess
 import threading
-import urllib.parse
 import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from .cgroup import CgroupSnapshot, CgroupV2Controller, read_proc_vmrss_bytes
-from .rebalancer import SandboxPressure, VLLMMetricsSnapshot, scrape_vllm_metrics
+from copack_agents.common.http import urlopen_direct_if_local as _urlopen_direct_if_local
+from copack_agents.common.posix import pid_alive as _pid_alive
+from copack_agents.memory.cgroup import CgroupSnapshot, CgroupV2Controller, read_proc_vmrss_bytes
+from copack_agents.memory.rebalancer import SandboxPressure, VLLMMetricsSnapshot, scrape_vllm_metrics
 
 log = logging.getLogger("copack_agents.adapters")
 
-_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _MAX_METRICS_BYTES = 4 * 1024 * 1024
-
-
-def _urlopen_direct_if_local(req: str | urllib.request.Request, timeout: float) -> Any:
-    """Bypass HTTP_PROXY env vars when contacting local loopback inference engines."""
-    url = req.full_url if isinstance(req, urllib.request.Request) else req
-    parsed = urllib.parse.urlparse(url)
-    if parsed.scheme not in ("http", "https"):
-        raise ValueError(f"Unsupported URL scheme: {parsed.scheme!r}")
-    host = (parsed.hostname or "").lower()
-    if host in ("127.0.0.1", "localhost", "::1"):
-        return _DIRECT_OPENER.open(req, timeout=timeout)
-    return urllib.request.urlopen(req, timeout=timeout)
 
 
 # ---------------------------------------------------------------------------
@@ -810,13 +798,10 @@ class PortablePosixDriver(SandboxMemoryDriver):
         with self._lock:
             pids = list(self._pids)
         for pid in pids:
-            try:
-                os.kill(pid, 0)
+            if _pid_alive(pid):
                 alive.append(pid)
-            except ProcessLookupError:
+            else:
                 dead.append(pid)
-            except PermissionError:
-                alive.append(pid)
         if dead:
             with self._lock:
                 for pid in dead:

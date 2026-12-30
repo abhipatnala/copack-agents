@@ -37,7 +37,13 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-from . import __version__, leak_check
+from copack_agents import __version__
+from copack_agents.telemetry import leak_check
+
+
+def _default_repo_root() -> Path:
+    """Return the repository root directory containing the `copack_agents` package."""
+    return Path(__file__).resolve().parents[2]
 
 RESULTS_SCHEMA = "copack-results/1"
 COMMON_COLUMNS = (
@@ -160,7 +166,7 @@ def source_state(repo_dir: str | Path | None = None) -> SourceState:
     empty ``COPACK_PATCH_SHA`` means a clean tree. The call fails only when
     both routes fail, or when both exist and differ.
     """
-    repo = str(repo_dir if repo_dir is not None else Path(__file__).resolve().parents[1])
+    repo = str(repo_dir if repo_dir is not None else _default_repo_root())
     env_commit = os.environ.get("COPACK_COMMIT", "")
     env_sha = os.environ.get("COPACK_PATCH_SHA")
     if env_commit and not _COMMIT.fullmatch(env_commit):
@@ -363,7 +369,7 @@ def raw_dir(exp: str | None = None, repo_dir: str | Path | None = None) -> Path:
     made here. ``provenance`` calls it, so a run whose raw folder is refused
     builds no row.
     """
-    repo = Path(os.path.realpath(repo_dir if repo_dir is not None else Path(__file__).resolve().parents[1]))
+    repo = Path(os.path.realpath(repo_dir if repo_dir is not None else _default_repo_root()))
     if exp is None:
         exp = experiment_id()
     elif not _EXPERIMENT_ID.fullmatch(exp):
@@ -379,7 +385,7 @@ def check_raw_path(path: str | Path, repo_dir: str | Path | None = None) -> Path
     link is followed, and a path is refused when a folder named ``results`` is
     on it, or when it is in ``results/`` of the repo or of the working folder.
     """
-    repo = Path(os.path.realpath(repo_dir if repo_dir is not None else Path(__file__).resolve().parents[1]))
+    repo = Path(os.path.realpath(repo_dir if repo_dir is not None else _default_repo_root()))
     # One leading slash, as `realpath -m` writes it.
     real = Path(re.sub(r"^/+", "/", os.path.realpath(path)))
     refused = [Path(os.path.realpath(repo / "results"))]

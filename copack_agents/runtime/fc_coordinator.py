@@ -72,12 +72,13 @@ from enum import Enum
 from pathlib import Path
 from typing import Any
 
-from .active_set import AdmissionTimeoutError
-from .cgroup import CgroupV2Controller, read_proc_vmrss_bytes
-from .config import CoordinatorConfig, ensure_private_dir
-from .io_gate import NVMeIOGate
-from .leak_check import sanitize_error
-from .phase_shm import PhaseMapSHM
+from copack_agents.common.posix import drop_file_page_cache
+from copack_agents.config import CoordinatorConfig, ensure_private_dir
+from copack_agents.ipc.phase_shm import PhaseMapSHM
+from copack_agents.memory.cgroup import CgroupV2Controller, read_proc_vmrss_bytes
+from copack_agents.scheduling.active_set import AdmissionTimeoutError
+from copack_agents.scheduling.io_gate import NVMeIOGate
+from copack_agents.telemetry.leak_check import sanitize_error
 
 
 class VMState(str, Enum):
@@ -231,17 +232,6 @@ def wait_guest_ready(
                 last_err = exc
         time.sleep(0.005)
     raise TimeoutError(f"Guest at {vsock_uds} failed PING within {timeout_s}s: {last_err}")
-
-
-def drop_file_page_cache(path: Path) -> None:
-    """Single non-blocking POSIX_FADV_DONTNEED syscall dropping shadow page cache."""
-    if not hasattr(os, "posix_fadvise") or not path.exists():
-        return
-    fd = os.open(str(path), os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
-    try:
-        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
-    finally:
-        os.close(fd)
 
 
 log = logging.getLogger(__name__)

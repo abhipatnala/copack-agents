@@ -64,7 +64,7 @@ import time
 from pathlib import Path
 from typing import Any, Hashable
 
-from .leak_check import find_leak, load_leak_patterns
+from copack_agents.telemetry.leak_check import find_leak, load_leak_patterns
 
 ACCESS_LOG_ENV = "COPACK_ACCESS_LOG"
 ACCESS_LOG_SCHEMA = "copack-access-log/1"

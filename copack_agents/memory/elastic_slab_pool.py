@@ -38,9 +38,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Hashable, Iterable
 
-from .budget_shm import BudgetSHM
-from .phase_shm import normalize_agent_id
-from .vllm_phase_policy import (
+from copack_agents.common.posix import fadvise_dontneed_fd as _fadvise_dontneed_fd
+from copack_agents.ipc.budget_shm import BudgetSHM
+from copack_agents.ipc.phase_shm import normalize_agent_id
+from copack_agents.scheduling.vllm_phase_policy import (
     PHASE_CLOSED,
     PHASE_IDLE,
     PHASE_SHARED,
@@ -75,21 +76,6 @@ def _madvise_dontneed(mm: mmap.mmap, size: int) -> None:
         addr = ctypes.addressof(buf)
         _LIBC.madvise(ctypes.c_void_p(addr), ctypes.c_size_t(size), ctypes.c_int(_MADV_DONTNEED))
     except Exception:
-        pass
-
-
-def _fadvise_dontneed_fd(fd: int, sync_dirty: bool = False) -> None:
-    """Evict file pages from the OS page cache via POSIX_FADV_DONTNEED (safe no-op on macOS)."""
-    if not (hasattr(os, "posix_fadvise") and hasattr(os, "POSIX_FADV_DONTNEED")):
-        return
-    if sync_dirty and hasattr(os, "fdatasync"):
-        try:
-            os.fdatasync(fd)
-        except OSError:
-            pass
-    try:
-        os.posix_fadvise(fd, 0, 0, os.POSIX_FADV_DONTNEED)
-    except OSError:
         pass
 
 

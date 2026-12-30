@@ -28,26 +28,28 @@ import socket
 import threading
 import time
 import urllib.parse
+import uuid
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
 
-from .adapters import (
+from copack_agents.runtime.adapters import (
     KVBackendAdapter,
     SandboxMemoryDriver,
     create_backend_adapter,
     create_sandbox_driver,
+    read_host_memory_pressure_score,
 )
-from .budget_shm import BudgetSHM
-from .phase_shm import QOS_NORMAL, PhaseMapSHM
-from .priority_proxy import (
+from copack_agents.ipc.budget_shm import BudgetSHM
+from copack_agents.ipc.phase_shm import QOS_BATCH, QOS_HIGH, QOS_NORMAL, PhaseMapSHM
+from copack_agents.memory.rebalancer import ElasticMemoryOrchestrator
+from copack_agents.scheduling.priority_proxy import (
     CacheSaltRegistry,
     PrioritySchedulerHelper,
     QueuePacingGate,
     normalize_qos_class,
 )
-from .rebalancer import ElasticMemoryOrchestrator
-from .vllm_phase_policy import PHASE_ACTING, PHASE_CLOSED, PHASE_IDLE, PHASE_THINKING
+from copack_agents.scheduling.vllm_phase_policy import PHASE_ACTING, PHASE_CLOSED, PHASE_IDLE, PHASE_THINKING
 
 log = logging.getLogger("copack_agents.copackd")
 
@@ -229,6 +231,175 @@ class _PayloadTooLargeError(Exception):
     pass
 
 
+class ToolConcurrencyGate:
+    """QoS- and memory-pressure-aware admission gate for heavy agent tools (exec/browser/docker).
+
+    Prevents parallel spawned subagents from launching simultaneous builds or headless
+    browsers that swap-lock laptops or spike sandbox cgroup pressure, while reserving
+    dedicated slots so interactive (`HIGH`) user tool calls never stall behind batch work.
+    """
+
+    def __init__(
+        self,
+        max_concurrent: int = 0,
+        high_qos_reserve: int = 1,
+        pressure_shed_threshold: float = 1.5,
+        default_lease_ttl_s: float = 300.0,
+    ) -> None:
+        self.max_concurrent = max(0, int(max_concurrent))
+        self.high_qos_reserve = max(0, int(high_qos_reserve))
+        self.pressure_shed_threshold = max(0.1, float(pressure_shed_threshold))
+        self.default_lease_ttl_s = max(5.0, float(default_lease_ttl_s))
+        self._lock = threading.Lock()
+        self._cond = threading.Condition(self._lock)
+        self._leases: dict[str, dict[str, Any]] = {}
+        self._waiting = 0
+        self._granted_total = 0
+        self._rejected_total = 0
+        self._wait_ms_total = 0.0
+
+    @property
+    def enabled(self) -> bool:
+        return self.max_concurrent > 0
+
+    def _reap_expired_locked(self, now: float) -> None:
+        expired = [
+            lid
+            for lid, info in self._leases.items()
+            if (now - float(info.get("acquired_at", now))) >= self.default_lease_ttl_s
+        ]
+        for lid in expired:
+            self._leases.pop(lid, None)
+
+    def _cap_for_locked(self, qos: str, host_pressure: float) -> int:
+        if self.max_concurrent <= 0:
+            return 10_000
+        q = normalize_qos_class(qos)
+        high_pressure = host_pressure >= self.pressure_shed_threshold
+        critical_pressure = host_pressure >= 4.5
+        if q == QOS_HIGH:
+            if critical_pressure:
+                return max(1, self.max_concurrent)
+            return self.max_concurrent + self.high_qos_reserve
+        if q == QOS_BATCH:
+            if high_pressure:
+                return 0
+            return max(1, self.max_concurrent - 1) if self.max_concurrent > 1 else 1
+        # NORMAL
+        if critical_pressure:
+            return 1
+        if high_pressure:
+            return max(1, self.max_concurrent - 1)
+        return self.max_concurrent
+
+    def acquire(
+        self,
+        agent_id: str,
+        tool_name: str,
+        qos_class: str = QOS_NORMAL,
+        timeout_s: float = 10.0,
+        host_pressure: float = 0.0,
+    ) -> tuple[bool, str | None, float, str]:
+        """Acquire a heavy-tool lease, waiting up to `timeout_s` if slots are saturated."""
+        qos = normalize_qos_class(qos_class)
+        t0 = time.monotonic()
+        if not self.enabled:
+            lid = f"lease-{uuid.uuid4().hex[:12]}"
+            with self._lock:
+                self._granted_total += 1
+            return True, lid, 0.0, "unlimited"
+
+        deadline = t0 + max(0.0, float(timeout_s))
+        with self._cond:
+            self._waiting += 1
+            try:
+                while True:
+                    now = time.monotonic()
+                    self._reap_expired_locked(now)
+                    cap = self._cap_for_locked(qos, host_pressure)
+                    if cap > 0 and len(self._leases) < cap:
+                        lid = f"lease-{uuid.uuid4().hex[:12]}"
+                        self._leases[lid] = {
+                            "agent_id": agent_id,
+                            "tool_name": tool_name,
+                            "qos_class": qos,
+                            "acquired_at": now,
+                        }
+                        wait_ms = (now - t0) * 1000.0
+                        self._granted_total += 1
+                        self._wait_ms_total += wait_ms
+                        return True, lid, wait_ms, "granted"
+                    rem = deadline - now
+                    if rem <= 0:
+                        self._rejected_total += 1
+                        reason = (
+                            "memory_pressure_shed"
+                            if (cap == 0 and host_pressure >= self.pressure_shed_threshold)
+                            else "heavy_tool_concurrency_cap"
+                        )
+                        return False, None, (now - t0) * 1000.0, reason
+                    self._cond.wait(timeout=min(0.1, rem))
+            finally:
+                self._waiting = max(0, self._waiting - 1)
+
+    def release(
+        self,
+        lease_id: str | None = None,
+        agent_id: str | None = None,
+        tool_name: str | None = None,
+    ) -> bool:
+        with self._cond:
+            if lease_id and lease_id in self._leases:
+                self._leases.pop(lease_id, None)
+                self._cond.notify_all()
+                return True
+            if agent_id:
+                for lid, info in list(self._leases.items()):
+                    if info.get("agent_id") == agent_id and (
+                        not tool_name or info.get("tool_name") == tool_name
+                    ):
+                        self._leases.pop(lid, None)
+                        self._cond.notify_all()
+                        return True
+            return False
+
+    def release_agent(self, agent_id: str) -> int:
+        removed = 0
+        with self._cond:
+            for lid, info in list(self._leases.items()):
+                if info.get("agent_id") == agent_id:
+                    self._leases.pop(lid, None)
+                    removed += 1
+            if removed:
+                self._cond.notify_all()
+        return removed
+
+    def stats(self) -> dict[str, Any]:
+        with self._lock:
+            self._reap_expired_locked(time.monotonic())
+            return {
+                "enabled": self.enabled,
+                "max_concurrent": self.max_concurrent,
+                "high_qos_reserve": self.high_qos_reserve,
+                "pressure_shed_threshold": self.pressure_shed_threshold,
+                "active": len(self._leases),
+                "waiting": self._waiting,
+                "granted_total": self._granted_total,
+                "rejected_total": self._rejected_total,
+                "avg_wait_ms": round(
+                    self._wait_ms_total / max(1, self._granted_total), 2
+                ),
+                "active_tools": [
+                    {
+                        "agent_id": info["agent_id"],
+                        "tool_name": info["tool_name"],
+                        "qos_class": info["qos_class"],
+                    }
+                    for info in self._leases.values()
+                ],
+            }
+
+
 class CoPackDaemon:
     """Standalone drop-in proxy + scheduler + optional elastic memory orchestrator."""
 
@@ -264,6 +435,9 @@ class CoPackDaemon:
         pacing_auto_engage: bool = False,
         pacing_use_engine_metrics: bool = False,
         pacing_max_inflight_kv_bytes: int = 0,
+        max_concurrent_heavy_tools: int = 0,
+        heavy_tool_high_reserve: int = 1,
+        heavy_tool_pressure_threshold: float = 1.5,
         backend_adapter: KVBackendAdapter | None = None,
         sandbox_driver: SandboxMemoryDriver | None = None,
     ) -> None:
@@ -359,9 +533,15 @@ class CoPackDaemon:
 
         self._lock = threading.Lock()
         self._sessions: dict[str, dict[str, Any]] = {}
+        self._tool_duration_ewma_s: dict[str, float] = {}
         self._total_requests = 0
         self._total_errors = 0
         self._total_closed = 0
+        self.tool_gate = ToolConcurrencyGate(
+            max_concurrent=max_concurrent_heavy_tools,
+            high_qos_reserve=heavy_tool_high_reserve,
+            pressure_shed_threshold=heavy_tool_pressure_threshold,
+        )
 
         self._stop_ev = threading.Event()
         self._reaper_thread: threading.Thread | None = None
@@ -381,14 +561,42 @@ class CoPackDaemon:
         host, port = self.address
         return f"http://{host}:{port}"
 
+    def current_host_pressure(self) -> float:
+        """Return live memory pressure score from attached sandbox driver or host OS."""
+        if self.sandbox_driver is not None:
+            try:
+                return float(self.sandbox_driver.snapshot().psi_some_avg10)
+            except Exception:
+                pass
+        return float(read_host_memory_pressure_score())
+
     def close_agent(self, agent_id: str) -> None:
-        """Mark an agent PHASE_CLOSED, notify backend adapter, and clear warm session."""
+        """Mark an agent PHASE_CLOSED, release tool leases, notify backend adapter, and clear warm session."""
         with self._lock:
             self._sessions.pop(agent_id, None)
+            self._tool_duration_ewma_s.pop(agent_id, None)
             self._total_closed += 1
+        self.tool_gate.release_agent(agent_id)
         self.priority_helper.set_agent_phase(agent_id, PHASE_CLOSED)
         self.salt_registry.evict_agent(agent_id)
         self.backend.on_agent_closed(agent_id)
+
+    def observe_tool_duration(self, agent_id: str, duration_s: float) -> float:
+        """Record completed tool execution duration into per-agent EWMA and PhaseMapSHM."""
+        dur = max(0.01, float(duration_s))
+        with self._lock:
+            prev = self._tool_duration_ewma_s.get(agent_id)
+            ewma = dur if prev is None else (0.3 * dur + 0.7 * prev)
+            self._tool_duration_ewma_s[agent_id] = ewma
+            sess = self._sessions.get(agent_id)
+            eff_qos = sess["qos_class"] if sess is not None else QOS_NORMAL
+        self.priority_helper.set_agent_phase(
+            agent_id,
+            PHASE_IDLE,
+            expected_tool_s=ewma,
+            qos_class=eff_qos,
+        )
+        return ewma
 
     def set_agent_phase(
         self,
@@ -397,6 +605,9 @@ class CoPackDaemon:
         qos_class: str | None = None,
         eta_s: float | None = None,
         expected_tool_s: float | None = None,
+        session_kind: str | None = None,
+        model: str | None = None,
+        provider: str | None = None,
     ) -> None:
         ph = str(phase).upper()
         if ph == PHASE_CLOSED:
@@ -417,11 +628,22 @@ class CoPackDaemon:
             sess["last_seen"] = time.monotonic()
             if qos_class is not None:
                 sess["qos_class"] = normalize_qos_class(qos_class)
+            if session_kind:
+                sess["session_kind"] = str(session_kind)
+            if model:
+                sess["model"] = str(model)
+            if provider:
+                sess["provider"] = str(provider)
             eff_qos = sess["qos_class"]
+            eff_tool_s = (
+                expected_tool_s
+                if expected_tool_s is not None
+                else self._tool_duration_ewma_s.get(agent_id)
+            )
         self.priority_helper.set_agent_phase(
             agent_id,
             ph,
-            expected_tool_s=expected_tool_s,
+            expected_tool_s=eff_tool_s,
             eta_s=eta_s,
             qos_class=eff_qos,
         )
@@ -432,6 +654,10 @@ class CoPackDaemon:
             total_reqs = self._total_requests
             total_errs = self._total_errors
             total_closed = self._total_closed
+            by_qos = {QOS_HIGH: 0, QOS_NORMAL: 0, QOS_BATCH: 0}
+            for sess in self._sessions.values():
+                q = normalize_qos_class(str(sess.get("qos_class", QOS_NORMAL)))
+                by_qos[q] = by_qos.get(q, 0) + 1
 
         out: dict[str, Any] = {
             "listen": self.base_url,
@@ -443,6 +669,8 @@ class CoPackDaemon:
             "errors_total": total_errs,
             "agents_active": active_sessions,
             "agents_closed": total_closed,
+            "sessions_by_qos": by_qos,
+            "host_memory_pressure": round(self.current_host_pressure(), 3),
             "salt_scope": self.salt_scope,
             "idle_close_ttl_s": self.idle_close_ttl_s,
             "pacing_gate": (
@@ -450,6 +678,7 @@ class CoPackDaemon:
                 if self.pacing_gate is not None
                 else {"enabled": False, "auto_engage": False, "engaged": False}
             ),
+            "tool_gate": self.tool_gate.stats(),
         }
         if self.budget_shm is not None:
             try:
@@ -661,6 +890,109 @@ class CoPackDaemon:
             def do_POST(self) -> None:  # noqa: N802
                 path = urllib.parse.urlparse(self.path).path
 
+                # Control API: POST /v1/copack/tools/acquire
+                if path == "/v1/copack/tools/acquire":
+                    if not self._check_admin_auth():
+                        return
+                    try:
+                        raw = self._read_body()
+                        body = json.loads(raw.decode("utf-8") or "{}")
+                    except _PayloadTooLargeError as exc:
+                        self.close_connection = True
+                        self._send_json(413, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self.close_connection = True
+                        self._send_json(400, {"error": f"invalid json: {exc}"})
+                        return
+                    aid = str(body.get("agent_id") or "unknown")
+                    tname = str(body.get("tool_name") or "tool")
+                    qos = normalize_qos_class(str(body.get("qos_class") or QOS_NORMAL))
+                    timeout_s = float(body.get("timeout_s", 10.0))
+                    pressure = daemon.current_host_pressure()
+                    granted, lease_id, wait_ms, reason = daemon.tool_gate.acquire(
+                        agent_id=aid,
+                        tool_name=tname,
+                        qos_class=qos,
+                        timeout_s=timeout_s,
+                        host_pressure=pressure,
+                    )
+                    if granted:
+                        daemon.set_agent_phase(agent_id=aid, phase=PHASE_ACTING, qos_class=qos)
+                        self._send_json(
+                            200,
+                            {
+                                "granted": True,
+                                "lease_id": lease_id,
+                                "wait_ms": round(wait_ms, 2),
+                                "reason": reason,
+                                "host_pressure": round(pressure, 3),
+                                "tool_gate": daemon.tool_gate.stats(),
+                            },
+                        )
+                    else:
+                        self._send_json(
+                            429,
+                            {
+                                "granted": False,
+                                "lease_id": None,
+                                "wait_ms": round(wait_ms, 2),
+                                "reason": reason,
+                                "host_pressure": round(pressure, 3),
+                                "tool_gate": daemon.tool_gate.stats(),
+                            },
+                        )
+                    return
+
+                # Control API: POST /v1/copack/tools/release
+                if path == "/v1/copack/tools/release":
+                    if not self._check_admin_auth():
+                        return
+                    try:
+                        raw = self._read_body()
+                        body = json.loads(raw.decode("utf-8") or "{}")
+                    except _PayloadTooLargeError as exc:
+                        self.close_connection = True
+                        self._send_json(413, {"error": str(exc)})
+                        return
+                    except ValueError as exc:
+                        self.close_connection = True
+                        self._send_json(400, {"error": f"invalid json: {exc}"})
+                        return
+                    released = daemon.tool_gate.release(
+                        lease_id=body.get("lease_id"),
+                        agent_id=body.get("agent_id"),
+                        tool_name=body.get("tool_name"),
+                    )
+                    ewma_s: float | None = None
+                    if body.get("agent_id") and body.get("duration_s") is not None:
+                        try:
+                            ewma_s = daemon.observe_tool_duration(
+                                str(body["agent_id"]), float(body["duration_s"])
+                            )
+                        except (TypeError, ValueError):
+                            ewma_s = None
+                    self._send_json(
+                        200,
+                        {
+                            "ok": True,
+                            "released": released,
+                            "tool_duration_ewma_s": round(ewma_s, 3) if ewma_s is not None else None,
+                        },
+                    )
+                    return
+
+                # Control API: POST /v1/copack/agents/<id>/close
+                if path.startswith("/v1/copack/agents/") and path.endswith("/close"):
+                    if not self._check_admin_auth():
+                        return
+                    aid = urllib.parse.unquote(
+                        path[len("/v1/copack/agents/") : -len("/close")].strip("/")
+                    )
+                    daemon.close_agent(aid)
+                    self._send_json(200, {"closed": True, "agent_id": aid})
+                    return
+
                 # Control API: POST /v1/copack/agents/<id>/phase
                 if path.startswith("/v1/copack/agents/") and path.endswith("/phase"):
                     if not self._check_admin_auth():
@@ -685,6 +1017,9 @@ class CoPackDaemon:
                         qos_class=body.get("qos_class"),
                         eta_s=body.get("eta_s"),
                         expected_tool_s=body.get("expected_tool_s"),
+                        session_kind=body.get("session_kind"),
+                        model=body.get("model"),
+                        provider=body.get("provider"),
                     )
                     self._send_json(200, {"ok": True, "agent_id": aid})
                     return
@@ -710,6 +1045,8 @@ class CoPackDaemon:
 
                 agent_id = (
                     self.headers.get("X-CoPack-Agent-Id")
+                    or self.headers.get("X-OpenClaw-Session-Key")
+                    or self.headers.get("X-OpenClaw-Agent-Id")
                     or str(payload.pop("copack_agent_id", "") or "")
                     or str(payload.get("user", "") or "")
                     or f"anon:{self.client_address[0]}"

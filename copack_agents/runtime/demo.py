@@ -37,12 +37,12 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, TextIO
 
-from .adapters import read_pid_rss_bytes
-from .budget_shm import BudgetSHM
-from .elastic_slab_pool import ElasticSlabPool
-from .phase_shm import PhaseMapSHM
-from .rebalancer import ElasticMemoryOrchestrator, SandboxPressure, VLLMMetricsSnapshot
-from .vllm_phase_policy import PHASE_ACTING, PHASE_CLOSED, PHASE_THINKING
+from copack_agents.runtime.adapters import read_pid_rss_bytes
+from copack_agents.ipc.budget_shm import BudgetSHM
+from copack_agents.ipc.phase_shm import PhaseMapSHM
+from copack_agents.memory.elastic_slab_pool import ElasticSlabPool
+from copack_agents.memory.rebalancer import ElasticMemoryOrchestrator, SandboxPressure, VLLMMetricsSnapshot
+from copack_agents.scheduling.vllm_phase_policy import PHASE_ACTING, PHASE_CLOSED, PHASE_THINKING
 
 MiB = 1024 * 1024
 LABEL = "local simulation with real mmap/munmap; no GPU/LLM"

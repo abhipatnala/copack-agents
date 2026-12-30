@@ -84,8 +84,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Hashable, Iterable, Mapping
 
-from .access_log import ACCESS_LOG_ENV, BlockAccessLog, access_log_path_from_env, block_id_for_key
-from .phase_shm import (
+from copack_agents.telemetry.access_log import ACCESS_LOG_ENV, BlockAccessLog, access_log_path_from_env, block_id_for_key
+from copack_agents.ipc.phase_shm import (
     QOS_BATCH,
     QOS_HIGH,
     QOS_NORMAL,

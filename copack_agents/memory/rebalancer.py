@@ -34,18 +34,16 @@ import csv
 import logging
 import threading
 import time
-import urllib.parse
-import urllib.request
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Callable
 
-from .budget_shm import BudgetAck, BudgetSHM
-from .cgroup import CgroupV2Controller, read_proc_vmrss_bytes
+from copack_agents.common.http import urlopen_direct_if_local
+from copack_agents.ipc.budget_shm import BudgetAck, BudgetSHM
+from copack_agents.memory.cgroup import CgroupV2Controller, read_proc_vmrss_bytes
 
 log = logging.getLogger("copack_agents.rebalancer")
 
-_DIRECT_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 _MAX_METRICS_BYTES = 4 * 1024 * 1024
 
 
@@ -75,13 +73,7 @@ def scrape_vllm_metrics(base_url: str, timeout_s: float = 3.0) -> VLLMMetricsSna
     snap = VLLMMetricsSnapshot()
     try:
         url = f"{base_url.rstrip('/')}/metrics"
-        parsed = urllib.parse.urlparse(url)
-        if parsed.scheme not in ("http", "https"):
-            return snap
-        host = (parsed.hostname or "").lower()
-        opener = _DIRECT_OPENER if host in ("127.0.0.1", "localhost", "::1") else None
-        ctx = opener.open(url, timeout=timeout_s) if opener else urllib.request.urlopen(url, timeout=timeout_s)
-        with ctx as resp:
+        with urlopen_direct_if_local(url, timeout=timeout_s) as resp:
             text = resp.read(_MAX_METRICS_BYTES).decode("utf-8", errors="ignore")
     except Exception:
         return snap
