@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parent.parent
-RESULTS = ROOT / "results"
+RESULTS = ROOT / "results" / "paper1_gcp"
 OUT_DIR = Path(__file__).resolve().parent / "figures"
 
 # Colorblind-safe academic palette (inspired by Okabe-Ito / IEEE/USENIX)

@@ -1,0 +1,13 @@
+{
+  "name": "@copack-agents/openclaw-copack-laptop",
+  "version": "0.0.2",
+  "description": "OpenClaw plugin for CoPack-Agents on local laptops (macOS Apple Silicon / Ollama / llama.cpp / MLX)",
+  "type": "module",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "openclaw": {
+    "extensions": ["./src/index.ts"]
+  }
+}

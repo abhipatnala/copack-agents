@@ -77,10 +77,10 @@ gcloud compute instances create copack-kvm-vm \
 ### 3.2 Bootstrap Firecracker, RAID-0 XFS, Rootfs & C Helpers
 ```bash
 # Inside copack-kvm-vm:
-bash scripts/setup_kvm_vm.sh
+bash scripts/gcp/setup_kvm_vm.sh
 make build
-sudo bash scripts/build_c_rootfs.sh
-sudo bash scripts/build_py_rootfs.sh
+sudo bash scripts/gcp/build_c_rootfs.sh
+sudo bash scripts/gcp/build_py_rootfs.sh
 ```
 
 ### 3.3 Run KVM Benchmarks
@@ -129,33 +129,33 @@ gcloud compute instances create copack-gpu-vm \
 ### 4.2 Bootstrap NVIDIA Driver, `vLLM 0.35.0`, and Cloned OSS Repos
 ```bash
 # Inside copack-gpu-vm:
-bash scripts/setup_gpu_vm.sh
-bash scripts/setup_real_agents_gpu.sh   # clones click, flask, httpx, requests to /mnt/nvme/repos
+bash scripts/gcp/setup_gpu_vm.sh
+bash scripts/gcp/setup_real_agents_gpu.sh   # clones click, flask, httpx, requests to /mnt/nvme/repos
 ```
 
 ### 4.3 Run `vLLM 0.35.0` Stage 0b Cliff + `T4` (`7B` & `14B-AWQ`) — Table 2 & Figure 3
 ```bash
-bash scripts/run_vllm_suite.sh
-bash scripts/run_vllm_part2.sh
+bash scripts/gcp/run_vllm_suite.sh
+bash scripts/gcp/run_vllm_part2.sh
 ```
 Outputs: `results/vllm_stage0b.csv`, `results/vllm_stage0b_14b.csv`, `results/vllm_t4_7b.csv`, `results/vllm_t4_14b.csv`, `results/stats_{7b,14b}_{auto,hiq,loq}.json`.
 
 ### 4.4 Run 4-Turn Uncapped Concurrent Stress — Figure 4
 ```bash
-bash scripts/run_v24_true_concurrent_gpu.sh
+bash scripts/gcp/run_v24_true_concurrent_gpu.sh
 ```
 Outputs: `results/real_agent_stress_v24_true_concurrent.csv`, `results/stats_v24_true_concurrent.json`.
 
 ### 4.5 Run Randomized Heterogeneous Coding Fleet — Table 3 & Figure 5
 ```bash
 # Run detached so long GPU sweeps survive SSH disconnects:
-setsid bash -c 'bash scripts/run_messy_real_world_gpu.sh > results/messy_run.log 2>&1 && echo EXIT=0 > results/messy_run.done || echo EXIT=1 > results/messy_run.done' < /dev/null > /dev/null 2>&1 &
+setsid bash -c 'bash scripts/gcp/run_messy_real_world_gpu.sh > results/messy_run.log 2>&1 && echo EXIT=0 > results/messy_run.done || echo EXIT=1 > results/messy_run.done' < /dev/null > /dev/null 2>&1 &
 ```
 A real run of this script owns its host: it stops every vLLM server on the host and empties the KV folder, so run one experiment on a host at a time.
 
 To re-run only the scheduler treatment while preserving baseline rows in `results/messy_real_world_stress.csv`:
 ```bash
-RUN_V24_ONLY=1 bash scripts/run_messy_real_world_gpu.sh
+RUN_V24_ONLY=1 bash scripts/gcp/run_messy_real_world_gpu.sh
 ```
 Outputs: `results/messy_real_world_stress.csv`, `results/stats_messy_v24.json`.
 
