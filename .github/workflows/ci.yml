@@ -85,8 +85,10 @@ jobs:
           node-version: "24"
       - name: Install copack-agents (editable, zero deps)
         run: pip install --no-deps -e .
-      - name: Verify self-contained npm package contents (openclaw-copack)
-        run: npm pack --dry-run
+      - name: Verify compiled JS runtime matches TS source & npm pack contents
+        run: |
+          npm run build:check
+          npm pack --dry-run
         working-directory: plugins/openclaw/copack
       - name: Run OpenClaw plugin end-to-end & tarball smoke tests
         run: node --test plugins/openclaw/tests/openclaw_plugins.test.ts

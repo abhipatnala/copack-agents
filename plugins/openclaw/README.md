@@ -25,7 +25,8 @@ openclaw plugins install --link ./plugins/openclaw/copack
 ```bash
 cd plugins/openclaw/copack
 
-# 1. Verify the npm tarball contents
+# 1. Build compiled ESM JS runtime (dist/) and verify tarball contents
+npm run build
 npm pack --dry-run
 
 # 2. Publish to npm

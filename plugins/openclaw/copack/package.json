@@ -3,8 +3,13 @@
   "version": "0.0.2",
   "description": "CoPack-Agents plugin for OpenClaw: QoS pacing, heavy-tool gating, and bidirectional elastic KV-sandbox RAM coordination for local multi-agent LLM fleets",
   "type": "module",
-  "main": "./src/index.ts",
+  "main": "./dist/index.js",
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "build:check": "node scripts/build.mjs --check"
+  },
   "files": [
+    "dist",
     "src",
     "openclaw.plugin.json",
     "README.md",
@@ -45,7 +50,7 @@
     }
   },
   "openclaw": {
-    "extensions": ["./src/index.ts"],
+    "extensions": ["./dist/index.js"],
     "compat": {
       "pluginApi": ">=2026.3.24",
       "minGatewayVersion": "2026.3.24"
