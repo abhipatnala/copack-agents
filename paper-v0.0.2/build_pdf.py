@@ -391,8 +391,8 @@ def build_paper_html() -> str:
 
 <div class="title-block">
   <h1>Elastic Unified-Memory Co-Packing: Bidirectional KV&ndash;Sandbox Slab Swapping<br>and Lifecycle-Aware Admission for Local AI Agent Fleets</h1>
-  <p class="author">Avinash Patnala</p>
-  <p class="affil">Independent Researcher &nbsp;&middot;&nbsp; <a href="https://github.com/abhipatnala/copack-agents">github.com/abhipatnala/copack-agents</a></p>
+  <p class="author">Avinash Patnala &nbsp;&middot;&nbsp; Sai Srinivas Somarouthu &nbsp;&middot;&nbsp; Reetu Singh</p>
+  <p class="affil">Independent Researchers &nbsp;&middot;&nbsp; <a href="https://github.com/abhipatnala/copack-agents">github.com/abhipatnala/copack-agents</a></p>
 </div>
 
 <div class="columns">
@@ -746,7 +746,7 @@ def build_paper_html() -> str:
 
   <h2>References</h2>
   <ol class="refs">
-    <li>A. Patnala. CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents. <i>arXiv:2612.35695</i>, 2026.</li>
+    <li>A. Patnala, S. S. Somarouthu, and R. Singh. CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents. <i>arXiv:2612.35695</i>, 2026.</li>
     <li>W. Kwon et al. Efficient Memory Management for Large Language Model Serving with PagedAttention. <i>SOSP &rsquo;23</i>, pp. 611&ndash;626, 2023.</li>
     <li>L. Zheng et al. SGLang: Efficient Execution of Structured Language Model Programs. <i>NeurIPS &rsquo;24</i>, 2024.</li>
     <li>B. Gao et al. Cost-Efficient Large Language Model Serving for Multi-Turn Conversations with CachedAttention. <i>USENIX ATC &rsquo;24</i>, pp. 111&ndash;126, 2024.</li>
