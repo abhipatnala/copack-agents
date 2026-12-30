@@ -294,7 +294,7 @@ test("OpenClaw session QoS classifier maps main, subagent, and cron sessions acc
   assert.equal(resolveTrustedToolSession({ sessionKey: "agent:main:main" }), "agent:main:main");
 });
 
-test("Plugin manifest & package.json declare valid ClawHub/npm metadata at v1.0.0", () => {
+test("Plugin manifest & package.json declare valid ClawHub/npm metadata at v1.0.1", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(PLUGIN_DIR, "openclaw.plugin.json"), "utf8"),
   );
@@ -302,11 +302,16 @@ test("Plugin manifest & package.json declare valid ClawHub/npm metadata at v1.0.
 
   assert.equal(manifest.id, "copack-agents");
   assert.equal(manifest.name, "CoPack-Agents");
+  assert.deepEqual(manifest.contracts?.tools, [
+    "copack_status",
+    "copack_reap_session",
+    "copack_admin_reap_session",
+  ]);
   assert.equal(manifest.configSchema.type, "object");
   assert.deepEqual(manifest.configSchema.properties.mode.enum, ["auto", "qos", "elastic"]);
   assert.equal(manifest.configSchema.properties.allowAdminReap.default, false);
-  assert.equal(pkg.name, "copack-agents");
-  assert.equal(pkg.version, "1.0.0");
+  assert.equal(pkg.name, "@abhipatnala/copack-agents");
+  assert.equal(pkg.version, "1.0.1");
   assert.deepEqual(pkg.openclaw.extensions, ["./dist/index.js"]);
   assert.ok(pkg.openclaw.compat?.pluginApi);
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes("openclaw.plugin.json"));

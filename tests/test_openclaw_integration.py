@@ -459,12 +459,12 @@ class TestOpenClawCLIAndConfigGen(unittest.TestCase):
         env = detect_openclaw_environment(probe_endpoints=False)
         self.assertIn(env["recommended_profile"], ("qos", "elastic"))
         self.assertEqual(env["recommended_plugin_id"], "copack-agents")
-        self.assertEqual(env["plugin_package"], "copack-agents")
+        self.assertEqual(env["plugin_package"], "@abhipatnala/copack-agents")
 
         qos = generate_openclaw_bundle(profile="qos", backend_type="ollama", probe_endpoints=False)
         self.assertEqual(qos["profile"], "qos")
         self.assertEqual(qos["plugin_id"], "copack-agents")
-        self.assertEqual(qos["plugin_package"], "copack-agents")
+        self.assertEqual(qos["plugin_package"], "@abhipatnala/copack-agents")
         self.assertIn("--pacing-auto-engage", qos["copackd_command"])
         self.assertEqual(
             qos["openclaw_config_snippet"]["plugins"]["entries"]["copack-agents"]["config"]["mode"],
@@ -508,9 +508,13 @@ class TestOpenClawCLIAndConfigGen(unittest.TestCase):
         manifest = json.loads((pkg_root / "openclaw.plugin.json").read_text(encoding="utf-8"))
         pkg = json.loads((pkg_root / "package.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["id"], "copack-agents")
+        self.assertEqual(
+            manifest["contracts"]["tools"],
+            ["copack_status", "copack_reap_session", "copack_admin_reap_session"],
+        )
         self.assertIn("configSchema", manifest)
         self.assertEqual(manifest["configSchema"]["properties"]["mode"]["enum"], ["auto", "qos", "elastic"])
-        self.assertEqual(pkg["name"], "copack-agents")
+        self.assertEqual(pkg["name"], "@abhipatnala/copack-agents")
         self.assertEqual(pkg["openclaw"]["extensions"], ["./dist/index.js"])
         self.assertIn("compat", pkg["openclaw"])
         self.assertIn("openclaw.plugin.json", pkg["files"])

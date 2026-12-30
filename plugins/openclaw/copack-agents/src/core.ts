@@ -71,6 +71,12 @@ export type OpenClawToolFactory = (
   ctx: OpenClawToolContext,
 ) => OpenClawToolSpec | null | undefined;
 
+export interface OpenClawToolRegistrationOptions {
+  name?: string;
+  names?: string[];
+  optional?: boolean;
+}
+
 export interface OpenClawLogger {
   info?: (msg: string, meta?: unknown) => void;
   warn?: (msg: string, meta?: unknown) => void;
@@ -89,7 +95,10 @@ export interface OpenClawPluginApi {
       ctx?: OpenClawHookContext,
     ) => Promise<OpenClawToolCallDecision | void> | OpenClawToolCallDecision | void,
   ) => void;
-  registerTool: (specOrFactory: OpenClawToolSpec | OpenClawToolFactory) => void;
+  registerTool: (
+    specOrFactory: OpenClawToolSpec | OpenClawToolFactory,
+    opts?: OpenClawToolRegistrationOptions,
+  ) => void;
 }
 
 const INVALID_CALLER_IDENTITIES = new Set(["unknown", "anonymous", "none", "null", "undefined"]);
