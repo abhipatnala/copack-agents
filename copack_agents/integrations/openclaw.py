@@ -1,13 +1,16 @@
-"""OpenClaw host detection and configuration generator for CoPack-Agents plugins.
+"""OpenClaw host detection and configuration generator for the `openclaw-copack` plugin.
 
-Supports both primary local multi-agent deployment profiles:
-  1. `laptop`    — macOS Apple Silicon / Windows-WSL / Linux laptops running Ollama,
-                   llama.cpp (`llama-server`), MLX, or LM Studio with engine-agnostic
-                   auto-pacing (`--pacing-auto-engage`) and heavy-tool admission gating.
-  2. `dgx-spark` — NVIDIA DGX Spark / AMD Strix Halo Linux unified-memory workstations
-                   running vLLM + elastic mmap/munmap Tier-2 KV slabs + Linux Docker
-                   cgroup v2 sandbox slice (`openclaw-sandboxes.slice`) with unpaced
-                   native-priority scheduling (`--max-inflight 0`).
+Supports two capability-based profiles (both powered by the unified `copack` plugin):
+  1. `qos`     — Any OS (macOS, Linux, Windows/WSL) and any OpenAI-compatible local
+                 LLM server (Ollama, `llama.cpp`, MLX, LM Studio, SGLang): engine-agnostic
+                 auto-pacing (`--pacing-auto-engage`), heavy-tool concurrency gating,
+                 and immediate `llama-server` KV slot erasure.
+  2. `elastic` — Linux unified-memory or single-GPU hosts running `vLLM 0.35.0+` +
+                 Docker `cgroup v2` sandboxes (`openclaw-sandboxes.slice`): bidirectional
+                 `mmap`/`munmap` Tier-2 KV slabs, `PhaseMapSHM` proactive reaping, and
+                 unpaced native-priority scheduling (`--max-inflight 0`).
+
+Legacy profile aliases `laptop` -> `qos` and `dgx-spark` -> `elastic` are accepted.
 """
 
 from __future__ import annotations
@@ -22,6 +25,17 @@ from typing import Any
 
 from copack_agents.common.http import urlopen_direct_if_local
 from copack_agents.common.posix import read_total_ram_gb as _read_total_ram_gb
+
+PLUGIN_ID = "copack"
+PLUGIN_PACKAGE = "openclaw-copack"
+PLUGIN_REL_PATH = "plugins/openclaw/copack"
+
+_PROFILE_ALIASES: dict[str, str] = {
+    "qos": "qos",
+    "elastic": "elastic",
+    "laptop": "qos",
+    "dgx-spark": "elastic",
+}
 
 _PROBE_TARGETS: tuple[tuple[str, str, str], ...] = (
     ("vllm", "http://127.0.0.1:8000", "/health"),
@@ -75,7 +89,7 @@ def detect_openclaw_environment(probe_endpoints: bool = True) -> dict[str, Any]:
     gpu_name = _detect_nvidia_gpu()
     backends = _probe_local_backends() if probe_endpoints else []
 
-    is_spark_like = (
+    supports_elastic = (
         sys_name == "Linux"
         and cg2_present
         and (
@@ -84,12 +98,12 @@ def detect_openclaw_environment(probe_endpoints: bool = True) -> dict[str, Any]:
             or ram_gb >= 96.0
         )
     )
-    recommended_profile = "dgx-spark" if is_spark_like else "laptop"
+    recommended_profile = "elastic" if supports_elastic else "qos"
 
     if backends:
         default_backend = backends[0]["backend_type"]
         default_backend_url = backends[0]["backend_url"]
-    elif recommended_profile == "dgx-spark":
+    elif recommended_profile == "elastic":
         default_backend = "vllm"
         default_backend_url = "http://127.0.0.1:8000"
     else:
@@ -106,9 +120,8 @@ def detect_openclaw_environment(probe_endpoints: bool = True) -> dict[str, Any]:
         "docker_installed": docker_bin,
         "detected_backends": backends,
         "recommended_profile": recommended_profile,
-        "recommended_plugin_id": (
-            "copack-dgx-spark" if recommended_profile == "dgx-spark" else "copack-laptop"
-        ),
+        "recommended_plugin_id": PLUGIN_ID,
+        "plugin_package": PLUGIN_PACKAGE,
         "default_backend_type": default_backend,
         "default_backend_url": default_backend_url,
     }
@@ -130,23 +143,23 @@ def generate_openclaw_bundle(
 ) -> dict[str, Any]:
     """Build ready-to-use OpenClaw config snippets and `copackd` launch commands."""
     env = detect_openclaw_environment(probe_endpoints=probe_endpoints)
-    eff_profile = env["recommended_profile"] if profile == "auto" else profile.strip().lower()
-    if eff_profile not in ("laptop", "dgx-spark"):
-        raise ValueError(f"Unsupported profile {profile!r}; expected 'auto', 'laptop', or 'dgx-spark'")
+    raw_profile = env["recommended_profile"] if profile == "auto" else profile.strip().lower()
+    eff_profile = _PROFILE_ALIASES.get(raw_profile)
+    if eff_profile is None:
+        raise ValueError(f"Unsupported profile {profile!r}; expected 'auto', 'qos', or 'elastic'")
 
-    if eff_profile == "laptop":
+    if eff_profile == "qos":
         btype = (backend_type or (env["default_backend_type"] if env["default_backend_type"] != "vllm" else "ollama")).lower()
         default_urls = {
             "ollama": "http://127.0.0.1:11434",
             "llamacpp": "http://127.0.0.1:8081",
             "mlx": "http://127.0.0.1:8080",
+            "sglang": "http://127.0.0.1:30000",
             "generic": "http://127.0.0.1:1234",
         }
         burl = backend_url or default_urls.get(btype, "http://127.0.0.1:11434")
         eff_model = model_id or ("qwen2.5-coder:14b" if btype == "ollama" else "local-model")
         heavy_cap = max_heavy_tools if max_heavy_tools is not None else 2
-        plugin_id = "copack-laptop"
-        plugin_rel_path = "plugins/openclaw/copack-laptop"
 
         copackd_cmd = [
             "copack-agents",
@@ -173,24 +186,25 @@ def generate_openclaw_bundle(
         openclaw_config = {
             "models": {
                 "providers": {
-                    "copack-local": {
+                    "copack": {
                         "baseUrl": f"http://{listen_host}:{listen_port}/v1",
                         "apiKey": "copack-local",
                         "api": "openai-completions",
-                        "models": [{"id": eff_model, "name": f"CoPack Local ({eff_model})"}],
+                        "models": [{"id": eff_model, "name": f"CoPack ({eff_model})"}],
                     }
                 }
             },
             "plugins": {
                 "entries": {
-                    plugin_id: {
+                    PLUGIN_ID: {
                         "enabled": True,
                         "config": {
+                            "mode": "qos",
                             "copackUrl": f"http://{listen_host}:{listen_port}",
                             "backendType": btype,
                             "enableToolGate": True,
                             "heavyToolTimeoutMs": 15000,
-                            "heavyTools": ["exec", "bash", "browser", "playwright", "docker"],
+                            "heavyTools": ["exec", "bash", "shell", "browser", "playwright", "docker"],
                             "failOpen": True,
                         },
                     }
@@ -198,7 +212,7 @@ def generate_openclaw_bundle(
             },
         }
         extra_notes = [
-            "Mode A (Laptop): engine-agnostic --pacing-auto-engage protects interactive chat (HIGH) on Ollama/llama.cpp/MLX while shedding background cron/subagent floods.",
+            "QoS mode: engine-agnostic --pacing-auto-engage protects interactive chat (HIGH) on Ollama/llama.cpp/MLX/SGLang while shedding background cron/subagent floods.",
             "On llama-server (`--backend-type llamacpp`), subagent_ended and session_end immediately trigger POST /slots/{id}?action=erase.",
         ]
     else:
@@ -206,8 +220,6 @@ def generate_openclaw_bundle(
         burl = backend_url or "http://127.0.0.1:8000"
         eff_model = model_id or "Qwen/Qwen2.5-Coder-7B-Instruct"
         heavy_cap = max_heavy_tools if max_heavy_tools is not None else 4
-        plugin_id = "copack-dgx-spark"
-        plugin_rel_path = "plugins/openclaw/copack-dgx-spark"
         phase_shm = "/dev/shm/copack_openclaw_phase.shm"
         budget_shm = "/dev/shm/copack_openclaw_budget.shm"
         spill_dir = "/workspace/kvcache_exclusive"
@@ -250,11 +262,11 @@ def generate_openclaw_bundle(
         openclaw_config = {
             "models": {
                 "providers": {
-                    "copack-spark": {
+                    "copack": {
                         "baseUrl": f"http://{listen_host}:{listen_port}/v1",
-                        "apiKey": "copack-spark",
+                        "apiKey": "copack-local",
                         "api": "openai-completions",
-                        "models": [{"id": eff_model, "name": f"CoPack DGX Spark ({eff_model})"}],
+                        "models": [{"id": eff_model, "name": f"CoPack Elastic ({eff_model})"}],
                     }
                 }
             },
@@ -273,14 +285,16 @@ def generate_openclaw_bundle(
             },
             "plugins": {
                 "entries": {
-                    plugin_id: {
+                    PLUGIN_ID: {
                         "enabled": True,
                         "config": {
+                            "mode": "elastic",
                             "copackUrl": f"http://{listen_host}:{listen_port}",
+                            "backendType": btype,
                             "sandboxCgroupSlice": sandbox_cgroup_slice,
                             "enableToolGate": True,
                             "heavyToolTimeoutMs": 20000,
-                            "heavyTools": ["exec", "bash", "browser", "playwright", "docker"],
+                            "heavyTools": ["exec", "bash", "shell", "browser", "playwright", "docker"],
                             "reapOnSubagentEnd": True,
                             "failOpen": True,
                         },
@@ -289,21 +303,23 @@ def generate_openclaw_bundle(
             },
         }
         extra_notes = [
-            "Mode B (DGX Spark / Linux unified memory): defaults to unpaced native-priority pass-through (--max-inflight 0) + bidirectional mmap/munmap elastic KV slabs.",
+            "Elastic mode (Linux unified memory / vLLM + Docker cgroup v2): defaults to unpaced native-priority pass-through (--max-inflight 0) + bidirectional mmap/munmap elastic KV slabs.",
             f"Generate vLLM kv-transfer-config with: copack-agents gen-vllm-config --model {eff_model} --cpu-gb {elastic_kv_pinned_gb:g} --elastic-max-gb {max(4.0, elastic_total_ram_gb - elastic_kv_pinned_gb - 4.0):g} --elastic-slab-mb {elastic_slab_mb} --phase-shm {phase_shm} --budget-shm {budget_shm} --no-nvme-tier --exclusive-spill-dir {spill_dir}",
             f"Create Linux cgroup slice before starting Docker sandboxes: sudo mkdir -p /sys/fs/cgroup/{sandbox_cgroup_slice} && echo 0 | sudo tee /sys/fs/cgroup/{sandbox_cgroup_slice}/memory.swap.max",
         ]
 
     return {
         "profile": eff_profile,
-        "plugin_id": plugin_id,
-        "plugin_path": plugin_rel_path,
+        "plugin_id": PLUGIN_ID,
+        "plugin_package": PLUGIN_PACKAGE,
+        "plugin_path": PLUGIN_REL_PATH,
         "copack_url": f"http://{listen_host}:{listen_port}",
         "backend_type": btype,
         "backend_url": burl,
         "copackd_command": copackd_cmd,
         "copackd_command_str": " ".join(copackd_cmd),
-        "openclaw_install_cmd": f"openclaw plugins install ./{plugin_rel_path}",
+        "openclaw_install_cmd": f"openclaw plugins install {PLUGIN_PACKAGE}",
+        "openclaw_local_install_cmd": f"openclaw plugins install ./{PLUGIN_REL_PATH}",
         "openclaw_config_snippet": openclaw_config,
         "notes": extra_notes,
         "host_env": env,
