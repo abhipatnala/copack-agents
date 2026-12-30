@@ -25,11 +25,15 @@
       "copackUrl": {
         "type": "string",
         "default": "http://127.0.0.1:8089",
-        "description": "Base URL of the local copackd daemon."
+        "description": "Base URL of the copackd daemon (plaintext http:// is permitted only for loopback hosts; remote hosts require https://)."
+      },
+      "controlToken": {
+        "type": "string",
+        "description": "Optional routine X-CoPack-Control-Token for non-destructive status, lifecycle, and heavy-tool gating when copackd runs with --control-token (cannot authorize cross-session reaping)."
       },
       "adminToken": {
         "type": "string",
-        "description": "Optional X-CoPack-Admin-Token if copackd was launched with --admin-token (required alongside allowAdminReap for cross-session admin cleanup)."
+        "description": "Optional privileged X-CoPack-Admin-Token used exclusively for cross-session admin cleanup (copack_admin_reap_session) when allowAdminReap=true and copackd runs with --admin-token; never attached to routine requests."
       },
       "allowAdminReap": {
         "type": "boolean",

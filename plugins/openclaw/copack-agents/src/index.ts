@@ -38,6 +38,7 @@ export type CoPackMode = "auto" | "qos" | "elastic";
 export interface CoPackPluginConfig {
   mode?: CoPackMode;
   copackUrl?: string;
+  controlToken?: string;
   adminToken?: string;
   allowAdminReap?: boolean;
   backendType?: "auto" | "vllm" | "ollama" | "llamacpp" | "mlx" | "sglang" | "generic";
@@ -106,7 +107,10 @@ const copackPlugin: OpenClawPluginDefinition = {
 
     const client = new CoPackClient({
       copackUrl: cfg.copackUrl ?? "http://127.0.0.1:8089",
-      adminToken: cfg.adminToken,
+      controlToken: cfg.controlToken,
+      // Scope adminToken strictly to opt-in cross-session administrative cleanup;
+      // never pass or retain it in the client when allowAdminReap is disabled.
+      adminToken: allowAdminReap ? cfg.adminToken : undefined,
       failOpen: cfg.failOpen ?? true,
       logger: api.logger,
     });

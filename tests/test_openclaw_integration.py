@@ -309,11 +309,13 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
 
     def test_session_close_authorization_and_audit(self) -> None:
         mock_srv = _MockLlamaServer()
+        secret_control = "test-control-secret-111"
         secret_admin = "test-admin-secret-999"
         daemon_auth = CoPackDaemon(
             backend_url=mock_srv.url,
             backend_type="llamacpp",
             listen_port=0,
+            control_token=secret_control,
             admin_token=secret_admin,
             idle_close_ttl_s=0.0,
         )
@@ -329,14 +331,15 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
             daemon_no_admin.start(background=True)
             base_auth = daemon_auth.base_url
             base_open = daemon_no_admin.base_url
+            ctrl_hdr = {"X-CoPack-Control-Token": secret_control}
             auth_hdr = {"X-CoPack-Admin-Token": secret_admin}
 
-            # Register sessions A and B and obtain session-scoped HMAC tokens
+            # Register sessions A and B using routine control_token (no admin_token needed)
             st, ph_a = _http_json(
                 f"{base_auth}/v1/copack/agents/sessA/phase",
                 method="POST",
                 payload={"phase": "THINKING", "qos_class": "NORMAL"},
-                headers=auth_hdr,
+                headers=ctrl_hdr,
             )
             self.assertEqual(st, 200)
             tok_a = ph_a["session_token"]
@@ -344,10 +347,23 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
                 f"{base_auth}/v1/copack/agents/sessB/phase",
                 method="POST",
                 payload={"phase": "THINKING", "qos_class": "HIGH"},
-                headers=auth_hdr,
+                headers=ctrl_hdr,
             )
             self.assertEqual(st, 200)
             self.assertNotEqual(tok_a, ph_b["session_token"])
+
+            # 0. Control token MUST NOT authorize cross-session reap even with X-CoPack-Admin-Action
+            st, err = _http_json(
+                f"{base_auth}/v1/copack/agents/sessB",
+                method="DELETE",
+                headers={
+                    **ctrl_hdr,
+                    "X-CoPack-Caller-Session": "sessA",
+                    "X-CoPack-Admin-Action": "cross-session-reap",
+                },
+            )
+            self.assertEqual(st, 403)
+            self.assertEqual(err["code"], "cross_session_reap_forbidden")
 
             # 1. Cross-session DELETE without explicit admin action -> 403 Forbidden
             st, err = _http_json(
@@ -382,7 +398,7 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
                 f"{base_auth}/v1/copack/agents/sessB",
                 method="DELETE",
                 headers={
-                    **auth_hdr,
+                    **ctrl_hdr,
                     "X-CoPack-Caller-Session": "sessB",
                     "X-CoPack-Session-Token": tok_a,
                 },
@@ -395,7 +411,7 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
                 st, err = _http_json(
                     f"{base_auth}/v1/copack/agents/sessB",
                     method="DELETE",
-                    headers={**auth_hdr, "X-CoPack-Caller-Session": bad_caller},
+                    headers={**ctrl_hdr, "X-CoPack-Caller-Session": bad_caller},
                 )
                 self.assertEqual(st, 403)
                 self.assertEqual(err["code"], "missing_caller_identity")
@@ -412,12 +428,11 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
             self.assertEqual(st, 403)
             self.assertEqual(err["code"], "cross_session_reap_forbidden")
 
-            # 6. Self-reap with matching caller + session token -> 200 OK
+            # 6. Self-reap with matching caller + session HMAC token succeeds WITHOUT admin_token
             st, ok_self = _http_json(
                 f"{base_auth}/v1/copack/agents/sessA",
                 method="DELETE",
                 headers={
-                    **auth_hdr,
                     "X-CoPack-Caller-Session": "sessA",
                     "X-CoPack-Session-Token": tok_a,
                 },
@@ -442,10 +457,11 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
             self.assertEqual(ok_admin["reason"], "authorized_admin_cross_session_reap")
 
             # 8. Verify audit log recorded denials + successes without leaking tokens
-            st, status = _http_json(f"{base_auth}/v1/copack/status", headers=auth_hdr)
+            st, status = _http_json(f"{base_auth}/v1/copack/status", headers=ctrl_hdr)
             self.assertEqual(st, 200)
-            self.assertEqual(status["close_denied_total"], 7)
+            self.assertEqual(status["close_denied_total"], 8)
             serialized_audit = json.dumps(list(daemon_auth._audit_log))
+            self.assertNotIn(secret_control, serialized_audit)
             self.assertNotIn(secret_admin, serialized_audit)
             self.assertNotIn(tok_a, serialized_audit)
         finally:
