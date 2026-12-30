@@ -1,0 +1,84 @@
+{
+  "id": "copack",
+  "name": "CoPack-Agents (QoS Pacing & Elastic KV-Sandbox RAM)",
+  "description": "Coordinates multi-agent OpenClaw fleets sharing a local LLM: protects interactive chat via QoS classification and heavy-tool gating across any OpenAI-compatible engine, and unlocks bidirectional mmap/munmap KV-sandbox RAM sharing and instant PHASE_CLOSED slab reaping on Linux vLLM + cgroup v2 hosts.",
+  "activation": {
+    "onStartup": true
+  },
+  "configSchema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "mode": {
+        "type": "string",
+        "enum": ["auto", "qos", "elastic"],
+        "default": "auto",
+        "description": "Operating mode: 'auto' detects elastic RAM vs. QoS mode from copackd, 'qos' runs engine-agnostic pacing + tool gating on any OS/engine, 'elastic' targets Linux vLLM + cgroup v2 unified-memory hosts."
+      },
+      "copackUrl": {
+        "type": "string",
+        "default": "http://127.0.0.1:8089",
+        "description": "Base URL of the local copackd daemon."
+      },
+      "adminToken": {
+        "type": "string",
+        "description": "Optional X-CoPack-Admin-Token if copackd was launched with --admin-token."
+      },
+      "backendType": {
+        "type": "string",
+        "enum": ["auto", "vllm", "ollama", "llamacpp", "mlx", "sglang", "generic"],
+        "default": "auto",
+        "description": "Optional label for the local inference backend behind copackd."
+      },
+      "sandboxCgroupSlice": {
+        "type": "string",
+        "default": "openclaw-sandboxes.slice",
+        "description": "Linux cgroup v2 slice holding OpenClaw Docker sandboxes (used in elastic mode)."
+      },
+      "enableToolGate": {
+        "type": "boolean",
+        "default": true,
+        "description": "Gate concurrent heavy tools (exec/browser/docker) via copackd to prevent swap storms and memory spikes."
+      },
+      "heavyToolTimeoutMs": {
+        "type": "number",
+        "description": "Max milliseconds a heavy tool waits for a concurrency slot before shedding (defaults to 15000 in qos/auto, 20000 in elastic)."
+      },
+      "blockOnToolReject": {
+        "type": "boolean",
+        "description": "Block BATCH/NORMAL heavy tool calls when copackd sheds slots under memory pressure (HIGH is never blocked; defaults to true in qos/auto, false in elastic)."
+      },
+      "heavyTools": {
+        "type": "array",
+        "items": { "type": "string" },
+        "default": ["exec", "bash", "shell", "browser", "playwright", "docker"],
+        "description": "Tool name substrings treated as heavy local compute/RAM consumers."
+      },
+      "reapOnSubagentEnd": {
+        "type": "boolean",
+        "default": true,
+        "description": "Emit PHASE_CLOSED immediately on subagent_ended (reaps vLLM Tier-2 KV slabs or erases llama-server KV slot)."
+      },
+      "reapOnSessionEnd": {
+        "type": "boolean",
+        "default": true,
+        "description": "Emit PHASE_CLOSED immediately on session_end."
+      },
+      "highPatterns": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Extra session key substrings classified as HIGH priority."
+      },
+      "batchPatterns": {
+        "type": "array",
+        "items": { "type": "string" },
+        "description": "Extra session key substrings classified as BATCH priority."
+      },
+      "failOpen": {
+        "type": "boolean",
+        "default": true,
+        "description": "Allow OpenClaw to continue normally if copackd is temporarily unreachable."
+      }
+    }
+  }
+}

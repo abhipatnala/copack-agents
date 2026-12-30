@@ -1,40 +1,40 @@
-# CoPack-Agents Plugins for OpenClaw
+# OpenClaw Plugin (`openclaw-copack`)
 
-Two native, zero-dependency TypeScript plugins connecting [OpenClaw](https://openclaw.ai) multi-agent fleets to `copack-agents` (`copackd`) across both major local hardware deployments:
+A single self-contained, zero-dependency TypeScript plugin ([`copack/`](copack/)) that connects [OpenClaw](https://openclaw.ai) multi-agent fleets to `copackd` across any OS and local LLM backend:
 
-| Feature | Case 1: `copack-laptop` | Case 2: `copack-dgx-spark` |
+| Mode (`config.mode`) | Target Setup | Key Capabilities |
 |---|---|---|
-| **Hardware / OS** | MacBook Pro / Mac Studio (macOS), WSL, Linux laptops | NVIDIA DGX Spark (`GB10`), AMD Strix Halo (Linux `cgroup v2`) |
-| **Local LLM Backends** | Ollama, `llama.cpp` (`llama-server`), MLX, LM Studio | `vLLM 0.35.0+` (with `ElasticRAMSlabTierManager`), `SGLang` |
-| **Admission Regime** | `--pacing-auto-engage` (engine-agnostic; protects `HIGH` chat on non-priority backends) | `--max-inflight 0` (unpaced native-priority pass-through; Paper 2 real-SLO winner) |
-| **Memory Coordination** | macOS/POSIX pressure-aware heavy-tool admission (`before_tool_call` gate) | Bidirectional `mmap`/`munmap` KV slabs ↔ Linux Docker `cgroup v2` slice (`openclaw-sandboxes.slice`) |
-| **Dead-Subagent Cleanup** | Instant `llama-server` `POST /slots/{id}?action=erase` on `subagent_ended` / `session_end` | Instant `PHASE_CLOSED` in `PhaseMapSHM` → proactive Tier-2 slab reaping & `munmap()` |
-| **Agent Tools** | `copack_laptop_status`, `copack_reap_session` | `copack_elastic_status`, `copack_reap_session` |
+| **`qos`** | Any OS (`macOS`, Linux, Windows/WSL) with `Ollama`, `llama.cpp`, `MLX`, LM Studio, SGLang | `HIGH`/`NORMAL`/`BATCH` QoS classification, `--pacing-auto-engage` protection for interactive chat, `before_tool_call` heavy-tool concurrency gating, instant `llama-server` KV slot erasure |
+| **`elastic`** | Linux unified-memory & single-GPU workstations (`vLLM 0.35.0+` + Docker `cgroup v2`) | Unpaced native-priority `vLLM` (`--max-inflight 0`), real-time `PhaseMapSHM` transitions, instant `PHASE_CLOSED` Tier-2 `mmap`/`munmap` slab reaping, bidirectional KV ↔ `openclaw-sandboxes.slice` RAM telemetry |
+| **`auto`** *(default)* | Automatically switches between `qos` and `elastic` based on live `copackd` capabilities | Zero manual hardware configuration |
 
-## Auto-Detect Your Host & Generate Config
+## Local Development & Testing
 
 ```bash
-# 1. Inspect OS, RAM, GPU, cgroup v2, and running local LLM servers
-copack-agents openclaw detect
+# Run the full Node.js E2E test suite (live Python copackd + npm pack self-contained tarball test):
+node --test plugins/openclaw/tests/openclaw_plugins.test.ts
 
-# 2. Generate ready-to-use OpenClaw snippet + start-copackd.sh
-copack-agents openclaw init --profile auto --out-dir ./openclaw-copack-setup
+# Link locally into OpenClaw:
+openclaw plugins install --link ./plugins/openclaw/copack
 ```
 
-## Official OpenClaw Lifecycle Hooks Used
+## Publishing to npm & ClawHub
 
-Both plugins register standard OpenClaw hooks via `api.on(...)` (`openclaw.plugin.json` manifest, zero runtime npm dependencies):
-- `subagent_spawned` → registers child session (`NORMAL` QoS)
-- `llm_input` / `llm_output` → classifies session QoS (`main`/messaging → `HIGH`, `subagent` → `NORMAL`, `cron`/heartbeat → `BATCH`) and updates `PHASE_THINKING` / `PHASE_IDLE`
-- `before_tool_call` / `after_tool_call` → updates `PHASE_ACTING`, gates concurrent heavy tools (`exec`, `bash`, `browser`, `playwright`, `docker`) via `copackd`, and records actual tool-duration EWMAs
-- `subagent_ended` / `session_end` → immediately triggers `DELETE /v1/copack/agents/<sessionKey>` for instant KV slot erasure (`llama-server`) or proactive Tier-2 slab reaping (`vLLM`)
-
-## Running the End-to-End Test Suite
+[`plugins/openclaw/copack/`](copack/) is a self-contained npm & ClawHub package (zero imports outside its package root):
 
 ```bash
-# Python unit + HTTP API + CLI tests
-python3 -m unittest tests/test_openclaw_integration.py -v
+cd plugins/openclaw/copack
 
-# Node.js end-to-end plugin tests (spawns live copackd + mock llama-server & vLLM!)
-node --test plugins/openclaw/tests/openclaw_plugins.test.ts
+# 1. Verify the npm tarball contents
+npm pack --dry-run
+
+# 2. Publish to npm
+npm login
+npm publish --access public
+
+# 3. Validate and publish to ClawHub
+npm i -g clawhub
+clawhub login
+clawhub package publish . --family code-plugin --dry-run
+clawhub package publish . --family code-plugin
 ```

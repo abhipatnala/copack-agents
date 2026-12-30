@@ -1,0 +1,58 @@
+{
+  "name": "openclaw-copack",
+  "version": "0.0.2",
+  "description": "CoPack-Agents plugin for OpenClaw: QoS pacing, heavy-tool gating, and bidirectional elastic KV-sandbox RAM coordination for local multi-agent LLM fleets",
+  "type": "module",
+  "main": "./src/index.ts",
+  "files": [
+    "src",
+    "openclaw.plugin.json",
+    "README.md",
+    "LICENSE"
+  ],
+  "keywords": [
+    "openclaw",
+    "openclaw-plugin",
+    "clawhub",
+    "copack-agents",
+    "ai-agents",
+    "vllm",
+    "ollama",
+    "llama-cpp",
+    "kv-cache",
+    "qos"
+  ],
+  "license": "Apache-2.0",
+  "author": "Avinash Patnala",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/abhipatnala/copack-agents.git",
+    "directory": "plugins/openclaw/copack"
+  },
+  "homepage": "https://github.com/abhipatnala/copack-agents#readme",
+  "bugs": {
+    "url": "https://github.com/abhipatnala/copack-agents/issues"
+  },
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "peerDependencies": {
+    "openclaw": ">=2026.3.24"
+  },
+  "peerDependenciesMeta": {
+    "openclaw": {
+      "optional": true
+    }
+  },
+  "openclaw": {
+    "extensions": ["./src/index.ts"],
+    "compat": {
+      "pluginApi": ">=2026.3.24",
+      "minGatewayVersion": "2026.3.24"
+    },
+    "build": {
+      "openclawVersion": "2026.3.24",
+      "pluginSdkVersion": "2026.3.24"
+    }
+  }
+}

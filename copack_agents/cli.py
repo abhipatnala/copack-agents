@@ -302,7 +302,7 @@ def main(argv: list[str] | None = None) -> int:
 
     p_oc = sub.add_parser(
         "openclaw",
-        help="Detect host profile and generate OpenClaw plugin configs (laptop & DGX Spark)",
+        help="Detect host capabilities and generate OpenClaw plugin configs (qos & elastic modes)",
     )
     oc_sub = p_oc.add_subparsers(dest="openclaw_cmd", required=True)
     p_oc_det = oc_sub.add_parser("detect", help="Inspect OS, RAM, GPU, cgroup v2, and local LLM servers")
@@ -311,8 +311,9 @@ def main(argv: list[str] | None = None) -> int:
     p_oc_init = oc_sub.add_parser("init", help="Generate OpenClaw plugin snippet and copackd launch command")
     p_oc_init.add_argument(
         "--profile",
-        choices=("auto", "laptop", "dgx-spark"),
+        choices=("auto", "qos", "elastic", "laptop", "dgx-spark"),
         default="auto",
+        help="Capability profile: auto (default), qos (any OS/engine), or elastic (Linux vLLM + cgroup v2)",
     )
     p_oc_init.add_argument(
         "--backend-type",

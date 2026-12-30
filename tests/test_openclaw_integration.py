@@ -311,44 +311,66 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
 class TestOpenClawCLIAndConfigGen(unittest.TestCase):
     def test_detect_and_generate_both_profiles(self) -> None:
         env = detect_openclaw_environment(probe_endpoints=False)
-        self.assertIn(env["recommended_profile"], ("laptop", "dgx-spark"))
-        self.assertIn(env["recommended_plugin_id"], ("copack-laptop", "copack-dgx-spark"))
+        self.assertIn(env["recommended_profile"], ("qos", "elastic"))
+        self.assertEqual(env["recommended_plugin_id"], "copack")
+        self.assertEqual(env["plugin_package"], "openclaw-copack")
 
-        laptop = generate_openclaw_bundle(profile="laptop", backend_type="ollama", probe_endpoints=False)
-        self.assertEqual(laptop["plugin_id"], "copack-laptop")
-        self.assertIn("--pacing-auto-engage", laptop["copackd_command"])
-        self.assertIn("copack-laptop", laptop["openclaw_config_snippet"]["plugins"]["entries"])
+        qos = generate_openclaw_bundle(profile="qos", backend_type="ollama", probe_endpoints=False)
+        self.assertEqual(qos["profile"], "qos")
+        self.assertEqual(qos["plugin_id"], "copack")
+        self.assertEqual(qos["plugin_package"], "openclaw-copack")
+        self.assertIn("--pacing-auto-engage", qos["copackd_command"])
+        self.assertEqual(
+            qos["openclaw_config_snippet"]["plugins"]["entries"]["copack"]["config"]["mode"],
+            "qos",
+        )
 
-        spark = generate_openclaw_bundle(
-            profile="dgx-spark",
+        # Legacy alias compatibility
+        legacy_laptop = generate_openclaw_bundle(profile="laptop", probe_endpoints=False)
+        self.assertEqual(legacy_laptop["profile"], "qos")
+        legacy_spark = generate_openclaw_bundle(profile="dgx-spark", probe_endpoints=False)
+        self.assertEqual(legacy_spark["profile"], "elastic")
+
+        elastic = generate_openclaw_bundle(
+            profile="elastic",
             elastic_total_ram_gb=32.0,
             sandbox_cgroup_slice="openclaw-sandboxes.slice",
             probe_endpoints=False,
         )
-        self.assertEqual(spark["plugin_id"], "copack-dgx-spark")
-        self.assertIn("--max-inflight", spark["copackd_command"])
-        self.assertIn("--budget-shm", spark["copackd_command"])
+        self.assertEqual(elastic["profile"], "elastic")
+        self.assertEqual(elastic["plugin_id"], "copack")
+        self.assertIn("--max-inflight", elastic["copackd_command"])
+        self.assertIn("--budget-shm", elastic["copackd_command"])
         self.assertEqual(
-            spark["openclaw_config_snippet"]["agents"]["defaults"]["sandbox"]["docker"]["cgroupParent"],
+            elastic["openclaw_config_snippet"]["agents"]["defaults"]["sandbox"]["docker"]["cgroupParent"],
             "openclaw-sandboxes.slice",
+        )
+        self.assertEqual(
+            elastic["openclaw_config_snippet"]["plugins"]["entries"]["copack"]["config"]["mode"],
+            "elastic",
         )
 
         with tempfile.TemporaryDirectory() as td:
-            files = write_openclaw_bundle(spark, td)
+            files = write_openclaw_bundle(elastic, td)
             self.assertTrue(Path(files["openclaw_snippet"]).exists())
             self.assertTrue(Path(files["start_script"]).exists())
-            rc = cli_main(["openclaw", "init", "--profile", "laptop", "--no-probe", "--out-dir", td])
+            rc = cli_main(["openclaw", "init", "--profile", "qos", "--no-probe", "--out-dir", td])
             self.assertEqual(rc, 0)
 
-    def test_plugin_manifests_are_valid_json(self) -> None:
-        root = Path(__file__).resolve().parent.parent / "plugins" / "openclaw"
-        for pid in ("copack-laptop", "copack-dgx-spark"):
-            manifest = json.loads((root / pid / "openclaw.plugin.json").read_text(encoding="utf-8"))
-            pkg = json.loads((root / pid / "package.json").read_text(encoding="utf-8"))
-            self.assertEqual(manifest["id"], pid)
-            self.assertIn("configSchema", manifest)
-            self.assertEqual(pkg["openclaw"]["extensions"], ["./src/index.ts"])
-            self.assertTrue((root / pid / "src" / "index.ts").exists())
+    def test_plugin_manifest_and_package_are_publish_ready(self) -> None:
+        pkg_root = Path(__file__).resolve().parent.parent / "plugins" / "openclaw" / "copack"
+        manifest = json.loads((pkg_root / "openclaw.plugin.json").read_text(encoding="utf-8"))
+        pkg = json.loads((pkg_root / "package.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["id"], "copack")
+        self.assertIn("configSchema", manifest)
+        self.assertEqual(manifest["configSchema"]["properties"]["mode"]["enum"], ["auto", "qos", "elastic"])
+        self.assertEqual(pkg["name"], "openclaw-copack")
+        self.assertEqual(pkg["openclaw"]["extensions"], ["./src/index.ts"])
+        self.assertIn("compat", pkg["openclaw"])
+        self.assertIn("openclaw.plugin.json", pkg["files"])
+        self.assertTrue((pkg_root / "src" / "index.ts").exists())
+        self.assertTrue((pkg_root / "src" / "core.ts").exists())
+        self.assertTrue((pkg_root / "LICENSE").exists())
 
 
 if __name__ == "__main__":
