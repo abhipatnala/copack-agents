@@ -1,33 +1,33 @@
 /**
- * End-to-end Node.js test suite for BOTH OpenClaw plugins:
- *   - Case 1: `copack-laptop`    (Ollama / llama.cpp / MLX + --pacing-auto-engage + heavy-tool gate + slot erase)
- *   - Case 2: `copack-dgx-spark` (vLLM + PhaseMapSHM + BudgetSHM + unpaced native priority + instant slab reap)
- *
- * Spawns a real Python `CoPackDaemon` backed by a live local HTTP mock backend,
- * loads both TypeScript plugins directly, fires official OpenClaw plugin hooks,
- * and asserts live end-to-end state transitions.
+ * End-to-end Node.js test suite for the unified OpenClaw plugin (`openclaw-copack`, id: `copack`):
+ *   - Session QoS classifier (`HIGH` / `NORMAL` / `BATCH`)
+ *   - `qos` mode (Ollama / llama.cpp / MLX + `--pacing-auto-engage` + heavy-tool gate + slot erase)
+ *   - `elastic` mode (vLLM + `PhaseMapSHM` + `BudgetSHM` + unpaced native priority + instant slab reap)
+ *   - `auto` mode dynamic detection from live `copackd` status
+ *   - Self-contained `npm pack` tarball verification (extracts to isolated temp dir and imports cleanly)
  */
 
 import test from "node:test";
 import assert from "node:assert/strict";
-import { spawn, type ChildProcess } from "node:child_process";
+import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
-import {
+import copackPlugin, {
   classifyOpenClawSession,
+  resolveEffectiveMode,
   type OpenClawHookContext,
   type OpenClawHookEvent,
   type OpenClawPluginApi,
   type OpenClawToolCallDecision,
   type OpenClawToolSpec,
-} from "../shared/copack-core.ts";
-import copackLaptopPlugin from "../copack-laptop/src/index.ts";
-import copackDgxSparkPlugin from "../copack-dgx-spark/src/index.ts";
+} from "../copack/src/index.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
+const PLUGIN_DIR = path.join(REPO_ROOT, "plugins", "openclaw", "copack");
 
 type HookFn = (
   event: OpenClawHookEvent,
@@ -84,22 +84,22 @@ interface StartedDaemon {
   stop: () => Promise<void>;
 }
 
-async function startLiveCoPackFixture(mode: "laptop" | "dgx-spark"): Promise<StartedDaemon> {
+async function startLiveCoPackFixture(mode: "qos" | "elastic"): Promise<StartedDaemon> {
   const pyScript = `
 import json, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from copack_agents.adapters import PortablePosixDriver
-from copack_agents.budget_shm import BudgetSHM
-from copack_agents.copackd import CoPackDaemon
-from copack_agents.phase_shm import PhaseMapSHM
+from copack_agents.runtime.adapters import PortablePosixDriver
+from copack_agents.ipc.budget_shm import BudgetSHM
+from copack_agents.runtime.copackd import CoPackDaemon
+from copack_agents.ipc.phase_shm import PhaseMapSHM
 
 mode = sys.argv[1]
 erased_slots = []
 chat_count = 0
 td = tempfile.TemporaryDirectory()
-phase_path = Path(td.name) / "phase.shm" if mode == "dgx-spark" else None
-budget_path = Path(td.name) / "budget.shm" if mode == "dgx-spark" else None
+phase_path = Path(td.name) / "phase.shm" if mode == "elastic" else None
+budget_path = Path(td.name) / "budget.shm" if mode == "elastic" else None
 
 if budget_path is not None:
     b = BudgetSHM(budget_path, create=True)
@@ -171,13 +171,13 @@ threading.Thread(target=mock_srv.serve_forever, daemon=True).start()
 
 daemon = CoPackDaemon(
     backend_url=mock_url,
-    backend_type=("llamacpp" if mode == "laptop" else "vllm"),
+    backend_type=("llamacpp" if mode == "qos" else "vllm"),
     listen_port=0,
     max_inflight=0,
-    pacing_auto_engage=(mode == "laptop"),
+    pacing_auto_engage=(mode == "qos"),
     phase_shm_path=phase_path,
     budget_shm_path=budget_path,
-    max_concurrent_heavy_tools=(1 if mode == "laptop" else 4),
+    max_concurrent_heavy_tools=(1 if mode == "qos" else 4),
     heavy_tool_high_reserve=1,
     sandbox_driver=driver,
     idle_close_ttl_s=0.0,
@@ -256,21 +256,70 @@ test("OpenClaw session QoS classifier maps main, subagent, and cron sessions acc
   assert.equal(cronCls.sessionKind, "cron");
 });
 
-test("Both plugin manifests declare valid IDs and entrypoints", () => {
-  for (const id of ["copack-laptop", "copack-dgx-spark"]) {
-    const manifestPath = path.join(REPO_ROOT, "plugins", "openclaw", id, "openclaw.plugin.json");
-    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
-    assert.equal(manifest.id, id);
-    assert.equal(manifest.configSchema.type, "object");
+test("Plugin manifest & package.json declare valid ClawHub/npm metadata", () => {
+  const manifest = JSON.parse(
+    fs.readFileSync(path.join(PLUGIN_DIR, "openclaw.plugin.json"), "utf8"),
+  );
+  const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "package.json"), "utf8"));
+
+  assert.equal(manifest.id, "copack");
+  assert.equal(manifest.configSchema.type, "object");
+  assert.deepEqual(manifest.configSchema.properties.mode.enum, ["auto", "qos", "elastic"]);
+  assert.equal(pkg.name, "openclaw-copack");
+  assert.deepEqual(pkg.openclaw.extensions, ["./src/index.ts"]);
+  assert.ok(pkg.openclaw.compat?.pluginApi);
+  assert.ok(Array.isArray(pkg.files) && pkg.files.includes("openclaw.plugin.json"));
+  assert.equal(resolveEffectiveMode("auto", null), "qos");
+});
+
+test("npm pack builds a self-contained tarball that imports cleanly outside the repo", async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-copack-pack-"));
+  try {
+    const tgzName = execFileSync(
+      "npm",
+      ["pack", "--pack-destination", tmpDir, "--cache", path.join(tmpDir, "npm-cache"), "--silent"],
+      {
+        cwd: PLUGIN_DIR,
+        encoding: "utf8",
+      },
+    )
+      .trim()
+      .split("\n")
+      .pop()!;
+    const tgzPath = path.join(tmpDir, tgzName);
+    assert.ok(fs.existsSync(tgzPath), `Expected packed tarball at ${tgzPath}`);
+
+    const extractDir = path.join(tmpDir, "unpacked");
+    fs.mkdirSync(extractDir, { recursive: true });
+    execFileSync("tar", ["-xzf", tgzPath, "-C", extractDir]);
+
+    const pkgRoot = path.join(extractDir, "package");
+    assert.ok(fs.existsSync(path.join(pkgRoot, "openclaw.plugin.json")));
+    assert.ok(fs.existsSync(path.join(pkgRoot, "package.json")));
+    assert.ok(fs.existsSync(path.join(pkgRoot, "LICENSE")));
+    assert.ok(fs.existsSync(path.join(pkgRoot, "README.md")));
+    assert.ok(fs.existsSync(path.join(pkgRoot, "src", "core.ts")));
+    assert.ok(fs.existsSync(path.join(pkgRoot, "src", "index.ts")));
+
+    // Dynamic import from isolated unpacked directory proves zero external relative imports
+    const mod = await import(pathToFileURL(path.join(pkgRoot, "src", "index.ts")).href);
+    assert.equal(mod.default.id, "copack");
+    const gw = new MockOpenClawGateway();
+    mod.default.register(gw.createApi({ copackUrl: "http://127.0.0.1:19999" }));
+    assert.ok(gw.tools.has("copack_status"));
+    assert.ok(gw.tools.has("copack_reap_session"));
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
 
-test("Case 1 (copack-laptop): end-to-end auto-pacing, heavy-tool pressure shedding, and llama-server slot erase", async () => {
-  const fx = await startLiveCoPackFixture("laptop");
+test("QoS mode (auto): end-to-end auto-pacing, heavy-tool pressure shedding, and llama-server slot erase", async () => {
+  const fx = await startLiveCoPackFixture("qos");
   try {
     const gw = new MockOpenClawGateway();
-    copackLaptopPlugin.register(
+    copackPlugin.register(
       gw.createApi({
+        mode: "auto",
         copackUrl: fx.copackUrl,
         backendType: "llamacpp",
         enableToolGate: true,
@@ -279,12 +328,12 @@ test("Case 1 (copack-laptop): end-to-end auto-pacing, heavy-tool pressure sheddi
       }),
     );
 
-    assert.ok(gw.tools.has("copack_laptop_status"));
+    assert.ok(gw.tools.has("copack_status"));
     assert.ok(gw.tools.has("copack_reap_session"));
 
     // 1. Subagent spawned + hits copackd chat endpoint (assigns llama-server slot 0)
     await gw.emit("subagent_spawned", { childSessionKey: "agent:main:subagent:99" });
-    await gw.emit("llm_input", { model: "qwen2.5-coder:14b", provider: "copack-local" }, { sessionKey: "agent:main:subagent:99" });
+    await gw.emit("llm_input", { model: "qwen2.5-coder:14b", provider: "copack" }, { sessionKey: "agent:main:subagent:99" });
     const chatResp = await fetch(`${fx.copackUrl}/v1/chat/completions`, {
       method: "POST",
       headers: {
@@ -318,11 +367,10 @@ test("Case 1 (copack-laptop): end-to-end auto-pacing, heavy-tool pressure sheddi
     );
     assert.equal(dHigh?.block, undefined);
 
-    // Release both leases via after_tool_call
     await gw.emit("after_tool_call", { toolName: "exec", toolCallId: "tc-1" }, { sessionKey: "agent:main:subagent:99" });
     await gw.emit("after_tool_call", { toolName: "exec", toolCallId: "tc-hi" }, { sessionKey: "agent:main:main", channelId: "telegram" });
 
-    // 3. Under macOS/host memory pressure, BATCH cron heavy tool is immediately blocked
+    // 3. Under host memory pressure, BATCH cron heavy tool is immediately blocked
     await fetch(`${fx.controlUrl}/_fixture/pressure`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -343,21 +391,23 @@ test("Case 1 (copack-laptop): end-to-end auto-pacing, heavy-tool pressure sheddi
     };
     assert.deepEqual(state.erased_slots, [0]);
 
-    // 5. Status tool returns formatted telemetry
-    const statusRes = await gw.tools.get("copack_laptop_status")!.execute("t1", {});
-    assert.match(statusRes.content[0].text, /Laptop\/llamacpp/);
+    // 5. Status tool auto-detects qos mode and returns formatted telemetry
+    const statusRes = await gw.tools.get("copack_status")!.execute("t1", {});
+    assert.match(statusRes.content[0].text, /qos \/ llamacpp/);
     assert.match(statusRes.content[0].text, /auto_engage=true/);
+    assert.equal((statusRes.details as Record<string, unknown>).effective_mode, "qos");
   } finally {
     await fx.stop();
   }
 });
 
-test("Case 2 (copack-dgx-spark): end-to-end PhaseMapSHM transitions, instant PHASE_CLOSED reaping, and BudgetSHM status", async () => {
-  const fx = await startLiveCoPackFixture("dgx-spark");
+test("Elastic mode (auto): end-to-end PhaseMapSHM transitions, instant PHASE_CLOSED reaping, and BudgetSHM status", async () => {
+  const fx = await startLiveCoPackFixture("elastic");
   try {
     const gw = new MockOpenClawGateway();
-    copackDgxSparkPlugin.register(
+    copackPlugin.register(
       gw.createApi({
+        mode: "auto",
         copackUrl: fx.copackUrl,
         sandboxCgroupSlice: "openclaw-sandboxes.slice",
         enableToolGate: true,
@@ -365,11 +415,11 @@ test("Case 2 (copack-dgx-spark): end-to-end PhaseMapSHM transitions, instant PHA
       }),
     );
 
-    assert.ok(gw.tools.has("copack_elastic_status"));
+    assert.ok(gw.tools.has("copack_status"));
     assert.ok(gw.tools.has("copack_reap_session"));
 
     // 1. llm_input -> THINKING in PhaseMapSHM
-    await gw.emit("llm_input", { model: "Qwen2.5-Coder-7B", provider: "copack-spark" }, { sessionKey: "agent:main:subagent:99" });
+    await gw.emit("llm_input", { model: "Qwen2.5-Coder-7B", provider: "copack" }, { sessionKey: "agent:main:subagent:99" });
     let state = (await (await fetch(`${fx.controlUrl}/_fixture/state`)).json()) as {
       phase_map: Record<string, { phase: string; qos: string; tool_s: number }>;
     };
@@ -390,12 +440,13 @@ test("Case 2 (copack-dgx-spark): end-to-end PhaseMapSHM transitions, instant PHA
     state = (await (await fetch(`${fx.controlUrl}/_fixture/state`)).json()) as typeof state;
     assert.equal(state.phase_map["agent:main:subagent:99"].phase, "CLOSED");
 
-    // 4. copack_elastic_status reports BudgetSHM slabs, hit rate, and unpaced native-priority mode
-    const statusRes = await gw.tools.get("copack_elastic_status")!.execute("t2", {});
-    assert.match(statusRes.content[0].text, /DGX Spark \/ openclaw-sandboxes\.slice/);
+    // 4. copack_status auto-detects elastic mode and reports BudgetSHM slabs & hit rate
+    const statusRes = await gw.tools.get("copack_status")!.execute("t2", {});
+    assert.match(statusRes.content[0].text, /elastic \/ vllm \/ openclaw-sandboxes\.slice/);
     assert.match(statusRes.content[0].text, /28 slabs/);
     assert.match(statusRes.content[0].text, /Tier-2 hit rate=90\.0%/);
     assert.match(statusRes.content[0].text, /enabled=false/);
+    assert.equal((statusRes.details as Record<string, unknown>).effective_mode, "elastic");
   } finally {
     await fx.stop();
   }
