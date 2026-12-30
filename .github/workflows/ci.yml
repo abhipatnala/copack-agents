@@ -68,8 +68,8 @@ jobs:
           copack-agents gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ --max-prompt-tokens 24576 --cpu-gb 6.0 > /dev/null
       - name: Verify the data-driven figure generators (v0.0.1 & v0.0.2 papers)
         run: |
-          python3 paper-v0.0.1/generate_figures.py
-          python3 paper-v0.0.2/generate_figures.py
+          python3 papers/v0.0.1/generate_figures.py
+          python3 papers/v0.0.2/generate_figures.py
 
   openclaw-plugins:
     name: OpenClaw plugins (Node 24 E2E against live copackd)
