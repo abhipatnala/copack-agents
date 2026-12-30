@@ -12,7 +12,7 @@ Instead, please report them privately using **GitHub Private Vulnerability Repor
 If GitHub Private Vulnerability Reporting is unavailable, open a minimal issue asking for a private contact channel without including exploit details.
 
 ### What to Include
-- Component affected (e.g., `csrc/uffd_daemon.c`, `csrc/merge_diff.c`, `copack_agents/runtime/copackd.py`, `plugins/openclaw/copack/`, `PhaseMapSHM` / `BudgetSHM`, `copack_agents/runtime/fc_coordinator.py`)
+- Component affected (e.g., `csrc/uffd_daemon.c`, `csrc/merge_diff.c`, `copack_agents/runtime/copackd.py`, `plugins/openclaw/copack-agents/`, `PhaseMapSHM` / `BudgetSHM`, `copack_agents/runtime/fc_coordinator.py`)
 - Reproduction steps or proof-of-concept
 - Affected OS, kernel version, Python/Node version, and commit SHA
 
@@ -32,7 +32,7 @@ We aim to acknowledge reports within **72 hours** and provide a remediation plan
     - If `X-CoPack-Caller-Session` is empty or unknown (`""`, `"unknown"`, `"anonymous"`), the request fails closed (`403 missing_caller_identity`).
     - Cross-session deletion (`X-CoPack-Caller-Session != target`) is rejected (`403 cross_session_reap_forbidden`) unless `--admin-token` is configured on `copackd`, a matching admin token is presented, **and** `X-CoPack-Admin-Action: cross-session-reap` is explicitly supplied.
   - Every allowed and denied destructive close is recorded in structured audit logs (caller principal, invoking session, target session, authorization decision, reason, and result) without logging tokens or secrets.
-- **OpenClaw Plugin (`openclaw-copack`, `plugins/openclaw/copack/`):**
+- **OpenClaw Plugin (`copack-agents`, `plugins/openclaw/copack-agents/`):**
   - `copack_reap_session` is registered via OpenClaw's tool factory (`api.registerTool((ctx) => ...)`) and bound strictly to the authenticated invoking session from OpenClaw's trusted execution context. It accepts **no** model-supplied target session parameter and **fails closed** (tool withheld) whenever caller identity is unavailable.
   - Arbitrary cross-session reaping is separated into `copack_admin_reap_session`, which is **disabled by default** (`allowAdminReap: false`) and exposed only when `allowAdminReap: true`, `toolCtx.senderIsOwner === true`, a trusted invoking session is present, **and** `adminToken` is configured for server-side verification in `copackd`.
 - **Shared memory segments (`PhaseMapSHM`, `BudgetSHM`, `NVMeIOGate`):** Created with restrictive permissions (`0o600` / `0o660`) and symlink checks. Do not place shared-memory files in world-writable directories with untrusted multi-tenant local users.

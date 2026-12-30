@@ -1,6 +1,6 @@
-# OpenClaw Plugin (`openclaw-copack`)
+# OpenClaw Plugin (`copack-agents`)
 
-A single self-contained, zero-dependency TypeScript plugin ([`copack/`](copack/)) that connects [OpenClaw](https://openclaw.ai) multi-agent fleets to `copackd` across any OS and local LLM backend:
+A single self-contained, zero-dependency TypeScript plugin ([`copack-agents/`](copack-agents/)) that connects [OpenClaw](https://openclaw.ai) multi-agent fleets to `copackd` across any OS and local LLM backend:
 
 | Mode (`config.mode`) | Target Setup | Key Capabilities |
 |---|---|---|
@@ -15,15 +15,15 @@ A single self-contained, zero-dependency TypeScript plugin ([`copack/`](copack/)
 node --test plugins/openclaw/tests/openclaw_plugins.test.ts
 
 # Link locally into OpenClaw:
-openclaw plugins install --link ./plugins/openclaw/copack
+openclaw plugins install --link ./plugins/openclaw/copack-agents
 ```
 
 ## Publishing to npm & ClawHub
 
-[`plugins/openclaw/copack/`](copack/) is a self-contained npm & ClawHub package (zero imports outside its package root):
+[`plugins/openclaw/copack-agents/`](copack-agents/) is a self-contained npm & ClawHub package (zero imports outside its package root):
 
 ```bash
-cd plugins/openclaw/copack
+cd plugins/openclaw/copack-agents
 
 # 1. Build compiled ESM JS runtime (dist/) and verify tarball contents
 npm run build

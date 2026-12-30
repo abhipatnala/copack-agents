@@ -1,6 +1,6 @@
-"""OpenClaw host detection and configuration generator for the `openclaw-copack` plugin.
+"""OpenClaw host detection and configuration generator for the `copack-agents` plugin.
 
-Supports two capability-based profiles (both powered by the unified `copack` plugin):
+Supports two capability-based profiles (both powered by the unified `copack-agents` plugin):
   1. `qos`     — Any OS (macOS, Linux, Windows/WSL) and any OpenAI-compatible local
                  LLM server (Ollama, `llama.cpp`, MLX, LM Studio, SGLang): engine-agnostic
                  auto-pacing (`--pacing-auto-engage`), heavy-tool concurrency gating,
@@ -26,9 +26,9 @@ from typing import Any
 from copack_agents.common.http import urlopen_direct_if_local
 from copack_agents.common.posix import read_total_ram_gb as _read_total_ram_gb
 
-PLUGIN_ID = "copack"
-PLUGIN_PACKAGE = "openclaw-copack"
-PLUGIN_REL_PATH = "plugins/openclaw/copack"
+PLUGIN_ID = "copack-agents"
+PLUGIN_PACKAGE = "copack-agents"
+PLUGIN_REL_PATH = "plugins/openclaw/copack-agents"
 
 _PROFILE_ALIASES: dict[str, str] = {
     "qos": "qos",

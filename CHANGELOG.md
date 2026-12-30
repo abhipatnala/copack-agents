@@ -4,17 +4,17 @@ All notable changes to `copack-agents` are documented here.
 
 ## [1.0.0] - 2026-12-29
 
-First stable release of `copack-agents` (PyPI) and `openclaw-copack` (ClawHub), hardening cross-session authorization across both the daemon and OpenClaw plugin (`MCP07` remediation) with zero impact on inference hot paths or benchmark performance.
+First stable release of `copack-agents` on both PyPI and ClawHub, hardening cross-session authorization across the daemon and OpenClaw plugin (`MCP07` remediation) with zero impact on inference hot paths or benchmark performance.
 
 ### Security & Hardening
-- **Caller-scoped OpenClaw session reaping (`plugins/openclaw/copack/src/index.ts`, `src/core.ts`):** Bound `copack_reap_session` strictly to OpenClaw's authenticated tool factory execution context (`api.registerTool((toolCtx) => ...)`), removed model-supplied target parameters, and failed closed (withholding the tool) when trusted caller identity is unavailable.
+- **Caller-scoped OpenClaw session reaping (`plugins/openclaw/copack-agents/src/index.ts`, `src/core.ts`):** Bound `copack_reap_session` strictly to OpenClaw's authenticated tool factory execution context (`api.registerTool((toolCtx) => ...)`), removed model-supplied target parameters, and failed closed (withholding the tool) when trusted caller identity is unavailable.
 - **Separated owner-only admin reaping:** Added opt-in `copack_admin_reap_session` (disabled by default via `allowAdminReap: false`), exposed exclusively when `allowAdminReap: true`, `toolCtx.senderIsOwner === true`, a valid invoking session is present, and `adminToken` is configured for server-side verification.
 - **Daemon-side ownership & HMAC session tokens (`copack_agents/runtime/copackd.py`):** Minted per-daemon, session-scoped 256-bit HMAC proofs (`X-CoPack-Session-Token`), enforced fail-closed `403 Forbidden` checks across `DELETE /v1/copack/agents/<id>`, `POST /v1/copack/agents/<id>/close`, and `POST /v1/copack/agents/<id>/phase` (`CLOSED`) for mismatched session tokens, missing/unknown caller identities, or cross-session deletion without `--admin-token` + `X-CoPack-Admin-Action: cross-session-reap`.
 - **Token-free destructive audit logging & authorization tests:** Added structured audit records on every allowed/denied close decision (never logging tokens) and end-to-end Python + Node authorization regression tests (`tests/test_openclaw_integration.py`, `plugins/openclaw/tests/openclaw_plugins.test.ts`).
 
 ### Added & Changed
 - **PyPI distribution & Trusted Publishing (`.github/workflows/publish.yml`):** Clean `copack_agents*`-only wheel, isolated venv wheel smoke tests, and OIDC Trusted Publishing to PyPI.
-- **Compiled ESM plugin runtime (`plugins/openclaw/copack/dist/`):** Zero-dependency `scripts/build.mjs` emitting `dist/core.js` and `dist/index.js` for Node 20+ and ClawHub compatibility.
+- **Compiled ESM plugin runtime (`plugins/openclaw/copack-agents/dist/`):** Zero-dependency `scripts/build.mjs` emitting `dist/core.js` and `dist/index.js` for Node 20+ and ClawHub compatibility.
 - **Streamlined repository layout:** Consolidated papers under `papers/` (`v0.0.1/`, `v0.0.2/`), benchmark tables under `results/README.md`, and breathing trace GIF under `results/paper2_dgx_spark/`.
 
 ## [0.0.2] - 2026-12-29
@@ -39,7 +39,7 @@ Elastic unified-memory co-packing release (`v0.0.2`), validated across the full 
 - **Two-phase shrink-before-grow conservation & `BudgetSHM` v2** (`copack_agents/ipc/budget_shm.py`, `copack_agents/memory/rebalancer.py`): dual 128 B cache-line seqlocks with 64-bit slab fields, `TP = 1` PID ownership enforcement, proportional multi-slab burst control (`max_step_slabs`), decoupled Tier-2 DRAM vs. GPU HBM pressure, and `effective_working_bytes` stripping clean `inactive_file` from cgroup v2 (`copack_agents/memory/cgroup.py`).
 - **Tier-specialized eviction (`COPACK_TIER1_POLICY_MODE=low_queue`)** (`copack_agents/scheduling/vllm_phase_policy.py`): resolves the Two-Tier Policy Inversion thrash loop on small Tier-1 DMA gateways while keeping `auto_belady` + overdue `ACTING -> IDLE` decay on Tier-2.
 - **Engine-agnostic `copackd` OpenAI proxy & smooth WFQ `QueuePacingGate`** (`copack_agents/runtime/copackd.py`, `copack_agents/scheduling/priority_proxy.py`, `copack_agents/runtime/adapters.py`): reserved `HIGH` QoS lanes, smooth wait-credit aging (`batch_max_wait_s`), opt-in engine-agnostic `--pacing-auto-engage` (defaulting to unpaced `--max-inflight 0`), QoS-aware `ToolConcurrencyGate`, `BaseException`-safe slot leases, base64-stripped multimodal VLM token estimation, rolling-prefix `warm` detection, automatic `idle_close_ttl_s` reaping, `VLLMAdapter`/`SGLangAdapter`/`LlamaCppAdapter`, and zero-subprocess macOS child-tree RSS tracking.
-- **Unified OpenClaw plugin (`plugins/openclaw/copack/`, package `openclaw-copack`) & CLI generator (`copack_agents/integrations/openclaw.py`)**: self-contained, zero-dependency TypeScript plugin (`id: "copack"`, `mode: "auto" | "qos" | "elastic"`), `copack-agents openclaw detect|init`, and Node 24 E2E + `npm pack` CI tests (`plugins/openclaw/tests/openclaw_plugins.test.ts`).
+- **Unified OpenClaw plugin (`plugins/openclaw/copack-agents/`, package `copack-agents`) & CLI generator (`copack_agents/integrations/openclaw.py`)**: self-contained, zero-dependency plugin (`id: "copack-agents"`, `mode: "auto" | "qos" | "elastic"`), `copack-agents openclaw detect|init`, and Node 24 E2E + `npm pack` CI tests (`plugins/openclaw/tests/openclaw_plugins.test.ts`).
 - **Paper 2 technical report, zero-dependency vector figure pipeline, and DGX Spark `E1–E6` dataset** (`papers/v0.0.2/`, `results/paper2_dgx_spark/`, `benchmarks/spark/`, `scripts/spark/`).
 - **Provenance & leak verification** (`copack_agents/telemetry/provenance.py`, `copack_agents/telemetry/leak_check.py`, `copack_agents/telemetry/access_log.py`) plus comprehensive unit and integration test suites (`tests/`).
 
