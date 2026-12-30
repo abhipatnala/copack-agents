@@ -1113,6 +1113,38 @@ class TestMultimodalGeneralAdaptersAndCopackd(unittest.TestCase):
 
                 self.assertEqual(len(received), 1)
                 self.assertEqual(received[0]["kv_transfer_params"]["agent_id"], "chunk_agent_9")
+
+            # 4. Unpaced pass-through mode (max_inflight=0, auto_engage=False) + opt-in auto-engage mode
+            with CoPackDaemon(
+                backend_url=f"http://127.0.0.1:{srv.server_address[1]}",
+                backend_type="vllm",
+                listen_port=0,
+                max_inflight=0,
+            ) as unpaced_d:
+                self.assertIsNone(unpaced_d.pacing_gate)
+                self.assertIsNone(unpaced_d._metrics_thread)
+                req_u = urllib.request.Request(
+                    f"{unpaced_d.base_url}/v1/completions",
+                    data=json.dumps({"model": "m", "prompt": "unpaced"}).encode("utf-8"),
+                    headers={"Content-Type": "application/json", "X-CoPack-Agent-Id": "u1"},
+                    method="POST",
+                )
+                with _LOCAL_OPENER.open(req_u, timeout=3.0) as ru:
+                    self.assertEqual(ru.status, 200)
+                    self.assertEqual(ru.headers.get("X-CoPack-Gate-Wait-Ms"), "0.00")
+
+            with CoPackDaemon(
+                backend_url=f"http://127.0.0.1:{srv.server_address[1]}",
+                backend_type="vllm",
+                listen_port=0,
+                max_inflight=0,
+                pacing_auto_engage=True,
+            ) as auto_d:
+                assert auto_d.pacing_gate is not None
+                self.assertTrue(auto_d.pacing_gate.auto_engage)
+                self.assertFalse(auto_d.pacing_gate.stats()["engaged"])
+                # Pure engine-agnostic by default: no vLLM /metrics polling thread unless opted in
+                self.assertIsNone(auto_d._metrics_thread)
         finally:
             srv.shutdown()
             srv.server_close()

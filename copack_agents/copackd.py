@@ -18,6 +18,7 @@ Production hardening features:
 from __future__ import annotations
 
 import concurrent.futures
+import contextlib
 import hashlib
 import hmac
 import http.client
@@ -237,7 +238,7 @@ class CoPackDaemon:
         backend_type: str = "vllm",
         listen_host: str = "127.0.0.1",
         listen_port: int = 8080,
-        max_inflight: int = 64,
+        max_inflight: int = 0,
         high_qos_reserve: int = 12,
         batch_max_wait_s: float = 45.0,
         cold_max_wait_s: float = 30.0,
@@ -261,6 +262,7 @@ class CoPackDaemon:
         max_http_workers: int = 256,
         metrics_poll_interval_s: float = 1.0,
         pacing_auto_engage: bool = False,
+        pacing_use_engine_metrics: bool = False,
         pacing_max_inflight_kv_bytes: int = 0,
         backend_adapter: KVBackendAdapter | None = None,
         sandbox_driver: SandboxMemoryDriver | None = None,
@@ -302,15 +304,27 @@ class CoPackDaemon:
             phase_shm=self.phase_shm,
             priority_enabled=True,
         )
-        self.pacing_gate = QueuePacingGate(
-            max_inflight=max_inflight,
-            high_qos_reserve=high_qos_reserve,
-            warm_kv_first=True,
-            adaptive=True,
-            batch_max_wait_s=batch_max_wait_s,
-            cold_max_wait_s=cold_max_wait_s,
-            auto_engage=pacing_auto_engage,
-            max_inflight_kv_bytes=pacing_max_inflight_kv_bytes,
+        self.pacing_auto_engage = bool(pacing_auto_engage)
+        self.pacing_use_engine_metrics = bool(pacing_use_engine_metrics)
+        pacing_enabled = (int(max_inflight) > 0) or self.pacing_auto_engage
+        eff_max_inflight = int(max_inflight) if int(max_inflight) > 0 else 64
+        self.pacing_gate: QueuePacingGate | None = (
+            QueuePacingGate(
+                max_inflight=eff_max_inflight,
+                high_qos_reserve=high_qos_reserve,
+                warm_kv_first=True,
+                adaptive=True,
+                batch_max_wait_s=batch_max_wait_s,
+                cold_max_wait_s=cold_max_wait_s,
+                auto_engage=self.pacing_auto_engage,
+                max_inflight_kv_bytes=pacing_max_inflight_kv_bytes,
+            )
+            if pacing_enabled
+            else None
+        )
+        self._feed_engine_metrics_to_pacing = (
+            self.pacing_gate is not None
+            and ((not self.pacing_auto_engage) or self.pacing_use_engine_metrics)
         )
 
         self.sandbox_driver: SandboxMemoryDriver | None = sandbox_driver
@@ -340,7 +354,7 @@ class CoPackDaemon:
                 post_resize_hook=self.sandbox_driver.set_memory_max,
                 sandbox_pressure_fn=self.sandbox_driver.to_sandbox_pressure,
                 metrics_fn=self.backend.scrape_metrics,
-                pacing_gate=self.pacing_gate,
+                pacing_gate=(self.pacing_gate if self._feed_engine_metrics_to_pacing else None),
             )
 
         self._lock = threading.Lock()
@@ -431,7 +445,11 @@ class CoPackDaemon:
             "agents_closed": total_closed,
             "salt_scope": self.salt_scope,
             "idle_close_ttl_s": self.idle_close_ttl_s,
-            "pacing_gate": self.pacing_gate.stats(),
+            "pacing_gate": (
+                self.pacing_gate.stats()
+                if self.pacing_gate is not None
+                else {"enabled": False, "auto_engage": False, "engaged": False}
+            ),
         }
         if self.budget_shm is not None:
             try:
@@ -481,6 +499,8 @@ class CoPackDaemon:
 
     def _metrics_pacing_loop(self) -> None:
         """Keep adaptive QueuePacingGate fed with live backend pressure when orchestrator is off."""
+        if self.pacing_gate is None or not self._feed_engine_metrics_to_pacing:
+            return
         while not self._stop_ev.is_set():
             try:
                 vm = self.backend.scrape_metrics()
@@ -771,17 +791,22 @@ class CoPackDaemon:
                 try:
                     est_kv_b = (
                         total_toks * 131_072
-                        if daemon.pacing_gate.max_inflight_kv_bytes > 0
+                        if (daemon.pacing_gate is not None and daemon.pacing_gate.max_inflight_kv_bytes > 0)
                         else 0
                     )
-                    with daemon.pacing_gate.acquire(
-                        agent_id=agent_id,
-                        qos_class=qos,
-                        warm_in_cpu_kv=warm,
-                        priority=pri,
-                        timeout_s=daemon.upstream_timeout_s,
-                        est_kv_bytes=est_kv_b,
-                    ) as gate_wait_ms:
+                    gate_cm = (
+                        daemon.pacing_gate.acquire(
+                            agent_id=agent_id,
+                            qos_class=qos,
+                            warm_in_cpu_kv=warm,
+                            priority=pri,
+                            timeout_s=daemon.upstream_timeout_s,
+                            est_kv_bytes=est_kv_b,
+                        )
+                        if daemon.pacing_gate is not None
+                        else contextlib.nullcontext(0.0)
+                    )
+                    with gate_cm as gate_wait_ms:
                         # Anchor post-gate VFT to original arrival `t_req0` so gate queuing
                         # NEVER penalizes the request's backend VFT deadline!
                         eff_pri = daemon.priority_helper.compute_priority(
@@ -857,7 +882,7 @@ class CoPackDaemon:
                                     else (time.monotonic() - t_eng0)
                                 )
                                 request_succeeded = 200 <= resp.status < 400
-                                if resp.status in (429, 503):
+                                if resp.status in (429, 503) and daemon.pacing_gate is not None:
                                     daemon.pacing_gate.observe_timeout(f"http_{resp.status}")
                             else:
                                 data = resp.read()
@@ -875,7 +900,7 @@ class CoPackDaemon:
                                 self.end_headers()
                                 self.wfile.write(data)
                                 request_succeeded = 200 <= resp.status < 400
-                                if resp.status in (429, 503):
+                                if resp.status in (429, 503) and daemon.pacing_gate is not None:
                                     daemon.pacing_gate.observe_timeout(f"http_{resp.status}")
                         finally:
                             conn.close()
@@ -886,7 +911,9 @@ class CoPackDaemon:
                             eng_ttft_s,
                             prompt_tokens=est_new_toks,
                         )
-                        if daemon.backend.backend_name == "generic" or daemon.pacing_gate.auto_engage:
+                        if daemon.pacing_gate is not None and (
+                            daemon.backend.backend_name == "generic" or daemon.pacing_gate.auto_engage
+                        ):
                             daemon.pacing_gate.observe_latency_ms(
                                 eng_ttft_s * 1000.0,
                                 est_new_tokens=est_new_toks,
@@ -899,7 +926,8 @@ class CoPackDaemon:
                                 daemon._sessions[agent_id]["last_prefix_fp"] = prefix_fp
                                 daemon._sessions[agent_id]["last_total_tokens"] = total_toks
                 except TimeoutError as exc:
-                    daemon.pacing_gate.observe_timeout("upstream_timeout")
+                    if daemon.pacing_gate is not None:
+                        daemon.pacing_gate.observe_timeout("upstream_timeout")
                     with daemon._lock:
                         daemon._total_errors += 1
                     if not headers_sent:
@@ -930,7 +958,7 @@ class CoPackDaemon:
         self._stop_ev.clear()
         if self.orchestrator is not None:
             self.orchestrator.start(poll_interval_s=0.5)
-        elif self.backend.backend_name != "generic":
+        elif self.backend.backend_name != "generic" and self._feed_engine_metrics_to_pacing:
             self._metrics_thread = threading.Thread(
                 target=self._metrics_pacing_loop,
                 name="copackd-metrics-pacer",

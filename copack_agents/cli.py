@@ -225,11 +225,21 @@ def main(argv: list[str] | None = None) -> int:
         choices=("vllm", "llamacpp", "sglang", "generic"),
         default="vllm",
     )
-    p_srv.add_argument("--max-inflight", type=int, default=64)
+    p_srv.add_argument(
+        "--max-inflight",
+        type=int,
+        default=0,
+        help="Static in-flight LLM request cap (default: 0 = unpaced pass-through; set >0 for static WFQ pacing)",
+    )
     p_srv.add_argument(
         "--pacing-auto-engage",
         action="store_true",
-        help="Start in 0-gate bypass and self-engage pacing only on observed latency/queue/timeout degradation",
+        help="Opt-in: start in 0-gate bypass and self-engage engine-agnostic pacing on latency/timeout degradation",
+    )
+    p_srv.add_argument(
+        "--pacing-use-engine-metrics",
+        action="store_true",
+        help="Optional fast-path: also feed backend /metrics queue/KV/preemption signals into auto-engage pacing",
     )
     p_srv.add_argument(
         "--pacing-max-inflight-kv-gb",
@@ -354,6 +364,7 @@ def main(argv: list[str] | None = None) -> int:
             listen_port=args.listen_port,
             max_inflight=args.max_inflight,
             pacing_auto_engage=args.pacing_auto_engage,
+            pacing_use_engine_metrics=args.pacing_use_engine_metrics,
             pacing_max_inflight_kv_bytes=int(max(0.0, args.pacing_max_inflight_kv_gb) * (1024**3)),
             high_qos_reserve=args.high_qos_reserve,
             batch_max_wait_s=args.batch_max_wait_s,

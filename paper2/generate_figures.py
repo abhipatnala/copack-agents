@@ -854,6 +854,158 @@ def gen_fig6_e5_poisson_and_n512() -> Path:
     return _write_svg("fig6_e5_poisson_and_n512.svg", s)
 
 
+# =============================================================================
+# Figure 7: E6 Zero-Confounder 6-Way 60 s Real-SLO Density Sweep (fadvise=True)
+# =============================================================================
+def gen_fig7_e6_60s_density_sweep() -> Path:
+    closed_rows = _read_csv("density_sweep_60s/density_sweep_closed_32g.csv")
+    poisson_rows = _read_csv("density_sweep_60s/density_sweep_poisson_32g.csv")
+
+    c64 = {r["config_label"]: r for r in closed_rows if int(r["n_agents"]) == 64}
+    p10 = {r["config_label"]: r for r in poisson_rows if abs(float(r["arrival_rate_per_s"]) - 1.0) < 1e-6}
+
+    order = [
+        ("stock_vllm", ("Stock", "vLLM"), SLATE),
+        ("stock_vllm_paced", ("Stock", "+Pace"), LIGHT_SLATE),
+        ("static_50_50_paced", ("Static", "50/50"), PURPLE),
+        ("copack_v2_elastic", ("CoPack", "Static"), BLUE),
+        ("copack_v2_elastic_unpaced", ("CoPack", "Unpaced"), TEAL),
+        ("copack_v2_elastic_autopace", ("CoPack", "AutoPace"), AMBER),
+    ]
+
+    w, h = 920, 366
+    s = _svg_open(w, h, "E6 Zero-Confounder 6-Way 60s Real-SLO Density Sweep with POSIX_FADV_DONTNEED")
+    s.append(
+        _text(
+            w / 2,
+            20,
+            "E6: Zero-Confounder 6-Way 60 s Real-SLO Sweep (32.0 GiB Pool, Unified 60 s Deadline, fadvise_dontneed=True)",
+            11.8,
+            "700",
+            NAVY,
+            "middle",
+        )
+    )
+
+    # --- Panel A: Closed-Wave N=64 (Zero-Error Knee) ---
+    ax0, ay0, aw, ah = 50, 54, 404, 214
+    s.append(_rect(ax0, ay0, aw, ah, PANEL_BG, GRID, 1.0, 4))
+    s.append(_text(ax0 + aw / 2, 42, "(a) Closed-Wave N=64: HIGH p95, User p95 & Real dm-2 Writes", 9.8, "700", TEXT, "middle"))
+
+    max_y_a = 40.0
+    for tick in (0, 10, 20, 30, 40):
+        yy = ay0 + ah - (tick / max_y_a) * ah
+        s.append(_line(ax0, yy, ax0 + aw, yy, GRID, 0.8))
+        s.append(_text(ax0 - 6, yy + 3.5, f"{tick}s", 8.4, "400", MUTED, "end"))
+    # 5s HIGH SLO threshold line
+    y_hi5 = ay0 + ah - (5.0 / max_y_a) * ah
+    s.append(_line(ax0, y_hi5, ax0 + aw, y_hi5, CRIMSON, 1.0, dash="4,3"))
+    s.append(_rect(ax0 + aw - 70, y_hi5 - 12.5, 66, 11.5, "#FFFFFF", "none", 0, 2, opacity=0.92))
+    s.append(_text(ax0 + aw - 37, y_hi5 - 4.0, "HIGH 5s SLO", 7.3, "700", CRIMSON, "middle"))
+
+    gwa = aw / len(order)
+    bw = 18.0
+    for i, (key, (lbl1, lbl2), col) in enumerate(order):
+        r = c64[key]
+        hi_s = float(r["high_user_p95_ms"]) / 1000.0
+        us_s = float(r["user_ttft_p95_ms"]) / 1000.0
+        nw_g = float(r["nvme_write_gb"])
+        ver = int(r["verified_agents"])
+        cx = ax0 + (i + 0.5) * gwa
+        h_hi = max(3.0, (hi_s / max_y_a) * ah)
+        h_us = max(3.0, (us_s / max_y_a) * ah)
+
+        # Left bar = HIGH p95 (solid), Right bar = User p95 (translucent)
+        s.append(_rect(cx - bw - 1.2, ay0 + ah - h_hi, bw, h_hi, col, "none", 0, 2))
+        s.append(_rect(cx + 1.2, ay0 + ah - h_us, bw, h_us, col, col, 0.9, 2, opacity=0.35))
+        s.append(_text(cx - bw / 2 - 1.2, ay0 + ah - h_hi - 3.5, f"{hi_s:.1f}", 7.4, "700", col, "middle"))
+        s.append(_text(cx + bw / 2 + 1.2, ay0 + ah - h_us - 3.5, f"{us_s:.1f}", 7.2, "600", MUTED, "middle"))
+
+        s.append(_text(cx, ay0 + ah + 12, lbl1, 7.7, "700" if key == "copack_v2_elastic_unpaced" else "600", TEXT, "middle"))
+        s.append(_text(cx, ay0 + ah + 22, lbl2, 7.4, "600" if key == "copack_v2_elastic_unpaced" else "500", MUTED, "middle"))
+        w_col = TEAL if nw_g < 2.0 else SLATE
+        s.append(_text(cx, ay0 + ah + 33, f"{nw_g:.2f}G W", 7.3, "700", w_col, "middle"))
+        if ver < 64:
+            s.append(_text(cx, ay0 + ah + 43, f"{ver}/64 (1 TO)", 7.0, "700", CRIMSON, "middle"))
+        else:
+            s.append(_text(cx, ay0 + ah + 43, "64/64 OK", 7.0, "600", TEAL if key.startswith("copack") else MUTED, "middle"))
+
+    # Legend inside Panel A
+    s.append(_rect(ax0 + 8, ay0 + 6, 178, 22, "#FFFFFF", GRID, 0.9, 3))
+    s.append(_rect(ax0 + 14, ay0 + 12, 10, 9, TEAL, "none", 0, 1))
+    s.append(_text(ax0 + 28, ay0 + 20, "HIGH p95", 7.6, "700", TEXT))
+    s.append(_rect(ax0 + 84, ay0 + 12, 10, 9, TEAL, TEAL, 0.8, 1, opacity=0.35))
+    s.append(_text(ax0 + 98, ay0 + 20, "User p95 (incl. gate)", 7.6, "600", MUTED))
+
+    # --- Panel B: Open-Loop Poisson lambda=1.0/s (Overload Regime) ---
+    bx0, by0, bwp, bhp = 496, 54, 404, 214
+    s.append(_rect(bx0, by0, bwp, bhp, PANEL_BG, GRID, 1.0, 4))
+    s.append(_text(bx0 + bwp / 2, 42, "(b) Open-Loop Poisson λ=1.0/s (N=192): SLOs, Verified & dm-2 Writes", 9.6, "700", TEXT, "middle"))
+
+    max_y_b = 55.0
+    for tick in (0, 15, 30, 45):
+        yy = by0 + bhp - (tick / max_y_b) * bhp
+        s.append(_line(bx0, yy, bx0 + bwp, yy, GRID, 0.8))
+        s.append(_text(bx0 - 6, yy + 3.5, f"{tick}s", 8.4, "400", MUTED, "end"))
+    # 15s User SLO line & 5s HIGH SLO line
+    y_u15 = by0 + bhp - (15.0 / max_y_b) * bhp
+    y_bhi5 = by0 + bhp - (5.0 / max_y_b) * bhp
+    s.append(_line(bx0, y_u15, bx0 + bwp, y_u15, BLUE, 1.0, dash="4,3"))
+    s.append(_line(bx0, y_bhi5, bx0 + bwp, y_bhi5, CRIMSON, 0.9, dash="2,2"))
+
+    gwb = bwp / len(order)
+    for i, (key, (lbl1, lbl2), col) in enumerate(order):
+        r = p10[key]
+        hi_s = float(r["high_user_p95_ms"]) / 1000.0
+        us_s = float(r["user_ttft_p95_ms"]) / 1000.0
+        nw_g = float(r["nvme_write_gb"])
+        ver = int(r["verified_agents"])
+        cx = bx0 + (i + 0.5) * gwb
+        h_hi = max(3.0, (hi_s / max_y_b) * bhp)
+        h_us = max(3.0, (us_s / max_y_b) * bhp)
+
+        s.append(_rect(cx - bw - 1.2, by0 + bhp - h_hi, bw, h_hi, col, "none", 0, 2))
+        s.append(_rect(cx + 1.2, by0 + bhp - h_us, bw, h_us, col, col, 0.9, 2, opacity=0.35))
+        # Avoid colliding bar value with the 5s red line (lift 3.3 slightly into white pill)
+        hi_lbl_y = by0 + bhp - h_hi - 4.0
+        if 2.0 <= hi_s <= 4.2:
+            s.append(_rect(cx - bw - 1.0, hi_lbl_y - 7.5, bw, 9.0, "#FFFFFF", "none", 0, 1.5, opacity=0.92))
+        s.append(_text(cx - bw / 2 - 1.2, hi_lbl_y, f"{hi_s:.1f}", 7.3, "700", col, "middle"))
+        s.append(_text(cx + bw / 2 + 1.2, by0 + bhp - h_us - 3.5, f"{us_s:.1f}", 7.2, "600", MUTED, "middle"))
+
+        s.append(_text(cx, by0 + bhp + 12, lbl1, 7.7, "700" if key == "copack_v2_elastic_unpaced" else "600", TEXT, "middle"))
+        s.append(_text(cx, by0 + bhp + 22, lbl2, 7.4, "600" if key == "copack_v2_elastic_unpaced" else "500", MUTED, "middle"))
+        w_col = TEAL if nw_g < 8.0 else SLATE
+        s.append(_text(cx, by0 + bhp + 33, f"{nw_g:.1f}G W", 7.3, "700", w_col, "middle"))
+        v_col = TEAL if ver == 165 else (CRIMSON if ver < 140 else MUTED)
+        s.append(_text(cx, by0 + bhp + 43, f"{ver}/192", 7.2, "700" if ver in (165, 128) else "600", v_col, "middle"))
+
+    # Place SLO line badges cleanly in open whitespace above CoPack Unpaced (column 4)
+    u_cx = bx0 + 4.5 * gwb
+    s.append(_rect(u_cx - 32, y_u15 - 12.5, 64, 11.2, "#FFFFFF", "none", 0, 2, opacity=0.92))
+    s.append(_text(u_cx, y_u15 - 4.2, "User 15s SLO", 7.2, "700", BLUE, "middle"))
+    s.append(_rect(bx0 + 3.0 * gwb - 28, y_bhi5 - 12.5, 56, 11.0, "#FFFFFF", "none", 0, 2, opacity=0.92))
+    s.append(_text(bx0 + 3.0 * gwb, y_bhi5 - 4.2, "HIGH 5s SLO", 7.0, "700", CRIMSON, "middle"))
+
+    # Callout inside Panel B
+    s.append(_rect(bx0 + 8, by0 + 6, 250, 34, "#CCFBF1", TEAL, 1.0, 4))
+    s.append(_text(bx0 + 133, by0 + 18, "Unpaced CoPack: ONLY arm <=15s User (9.6s) & <=5s HIGH (2.6s)", 7.4, "700", "#0F766E", "middle"))
+    s.append(_text(bx0 + 133, by0 + 30, "165/192 best | AutoPace: best HIGH (2.3s), -85.8% W, 128/192", 7.2, "600", "#0F766E", "middle"))
+
+    s.append(
+        _text(
+            w / 2,
+            h - 8,
+            "All 6 arms share 32.0 GiB host RAM, seed=42, unified 60 s deadline, and fadvise_dontneed=True (unmasked physical dm-2 SSD writes: -85.1% to -94.7%).",
+            7.9,
+            "400",
+            MUTED,
+            "middle",
+        )
+    )
+    return _write_svg("fig7_e6_60s_density_sweep.svg", s)
+
+
 def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     figs = [
@@ -863,6 +1015,7 @@ def main() -> int:
         gen_fig4_e3_bidirectional_trace(),
         gen_fig5_e4_32b_and_vlm(),
         gen_fig6_e5_poisson_and_n512(),
+        gen_fig7_e6_60s_density_sweep(),
     ]
     for f in figs:
         print(f"Generated {f.relative_to(ROOT)} ({f.stat().st_size:,} bytes)")

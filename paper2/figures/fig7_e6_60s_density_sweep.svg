@@ -1,0 +1,159 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 366" width="920" height="366" style="background:#FFFFFF;font-family:Inter, 'Helvetica Neue', Arial, sans-serif;">
+  <title>E6 Zero-Confounder 6-Way 60s Real-SLO Density Sweep with POSIX_FADV_DONTNEED</title>
+  <defs>
+    <marker id="arrow-dark" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#1B365D"/>
+    </marker>
+    <marker id="arrow-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arrow-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#D97706"/>
+    </marker>
+    <marker id="arrow-crimson" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto-start-reverse">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#DC2626"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="920" height="366" fill="#FFFFFF"/>
+  <text x="460.0" y="20.0" font-size="11.8" font-weight="700" fill="#1B365D" text-anchor="middle">E6: Zero-Confounder 6-Way 60 s Real-SLO Sweep (32.0 GiB Pool, Unified 60 s Deadline, fadvise_dontneed=True)</text>
+  <rect x="50.0" y="54.0" width="404.0" height="214.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="252.0" y="42.0" font-size="9.8" font-weight="700" fill="#0F172A" text-anchor="middle">(a) Closed-Wave N=64: HIGH p95, User p95 &amp; Real dm-2 Writes</text>
+  <line x1="50.0" y1="268.0" x2="454.0" y2="268.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="44.0" y="271.5" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">0s</text>
+  <line x1="50.0" y1="214.5" x2="454.0" y2="214.5" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="44.0" y="218.0" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">10s</text>
+  <line x1="50.0" y1="161.0" x2="454.0" y2="161.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="44.0" y="164.5" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">20s</text>
+  <line x1="50.0" y1="107.5" x2="454.0" y2="107.5" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="44.0" y="111.0" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">30s</text>
+  <line x1="50.0" y1="54.0" x2="454.0" y2="54.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="44.0" y="57.5" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">40s</text>
+  <line x1="50.0" y1="241.2" x2="454.0" y2="241.2" stroke="#DC2626" stroke-width="1.0" stroke-dasharray="4,3"/>
+  <rect x="384.0" y="228.8" width="66.0" height="11.5" rx="2.0" fill="#FFFFFF" fill-opacity="0.92" stroke="none" stroke-width="0"/>
+  <text x="417.0" y="237.2" font-size="7.3" font-weight="700" fill="#DC2626" text-anchor="middle">HIGH 5s SLO</text>
+  <rect x="64.5" y="138.4" width="18.0" height="129.6" rx="2.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <rect x="84.9" y="162.9" width="18.0" height="105.1" rx="2.0" fill="#475569" fill-opacity="0.35" stroke="#475569" stroke-width="0.9"/>
+  <text x="73.5" y="134.9" font-size="7.4" font-weight="700" fill="#475569" text-anchor="middle">24.2</text>
+  <text x="93.9" y="159.4" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">19.6</text>
+  <text x="83.7" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">Stock</text>
+  <text x="83.7" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">vLLM</text>
+  <text x="83.7" y="301.0" font-size="7.3" font-weight="700" fill="#475569" text-anchor="middle">12.07G W</text>
+  <text x="83.7" y="311.0" font-size="7.0" font-weight="700" fill="#DC2626" text-anchor="middle">63/64 (1 TO)</text>
+  <rect x="131.8" y="197.4" width="18.0" height="70.6" rx="2.0" fill="#94A3B8" stroke="none" stroke-width="0"/>
+  <rect x="152.2" y="154.6" width="18.0" height="113.4" rx="2.0" fill="#94A3B8" fill-opacity="0.35" stroke="#94A3B8" stroke-width="0.9"/>
+  <text x="140.8" y="193.9" font-size="7.4" font-weight="700" fill="#94A3B8" text-anchor="middle">13.2</text>
+  <text x="161.2" y="151.1" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">21.2</text>
+  <text x="151.0" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">Stock</text>
+  <text x="151.0" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">+Pace</text>
+  <text x="151.0" y="301.0" font-size="7.3" font-weight="700" fill="#475569" text-anchor="middle">12.46G W</text>
+  <text x="151.0" y="311.0" font-size="7.0" font-weight="600" fill="#475569" text-anchor="middle">64/64 OK</text>
+  <rect x="199.1" y="214.3" width="18.0" height="53.7" rx="2.0" fill="#7C3AED" stroke="none" stroke-width="0"/>
+  <rect x="219.5" y="153.4" width="18.0" height="114.6" rx="2.0" fill="#7C3AED" fill-opacity="0.35" stroke="#7C3AED" stroke-width="0.9"/>
+  <text x="208.1" y="210.8" font-size="7.4" font-weight="700" fill="#7C3AED" text-anchor="middle">10.0</text>
+  <text x="228.5" y="149.9" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">21.4</text>
+  <text x="218.3" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">Static</text>
+  <text x="218.3" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">50/50</text>
+  <text x="218.3" y="301.0" font-size="7.3" font-weight="700" fill="#475569" text-anchor="middle">12.46G W</text>
+  <text x="218.3" y="311.0" font-size="7.0" font-weight="600" fill="#475569" text-anchor="middle">64/64 OK</text>
+  <rect x="266.5" y="217.2" width="18.0" height="50.8" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="286.9" y="151.1" width="18.0" height="116.9" rx="2.0" fill="#2563EB" fill-opacity="0.35" stroke="#2563EB" stroke-width="0.9"/>
+  <text x="275.5" y="213.7" font-size="7.4" font-weight="700" fill="#2563EB" text-anchor="middle">9.5</text>
+  <text x="295.9" y="147.6" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">21.9</text>
+  <text x="285.7" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">CoPack</text>
+  <text x="285.7" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">Static</text>
+  <text x="285.7" y="301.0" font-size="7.3" font-weight="700" fill="#0D9488" text-anchor="middle">0.96G W</text>
+  <text x="285.7" y="311.0" font-size="7.0" font-weight="600" fill="#0D9488" text-anchor="middle">64/64 OK</text>
+  <rect x="333.8" y="256.4" width="18.0" height="11.6" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <rect x="354.2" y="148.5" width="18.0" height="119.5" rx="2.0" fill="#0D9488" fill-opacity="0.35" stroke="#0D9488" stroke-width="0.9"/>
+  <text x="342.8" y="252.9" font-size="7.4" font-weight="700" fill="#0D9488" text-anchor="middle">2.2</text>
+  <text x="363.2" y="145.0" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">22.3</text>
+  <text x="353.0" y="280.0" font-size="7.7" font-weight="700" fill="#0F172A" text-anchor="middle">CoPack</text>
+  <text x="353.0" y="290.0" font-size="7.4" font-weight="600" fill="#475569" text-anchor="middle">Unpaced</text>
+  <text x="353.0" y="301.0" font-size="7.3" font-weight="700" fill="#0D9488" text-anchor="middle">0.95G W</text>
+  <text x="353.0" y="311.0" font-size="7.0" font-weight="600" fill="#0D9488" text-anchor="middle">64/64 OK</text>
+  <rect x="401.1" y="255.4" width="18.0" height="12.6" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <rect x="421.5" y="93.3" width="18.0" height="174.7" rx="2.0" fill="#D97706" fill-opacity="0.35" stroke="#D97706" stroke-width="0.9"/>
+  <text x="410.1" y="251.9" font-size="7.4" font-weight="700" fill="#D97706" text-anchor="middle">2.4</text>
+  <text x="430.5" y="89.8" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">32.7</text>
+  <text x="420.3" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">CoPack</text>
+  <text x="420.3" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">AutoPace</text>
+  <text x="420.3" y="301.0" font-size="7.3" font-weight="700" fill="#0D9488" text-anchor="middle">0.96G W</text>
+  <text x="420.3" y="311.0" font-size="7.0" font-weight="600" fill="#0D9488" text-anchor="middle">64/64 OK</text>
+  <rect x="58.0" y="60.0" width="178.0" height="22.0" rx="3.0" fill="#FFFFFF" stroke="#E2E8F0" stroke-width="0.9"/>
+  <rect x="64.0" y="66.0" width="10.0" height="9.0" rx="1.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <text x="78.0" y="74.0" font-size="7.6" font-weight="700" fill="#0F172A" text-anchor="start">HIGH p95</text>
+  <rect x="134.0" y="66.0" width="10.0" height="9.0" rx="1.0" fill="#0D9488" fill-opacity="0.35" stroke="#0D9488" stroke-width="0.8"/>
+  <text x="148.0" y="74.0" font-size="7.6" font-weight="600" fill="#475569" text-anchor="start">User p95 (incl. gate)</text>
+  <rect x="496.0" y="54.0" width="404.0" height="214.0" rx="4.0" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.0"/>
+  <text x="698.0" y="42.0" font-size="9.6" font-weight="700" fill="#0F172A" text-anchor="middle">(b) Open-Loop Poisson λ=1.0/s (N=192): SLOs, Verified &amp; dm-2 Writes</text>
+  <line x1="496.0" y1="268.0" x2="900.0" y2="268.0" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="490.0" y="271.5" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">0s</text>
+  <line x1="496.0" y1="209.6" x2="900.0" y2="209.6" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="490.0" y="213.1" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">15s</text>
+  <line x1="496.0" y1="151.3" x2="900.0" y2="151.3" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="490.0" y="154.8" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">30s</text>
+  <line x1="496.0" y1="92.9" x2="900.0" y2="92.9" stroke="#E2E8F0" stroke-width="0.8"/>
+  <text x="490.0" y="96.4" font-size="8.4" font-weight="400" fill="#475569" text-anchor="end">45s</text>
+  <line x1="496.0" y1="209.6" x2="900.0" y2="209.6" stroke="#2563EB" stroke-width="1.0" stroke-dasharray="4,3"/>
+  <line x1="496.0" y1="248.5" x2="900.0" y2="248.5" stroke="#DC2626" stroke-width="0.9" stroke-dasharray="2,2"/>
+  <rect x="510.5" y="204.6" width="18.0" height="63.4" rx="2.0" fill="#475569" stroke="none" stroke-width="0"/>
+  <rect x="530.9" y="197.7" width="18.0" height="70.3" rx="2.0" fill="#475569" fill-opacity="0.35" stroke="#475569" stroke-width="0.9"/>
+  <text x="519.5" y="200.6" font-size="7.3" font-weight="700" fill="#475569" text-anchor="middle">16.3</text>
+  <text x="539.9" y="194.2" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">18.1</text>
+  <text x="529.7" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">Stock</text>
+  <text x="529.7" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">vLLM</text>
+  <text x="529.7" y="301.0" font-size="7.3" font-weight="700" fill="#475569" text-anchor="middle">33.7G W</text>
+  <text x="529.7" y="311.0" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">164/192</text>
+  <rect x="577.8" y="244.4" width="18.0" height="23.6" rx="2.0" fill="#94A3B8" stroke="none" stroke-width="0"/>
+  <rect x="598.2" y="150.0" width="18.0" height="118.0" rx="2.0" fill="#94A3B8" fill-opacity="0.35" stroke="#94A3B8" stroke-width="0.9"/>
+  <text x="586.8" y="240.4" font-size="7.3" font-weight="700" fill="#94A3B8" text-anchor="middle">6.1</text>
+  <text x="607.2" y="146.5" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">30.3</text>
+  <text x="597.0" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">Stock</text>
+  <text x="597.0" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">+Pace</text>
+  <text x="597.0" y="301.0" font-size="7.3" font-weight="700" fill="#475569" text-anchor="middle">35.1G W</text>
+  <text x="597.0" y="311.0" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">161/192</text>
+  <rect x="645.1" y="255.0" width="18.0" height="13.0" rx="2.0" fill="#7C3AED" stroke="none" stroke-width="0"/>
+  <rect x="665.5" y="153.1" width="18.0" height="114.9" rx="2.0" fill="#7C3AED" fill-opacity="0.35" stroke="#7C3AED" stroke-width="0.9"/>
+  <rect x="645.3" y="243.5" width="18.0" height="9.0" rx="1.5" fill="#FFFFFF" fill-opacity="0.92" stroke="none" stroke-width="0"/>
+  <text x="654.1" y="251.0" font-size="7.3" font-weight="700" fill="#7C3AED" text-anchor="middle">3.3</text>
+  <text x="674.5" y="149.6" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">29.5</text>
+  <text x="664.3" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">Static</text>
+  <text x="664.3" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">50/50</text>
+  <text x="664.3" y="301.0" font-size="7.3" font-weight="700" fill="#475569" text-anchor="middle">34.6G W</text>
+  <text x="664.3" y="311.0" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">162/192</text>
+  <rect x="712.5" y="257.2" width="18.0" height="10.8" rx="2.0" fill="#2563EB" stroke="none" stroke-width="0"/>
+  <rect x="732.9" y="146.6" width="18.0" height="121.4" rx="2.0" fill="#2563EB" fill-opacity="0.35" stroke="#2563EB" stroke-width="0.9"/>
+  <rect x="712.7" y="245.7" width="18.0" height="9.0" rx="1.5" fill="#FFFFFF" fill-opacity="0.92" stroke="none" stroke-width="0"/>
+  <text x="721.5" y="253.2" font-size="7.3" font-weight="700" fill="#2563EB" text-anchor="middle">2.8</text>
+  <text x="741.9" y="143.1" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">31.2</text>
+  <text x="731.7" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">CoPack</text>
+  <text x="731.7" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">Static</text>
+  <text x="731.7" y="301.0" font-size="7.3" font-weight="700" fill="#0D9488" text-anchor="middle">4.9G W</text>
+  <text x="731.7" y="311.0" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">161/192</text>
+  <rect x="779.8" y="257.8" width="18.0" height="10.2" rx="2.0" fill="#0D9488" stroke="none" stroke-width="0"/>
+  <rect x="800.2" y="230.6" width="18.0" height="37.4" rx="2.0" fill="#0D9488" fill-opacity="0.35" stroke="#0D9488" stroke-width="0.9"/>
+  <rect x="780.0" y="246.3" width="18.0" height="9.0" rx="1.5" fill="#FFFFFF" fill-opacity="0.92" stroke="none" stroke-width="0"/>
+  <text x="788.8" y="253.8" font-size="7.3" font-weight="700" fill="#0D9488" text-anchor="middle">2.6</text>
+  <text x="809.2" y="227.1" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">9.6</text>
+  <text x="799.0" y="280.0" font-size="7.7" font-weight="700" fill="#0F172A" text-anchor="middle">CoPack</text>
+  <text x="799.0" y="290.0" font-size="7.4" font-weight="600" fill="#475569" text-anchor="middle">Unpaced</text>
+  <text x="799.0" y="301.0" font-size="7.3" font-weight="700" fill="#0D9488" text-anchor="middle">5.0G W</text>
+  <text x="799.0" y="311.0" font-size="7.2" font-weight="700" fill="#0D9488" text-anchor="middle">165/192</text>
+  <rect x="847.1" y="259.1" width="18.0" height="8.9" rx="2.0" fill="#D97706" stroke="none" stroke-width="0"/>
+  <rect x="867.5" y="84.0" width="18.0" height="184.0" rx="2.0" fill="#D97706" fill-opacity="0.35" stroke="#D97706" stroke-width="0.9"/>
+  <rect x="847.3" y="247.6" width="18.0" height="9.0" rx="1.5" fill="#FFFFFF" fill-opacity="0.92" stroke="none" stroke-width="0"/>
+  <text x="856.1" y="255.1" font-size="7.3" font-weight="700" fill="#D97706" text-anchor="middle">2.3</text>
+  <text x="876.5" y="80.5" font-size="7.2" font-weight="600" fill="#475569" text-anchor="middle">47.3</text>
+  <text x="866.3" y="280.0" font-size="7.7" font-weight="600" fill="#0F172A" text-anchor="middle">CoPack</text>
+  <text x="866.3" y="290.0" font-size="7.4" font-weight="500" fill="#475569" text-anchor="middle">AutoPace</text>
+  <text x="866.3" y="301.0" font-size="7.3" font-weight="700" fill="#0D9488" text-anchor="middle">4.8G W</text>
+  <text x="866.3" y="311.0" font-size="7.2" font-weight="700" fill="#DC2626" text-anchor="middle">128/192</text>
+  <rect x="767.0" y="197.1" width="64.0" height="11.2" rx="2.0" fill="#FFFFFF" fill-opacity="0.92" stroke="none" stroke-width="0"/>
+  <text x="799.0" y="205.4" font-size="7.2" font-weight="700" fill="#2563EB" text-anchor="middle">User 15s SLO</text>
+  <rect x="670.0" y="236.0" width="56.0" height="11.0" rx="2.0" fill="#FFFFFF" fill-opacity="0.92" stroke="none" stroke-width="0"/>
+  <text x="698.0" y="244.3" font-size="7.0" font-weight="700" fill="#DC2626" text-anchor="middle">HIGH 5s SLO</text>
+  <rect x="504.0" y="60.0" width="250.0" height="34.0" rx="4.0" fill="#CCFBF1" stroke="#0D9488" stroke-width="1.0"/>
+  <text x="629.0" y="72.0" font-size="7.4" font-weight="700" fill="#0F766E" text-anchor="middle">Unpaced CoPack: ONLY arm &lt;=15s User (9.6s) &amp; &lt;=5s HIGH (2.6s)</text>
+  <text x="629.0" y="84.0" font-size="7.2" font-weight="600" fill="#0F766E" text-anchor="middle">165/192 best | AutoPace: best HIGH (2.3s), -85.8% W, 128/192</text>
+  <text x="460.0" y="358.0" font-size="7.9" font-weight="400" fill="#475569" text-anchor="middle">All 6 arms share 32.0 GiB host RAM, seed=42, unified 60 s deadline, and fadvise_dontneed=True (unmasked physical dm-2 SSD writes: -85.1% to -94.7%).</text>
+</svg>

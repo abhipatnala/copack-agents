@@ -106,8 +106,9 @@ copack-agents gen-vllm-config \
   --cpu-gb 4.0 --elastic-init-gb 12.0 --elastic-max-gb 22.0 \
   --exclusive-spill-dir /workspace/kvcache_spill --no-nvme-tier
 
-# Or drop `copackd` in front of any OpenAI-compatible server (vLLM, SGLang, llama.cpp, MLX, Ollama)
-copack-agents serve --backend-url http://127.0.0.1:8000 --listen-port 8080 --pacing-auto-engage
+# Or drop `copackd` in front of any OpenAI-compatible server (default: unpaced --max-inflight 0;
+# opt-in engine-agnostic auto-pacing via --pacing-auto-engage or static cap via --max-inflight 48)
+copack-agents serve --backend-url http://127.0.0.1:8000 --listen-port 8080
 ```
 
 - `copack_agents/` — Elastic slab pool, `BudgetSHM`, `ElasticMemoryOrchestrator`, `PhaseMapSHM`, `vLLM` eviction plugin, `QueuePacingGate`, `copackd`, Firecracker coordinator, CLI & demo.
