@@ -2,6 +2,12 @@
 
 All notable changes to `copack-agents` are documented here.
 
+## [1.0.1] - 2026-12-30
+
+### Fixed
+- **OpenClaw `contracts.tools` manifest declaration (`plugins/openclaw/copack-agents/openclaw.plugin.json`, `src/index.ts`):** Declared explicit `contracts.tools` (`copack_status`, `copack_reap_session`, `copack_admin_reap_session`) and factory tool names required by OpenClaw `2026.5+` so `openclaw plugins doctor` reports zero diagnostics and all tools register cleanly.
+- **Scoped ClawHub package name (`@abhipatnala/copack-agents`):** Published under the publisher-scoped package name required by ClawHub's `/api/v1/packages/<name>` resolver so `openclaw plugins install clawhub:@abhipatnala/copack-agents` installs directly out of the box.
+
 ## [1.0.0] - 2026-12-29
 
 First stable release of `copack-agents` on both PyPI and ClawHub, hardening cross-session authorization across the daemon and OpenClaw plugin (`MCP07` remediation) with zero impact on inference hot paths or benchmark performance.

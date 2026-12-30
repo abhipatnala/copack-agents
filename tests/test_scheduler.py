@@ -565,7 +565,7 @@ class TestPathARegressions(unittest.TestCase):
     def test_package_version_is_0_0_2(self) -> None:
         import copack_agents
 
-        self.assertEqual(copack_agents.__version__, "1.0.0")
+        self.assertEqual(copack_agents.__version__, "1.0.1")
 
     def test_vllm_policy_stub_raises_without_vllm(self) -> None:
         from copack_agents.vllm_phase_policy import _HAS_VLLM_035_LRU, VLLMPhaseAwareCachePolicy

@@ -5,6 +5,13 @@
   "activation": {
     "onStartup": true
   },
+  "contracts": {
+    "tools": [
+      "copack_status",
+      "copack_reap_session",
+      "copack_admin_reap_session"
+    ]
+  },
   "configSchema": {
     "type": "object",
     "additionalProperties": false,

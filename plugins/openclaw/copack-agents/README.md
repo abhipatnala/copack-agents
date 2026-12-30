@@ -17,7 +17,7 @@ One plugin adapts automatically (`mode: "auto"`) to any local hardware and OpenA
 
 ```bash
 # From ClawHub:
-openclaw plugins install copack-agents
+openclaw plugins install clawhub:@abhipatnala/copack-agents
 
 # Or directly from a local clone of copack-agents:
 openclaw plugins install ./plugins/openclaw/copack-agents
