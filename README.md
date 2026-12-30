@@ -38,7 +38,7 @@ copack-agents demo --fast
 | **Core idea** | Zero-swap dirty-page sandbox freezing (`userfaultfd` + `O_DIRECT` delta paging), `PhaseMapSHM`, `auto_belady` KV eviction, and `vft` deadline queue key | **Bidirectional elastic RAM sharing** between sandboxes and `vLLM`'s offloaded KV cache inside one conserved host RAM pool |
 | **Host RAM boundary** | Static RAM split (sandbox cgroup vs. startup-pinned `vLLM` CPU KV tier) | `BudgetSHM` v2 two-phase shrink-before-grow conservation + `ElasticSlabPool` (`mmap`/`munmap` slabs) + `effective_working_bytes` stripping dead cgroup v2 `inactive_file` |
 | **KV eviction & NVMe tier** | Single-tier `auto_belady` over write-through `fs` tier | Tier-specialized `low_queue` on Tier-1 DMA gateway (fixes Two-Tier Policy Inversion), workload-adaptive `auto_belady_v2` + QoS on Tier-2, proactive `PHASE_CLOSED` slab reaping + sparse compaction, and write-on-evict `ExclusiveDiskSpillStore` (`POSIX_FADV_DONTNEED` default on Linux) |
-| **Scheduling & pacing** | Removed active-agent SLA cap (never caps running agents); static `vft` deadline key¹ | **Zero active-agent cap** (all `N` sandboxes stay running). Adds `QueuePacingGate` (smooth WFQ pacing on in-flight *LLM HTTP requests* only, with `HIGH` reserve + `BATCH` aging) to stop `192–512` concurrent prefills from swamping `vLLM`; also benchmarked against pure unpaced elastic RAM (`--pacing-max-inflight 0`) |
+| **Scheduling & pacing** | Removed active-agent SLA cap (never caps running agents); static `vft` deadline key¹ | **Zero active-agent cap** (all `N` sandboxes stay running). Adds `QueuePacingGate` (smooth WFQ pacing on in-flight *LLM HTTP requests* only, with `HIGH` reserve + `BATCH` aging, plus opt-in engine-agnostic `--pacing-auto-engage` across `3B–70B` models); benchmarked 6-way against pure unpaced elastic RAM (`--pacing-max-inflight 0`) |
 | **Engines & workloads** | `vLLM 0.35.0` text coding agents (`7B` / `14B-AWQ`) | Engine-agnostic `copackd` OpenAI reverse proxy, multimodal VLM token estimator, and `VLLMAdapter` / `SGLangAdapter` / `LlamaCppAdapter` (`TP = 1`) |
 | **Validated hardware** | **GCP** (`n2-standard-32` Firecracker KVM + `g2-standard-8`/`12` NVIDIA L4 24 GiB) | **NVIDIA DGX Spark** (`GB10`, 121 GiB unified LPDDR5X, `0 B` swap) across `7B` FP8, `32B` FP8, `7B` VLM, `N = 32..512`, and Poisson steady state |
 
@@ -66,27 +66,31 @@ Strictly matched total host RAM pools (sandbox cgroup `memory.max` + Tier-1 CPU 
 
 ## `v0.0.2` Real-SLO Density Results (DGX Spark `GB10`, `60 s` Hard Deadline)
 
-Matched **`32.0 GiB`** host pool, `Qwen2.5-Coder-7B-Instruct` FP8 (`--gpu-mem-util 0.20`), **`fadvise_dontneed=True`** (zero OS page-cache masking), and a unified **`60 s` end-to-end deadline** (`gate_wait + engine_ttft + decode <= 60 s`) via [run_density_sweep_spark.sh](scripts/run_density_sweep_spark.sh).
+Matched **`32.0 GiB`** host pool, `Qwen2.5-Coder-7B-Instruct` FP8 (`--gpu-mem-util 0.20`), **`fadvise_dontneed=True`** (zero OS page-cache masking), and a unified **`60 s` end-to-end deadline** (`gate_wait + engine_ttft + decode <= 60 s`) via [run_density_sweep_spark.sh](scripts/run_density_sweep_spark.sh) ([raw 6-way CSVs](results/paper2_dgx_spark/density_sweep_60s/)).
 
 ### Closed-Wave Burst (`t = 0` simultaneous arrival, `N = 32, 64, 96`)
 
-| Config | `N = 32` (`User p95` / `HIGH p95` / `dm-2 W`) | `N = 64` (`Verified` / `Makespan` / `HIGH p95` / `dm-2 W`) | `N = 96` (`Verified` / `dm-2 W`) | `N_max` (`0-Err` / `HIGH <=5s`) |
+| Config | `N = 32` (`User p95` / `HIGH p95` / `dm-2 W`) | `N = 64` (`Verified` / `HIGH p95` / `NORMAL p95` / `dm-2 W`) | `N = 96` (`Verified` / `User p95` / `HIGH p95` / `dm-2 W`) | `N_max` (`0-Err` / `HIGH <=5s`) |
 |---|---|---|---|---|
-| `stock_vllm` *(unpaced)* | `9.2 s` / `11.0 s` / `6.50 GiB` | `63/64` (`1` TO) / `215.9 s` / `24.2 s` / `12.07 GiB` | `79/96` / `15.78 GiB` *(stopped)* | `32` / `0` |
-| `stock_vllm_paced` | `9.5 s` / `11.0 s` / `6.50 GiB` | `64/64` / `205.3 s` / `13.2 s` / `12.46 GiB` | `74/96` / `15.56 GiB` *(stopped)* | `64` / `0` |
-| `static_50_50_paced` | `9.3 s` / `3.48 s` / `6.49 GiB` | `64/64` / `209.1 s` / `10.0 s` / `12.46 GiB` | `77/96` / `15.90 GiB` *(stopped)* | `64` / `32` |
-| **`copack_v2_elastic`** | **`8.4 s`** / **`1.58 s`** / **`0.54 GiB (-91.8%)`** | **`64/64`** / **`202.9 s`** / **`9.50 s`** / **`0.96 GiB (-92.3%)`** | `76/96` / **`1.00 GiB (-93.7%)`** *(stopped)* | **`64` / `32`** |
+| `stock_vllm` *(unpaced)* | `9.2 s` / `11.0 s` / `6.50 GiB` | `63/64` (`1` TO) / `24.2 s` / `19.5 s` / `12.07 GiB` | `79/96` / `31.5 s` / `31.2 s` / `15.78 GiB` | `32` / `0` |
+| `stock_vllm_paced` *(static `48`)* | `9.5 s` / `11.0 s` / `6.50 GiB` | `64/64` / `13.2 s` / `20.2 s` / `12.46 GiB` | `74/96` / `35.6 s` / `12.3 s` / `15.56 GiB` | `64` / `0` |
+| `static_50_50_paced` *(static `48`)* | `9.3 s` / `3.48 s` / `6.49 GiB` | `64/64` / `10.0 s` / `19.5 s` / `12.46 GiB` | `77/96` / `33.3 s` / `3.73 s` / `15.90 GiB` | `64` / `32` |
+| `copack_v2_elastic` *(static `48`)* | **`8.4 s`** / **`1.58 s`** / **`0.54 GiB`** | `64/64` / `9.50 s` / `19.5 s` / **`0.96 GiB`** | `76/96` / `34.9 s` / `5.43 s` / **`1.00 GiB`** | `64` / `32` |
+| **`copack_v2_elastic_unpaced`** *(0 gate)* | `10.3 s` / `1.63 s` / **`0.54 GiB (-91.8%)`** | **`64/64` / `2.16 s` / `13.3 s` / `0.95 GiB (-92.1%)`** | `72/96` / **`17.4 s`** / `2.65 s` / **`1.00 GiB (-93.6%)`** | **`64` / `64`** |
+| `copack_v2_elastic_autopace` *(engine-agnostic auto)* | `10.0 s` / `1.66 s` / **`0.54 GiB`** | `64/64` / `2.35 s` / `26.1 s` / **`0.96 GiB`** | `75/96` / `42.9 s` / **`2.46 s`** / **`1.04 GiB`** | **`64` / `64`** |
 
 ### Open-Loop Poisson Steady State (`N = 192`, `λ = 0.5, 1.0 agents/s`)
 
-| Config | `λ = 0.5/s` (`Verified` / `User p95` / `HIGH p95` / `dm-2 W`) | `λ = 1.0/s` (`Verified` / `User p95` / `HIGH p95` / `dm-2 R / W`) |
+| Config | `λ = 0.5/s` (`Verified` / `User p95` / `HIGH p95` / `dm-2 W`) | `λ = 1.0/s` (`Verified` / `User p95` / `HIGH p95` / `NORMAL p95` / `dm-2 W`) |
 |---|---|---|
-| `stock_vllm` *(unpaced)* | `192/192` / `2.80 s` / `2.76 s` / `38.55 GiB` | `164/192` (`28` TO) / `18.1 s` / `16.3 s` / `3.61 / 33.72 GiB` |
-| `stock_vllm_paced` | `192/192` / `2.75 s` / `2.53 s` / `38.66 GiB` | `161/192` (`31` TO) / `30.3 s` / `6.08 s` / `5.09 / 35.13 GiB` |
-| `static_50_50_paced` | `192/192` / `2.67 s` / `2.32 s` / `38.86 GiB` | `162/192` (`30` TO) / `29.5 s` / `3.33 s` / `9.62 / 34.55 GiB` |
-| **`copack_v2_elastic`** | **`192/192` / `2.61 s` / `2.40 s` / `2.04 GiB (-94.7%)`** | *running live* *(+ pure unpaced `copack_v2_elastic_unpaced` next)* |
+| `stock_vllm` *(unpaced)* | `192/192` / `2.80 s` / `2.76 s` / `38.55 GiB` | `164/192` (`28` TO) / `18.1 s` / `16.3 s` / `17.5 s` / `33.72 GiB` |
+| `stock_vllm_paced` *(static `48`)* | `192/192` / `2.75 s` / `2.53 s` / `38.66 GiB` | `161/192` (`31` TO) / `30.3 s` / `6.08 s` / `21.9 s` / `35.13 GiB` |
+| `static_50_50_paced` *(static `48`)* | `192/192` / `2.67 s` / `2.32 s` / `38.86 GiB` | `162/192` (`30` TO) / `29.5 s` / `3.33 s` / `24.7 s` / `34.55 GiB` |
+| `copack_v2_elastic` *(static `48`)* | **`192/192` / `2.61 s` / `2.40 s` / `2.04 GiB`** | `161/192` (`31` TO) / `31.2 s` / `2.79 s` / `27.3 s` / `4.86 GiB` |
+| **`copack_v2_elastic_unpaced`** *(0 gate)* | `192/192` / `2.71 s` / `2.59 s` / **`2.04 GiB (-94.7%)`** | **`165/192` (`27` TO) / `9.61 s` (<=15s ✅) / `2.63 s` / `5.42 s` / `5.02 GiB (-85.1%)`** |
+| `copack_v2_elastic_autopace` *(engine-agnostic auto)* | `192/192` / `6.92 s` / `2.51 s` / **`2.03 GiB (-94.7%)`** | `128/192` (`64` TO) / `47.3 s` / **`2.29 s`** / `47.3 s` / **`4.79 GiB (-85.8%)`** |
 
-*Takeaway:* Under a `60 s` hard deadline, a single `GB10` hits its GPU compute ceiling at `N = 96` (`t = 0` burst) and `λ = 1.0/s` (`~94%` GPU util). Within that compute envelope, `copack_v2_elastic` delivers the lowest steady-state latency (`2.61 s` User p95, `1.58–2.40 s` HIGH p95), doubles closed-wave zero-error density (`32 → 64`), and cuts **real physical `dm-2` NVMe writes by `91.8%–94.7%`** (`fadvise_dontneed=True`) via proactive `PHASE_CLOSED` slab reaping (`10–79` slabs freed).
+*Takeaway:* Under a strict `60 s` real-time SLO, a single `GB10` hits its GPU compute ceiling (~`120–143 gen tok/s` at `91–95%` GPU) at `N = 96` (`t = 0` burst) and `λ = 1.0/s`. **`copack_v2_elastic_unpaced`** (Elastic RAM + native `vLLM` priority + proactive slab reaping, `0` gate wait) is the clear overall winner: it doubles zero-error closed-wave density (`32 → 64`), is the **only** config passing `User p95 <= 15 s` (`9.61 s`) and `HIGH <= 5 s` (`2.63 s`) at `λ = 1.0/s` with the highest completions (`165/192`), and cuts **real physical `dm-2` NVMe writes by `85.1%–94.7%`** (`fadvise_dontneed=True`, `13–92` slabs reaped). Static pacing (`48`) and opt-in engine-agnostic auto-pacing (`--pacing-auto-engage`) trade higher `NORMAL`/`BATCH` gate wait (`17–47 s`) for tighter `HIGH` isolation (`2.29–2.46 s` across every overload point) and preemption safety at `N = 256–512` (Paper 2 `E5b`) or on engines without native priority queues.
 
 ---
 
@@ -102,8 +106,8 @@ copack-agents gen-vllm-config \
   --cpu-gb 4.0 --elastic-init-gb 12.0 --elastic-max-gb 22.0 \
   --exclusive-spill-dir /workspace/kvcache_spill --no-nvme-tier
 
-# Or drop `copackd` in front of any OpenAI-compatible server (vLLM, SGLang, llama.cpp)
-copack-agents copackd --upstream http://127.0.0.1:8000 --port 8080 --max-inflight 48
+# Or drop `copackd` in front of any OpenAI-compatible server (vLLM, SGLang, llama.cpp, MLX, Ollama)
+copack-agents serve --backend-url http://127.0.0.1:8000 --listen-port 8080 --pacing-auto-engage
 ```
 
 - `copack_agents/` — Elastic slab pool, `BudgetSHM`, `ElasticMemoryOrchestrator`, `PhaseMapSHM`, `vLLM` eviction plugin, `QueuePacingGate`, `copackd`, Firecracker coordinator, CLI & demo.

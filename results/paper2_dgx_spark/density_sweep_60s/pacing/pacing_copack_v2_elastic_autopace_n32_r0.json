@@ -1,0 +1,55 @@
+{
+  "max_inflight": 48,
+  "effective_max_inflight": 45,
+  "auto_engage": true,
+  "engaged": false,
+  "discovered_c_sat": 28,
+  "healthy_inflight_watermark": 17.09,
+  "bypass_admissions": 95,
+  "engage_transitions": 1,
+  "disengage_transitions": 1,
+  "last_engage_reason": "latency_ratio:3.26x",
+  "high_qos_reserve": 12,
+  "batch_max_wait_s": 25.0,
+  "cold_max_wait_s": 15.0,
+  "inflight_total": 0,
+  "inflight_kv_bytes": 0,
+  "inflight_by_qos": {
+    "HIGH": 0,
+    "NORMAL": 0,
+    "BATCH": 0
+  },
+  "waiting_by_qos": {
+    "HIGH": 0,
+    "NORMAL": 0,
+    "BATCH": 0
+  },
+  "admitted_by_qos": {
+    "HIGH": 5,
+    "NORMAL": 108,
+    "BATCH": 18
+  },
+  "aged_batch_promotions": 0,
+  "aged_cold_promotions": 0,
+  "timeouts": 0,
+  "wait_ms_by_qos": {
+    "HIGH": {
+      "count": 5,
+      "p50_ms": 0.01,
+      "p95_ms": 0.01,
+      "avg_ms": 0.01
+    },
+    "NORMAL": {
+      "count": 108,
+      "p50_ms": 0.01,
+      "p95_ms": 0.03,
+      "avg_ms": 0.01
+    },
+    "BATCH": {
+      "count": 18,
+      "p50_ms": 0.02,
+      "p95_ms": 0.02,
+      "avg_ms": 0.02
+    }
+  }
+}
