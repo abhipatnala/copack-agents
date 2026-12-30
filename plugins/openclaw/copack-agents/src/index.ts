@@ -1,5 +1,5 @@
 /**
- * Unified CoPack-Agents Plugin for OpenClaw (`openclaw-copack`, id: `copack`).
+ * Unified CoPack-Agents Plugin for OpenClaw (`copack-agents`).
  *
  * Works across any OS and local OpenAI-compatible inference engine with two
  * capability modes (auto-detected by default via `mode: "auto"`):
@@ -91,8 +91,8 @@ export function resolveEffectiveMode(
 }
 
 const copackPlugin: OpenClawPluginDefinition = {
-  id: "copack",
-  name: "CoPack-Agents (QoS Pacing & Elastic KV-Sandbox RAM)",
+  id: "copack-agents",
+  name: "CoPack-Agents",
   description:
     "Protects interactive OpenClaw chat via QoS session classification, heavy-tool concurrency gating, and (on Linux vLLM + cgroup v2 hosts) bidirectional elastic KV-sandbox RAM sharing and instant slab reaping.",
 

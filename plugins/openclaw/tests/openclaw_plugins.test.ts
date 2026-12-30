@@ -1,5 +1,5 @@
 /**
- * End-to-end Node.js test suite for the unified OpenClaw plugin (`openclaw-copack`, id: `copack`):
+ * End-to-end Node.js test suite for the unified OpenClaw plugin (`copack-agents`):
  *   - Session QoS classifier (`HIGH` / `NORMAL` / `BATCH`)
  *   - `qos` mode (Ollama / llama.cpp / MLX + `--pacing-auto-engage` + heavy-tool gate + slot erase)
  *   - `elastic` mode (vLLM + `PhaseMapSHM` + `BudgetSHM` + unpaced native priority + instant slab reap)
@@ -27,11 +27,11 @@ import copackPlugin, {
   type OpenClawToolContext,
   type OpenClawToolFactory,
   type OpenClawToolSpec,
-} from "../copack/src/index.ts";
+} from "../copack-agents/src/index.ts";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, "..", "..", "..");
-const PLUGIN_DIR = path.join(REPO_ROOT, "plugins", "openclaw", "copack");
+const PLUGIN_DIR = path.join(REPO_ROOT, "plugins", "openclaw", "copack-agents");
 
 type HookFn = (
   event: OpenClawHookEvent,
@@ -300,11 +300,12 @@ test("Plugin manifest & package.json declare valid ClawHub/npm metadata at v1.0.
   );
   const pkg = JSON.parse(fs.readFileSync(path.join(PLUGIN_DIR, "package.json"), "utf8"));
 
-  assert.equal(manifest.id, "copack");
+  assert.equal(manifest.id, "copack-agents");
+  assert.equal(manifest.name, "CoPack-Agents");
   assert.equal(manifest.configSchema.type, "object");
   assert.deepEqual(manifest.configSchema.properties.mode.enum, ["auto", "qos", "elastic"]);
   assert.equal(manifest.configSchema.properties.allowAdminReap.default, false);
-  assert.equal(pkg.name, "openclaw-copack");
+  assert.equal(pkg.name, "copack-agents");
   assert.equal(pkg.version, "1.0.0");
   assert.deepEqual(pkg.openclaw.extensions, ["./dist/index.js"]);
   assert.ok(pkg.openclaw.compat?.pluginApi);
@@ -346,7 +347,7 @@ test("npm pack builds a self-contained tarball that imports compiled dist/index.
 
     // Dynamic import of compiled pure ESM JS from isolated unpacked directory
     const mod = await import(pathToFileURL(path.join(pkgRoot, "dist", "index.js")).href);
-    assert.equal(mod.default.id, "copack");
+    assert.equal(mod.default.id, "copack-agents");
     const gw = new MockOpenClawGateway();
     mod.default.register(gw.createApi({ copackUrl: "http://127.0.0.1:19999" }));
 

@@ -89,6 +89,6 @@ jobs:
         run: |
           npm run build:check
           npm pack --dry-run
-        working-directory: plugins/openclaw/copack
+        working-directory: plugins/openclaw/copack-agents
       - name: Run OpenClaw plugin end-to-end & tarball smoke tests
         run: node --test plugins/openclaw/tests/openclaw_plugins.test.ts
