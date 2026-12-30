@@ -2,12 +2,12 @@
 
 This directory stores all raw benchmark CSVs, JSON statistics, and live memory traces for both CoPack-Agents papers:
 
-- **[`paper1_gcp/`](paper1_gcp/)** — Paper 1 (`v0.0.1`, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695), [PDF](../paper-v0.0.1/main.pdf)): Firecracker KVM zero-swap density (`n2-standard-32`, up to `1,024` C / `512` Python microVMs in `5.0 GiB`) and live `vLLM 0.35.0` NVMe-offload / scheduler runs (`g2-standard-8`/`12`, NVIDIA L4 `24 GiB`).
-- **[`paper2_dgx_spark/`](paper2_dgx_spark/)** — Paper 2 (`v0.0.2`, [PDF](../paper-v0.0.2/main.pdf)): Live NVIDIA DGX Spark (`GB10`, `121 GiB` unified LPDDR5X, `0 B` swap, `TP = 1`) evaluation matrix (`E1–E6`).
+- **[`paper1_gcp/`](paper1_gcp/)** — Paper 1 (`v0.0.1`, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695), [PDF](../papers/v0.0.1/main.pdf)): Firecracker KVM zero-swap density (`n2-standard-32`, up to `1,024` C / `512` Python microVMs in `5.0 GiB`) and live `vLLM 0.35.0` NVMe-offload / scheduler runs (`g2-standard-8`/`12`, NVIDIA L4 `24 GiB`).
+- **[`paper2_dgx_spark/`](paper2_dgx_spark/)** — Paper 2 (`v0.0.2`, [PDF](../papers/v0.0.2/main.pdf)): Live NVIDIA DGX Spark (`GB10`, `121 GiB` unified LPDDR5X, `0 B` swap, `TP = 1`) evaluation matrix (`E1–E6`).
 
-Regenerate all vector SVG figures from these datasets with `make figures` (or `python3 paper-v0.0.1/generate_figures.py` and `python3 paper-v0.0.2/generate_figures.py`).
+Regenerate all vector SVG figures from these datasets with `make figures` (or `python3 papers/v0.0.1/generate_figures.py` and `python3 papers/v0.0.2/generate_figures.py`).
 
-![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](../assets/ram_breathing.gif)
+![Live NVIDIA DGX Spark RAM Breathing Trace (3 ↔ 17 GiB)](paper2_dgx_spark/ram_breathing.gif)
 
 *Live NVIDIA DGX Spark (`GB10`) E3 trace ([`e3_m2m3_full_trace.csv`](paper2_dgx_spark/traces/e3_m2m3_full_trace.csv)): bidirectional `3 ↔ 17 GiB` RAM movement inside a fixed `20 GiB` pool with `0` conservation violations and `0` OOMs.*
 
@@ -15,7 +15,7 @@ Regenerate all vector SVG figures from these datasets with `make figures` (or `p
 
 ## Paper 2 Observed Improvements (Live NVIDIA DGX Spark `GB10`)
 
-Strictly matched total host RAM pools (sandbox cgroup `memory.max` + Tier-1 CPU + Tier-2 Elastic DRAM) on live `vllm/vllm-openai:v0.35.0` ([`paper2_dgx_spark/`](paper2_dgx_spark/)). Full methodology and ablations are in [paper-v0.0.2/main.pdf](../paper-v0.0.2/main.pdf).
+Strictly matched total host RAM pools (sandbox cgroup `memory.max` + Tier-1 CPU + Tier-2 Elastic DRAM) on live `vllm/vllm-openai:v0.35.0` ([`paper2_dgx_spark/`](paper2_dgx_spark/)). Full methodology and ablations are in [papers/v0.0.2/main.pdf](../papers/v0.0.2/main.pdf).
 
 | Experiment | Matched Pool | Baseline | CoPack `v0.0.2` (`Elastic`) | Observed Improvement & Honest Trade-Off |
 |---|---:|---|---|---|

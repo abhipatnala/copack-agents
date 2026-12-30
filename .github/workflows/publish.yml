@@ -1,0 +1,91 @@
+name: Publish to PyPI
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      repository:
+        description: "Target package index (pypi or testpypi)"
+        required: true
+        default: "pypi"
+        type: choice
+        options:
+          - pypi
+          - testpypi
+
+permissions:
+  contents: read
+
+jobs:
+  build-dist:
+    name: Build & verify wheel + sdist
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install build and twine
+        run: python3 -m pip install --upgrade pip build twine
+      - name: Build sdist and wheel
+        run: python3 -m build
+      - name: Check package metadata with twine
+        run: twine check --strict dist/*
+      - name: Smoke-test built wheel in isolated venv
+        run: |
+          python3 -m venv /tmp/copack-wheel-venv
+          /tmp/copack-wheel-venv/bin/pip install --no-deps dist/*.whl
+          /tmp/copack-wheel-venv/bin/copack-agents --help > /dev/null
+          /tmp/copack-wheel-venv/bin/copack-agents openclaw detect --no-probe > /dev/null
+          /tmp/copack-wheel-venv/bin/copack-agents demo --fast --no-live > /dev/null
+          python3 -c '
+          import glob, zipfile
+          whl = glob.glob("dist/*.whl")[0]
+          with zipfile.ZipFile(whl) as zf:
+              names = zf.namelist()
+          assert any(n.startswith("copack_agents/cli.py") for n in names), names
+          assert not any(n.startswith("benchmarks/") for n in names), "benchmarks/ must not be packaged in wheel"
+          print(f"Verified wheel {whl}: {len(names)} files")
+          '
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+
+  publish-pypi:
+    name: Publish to PyPI (Trusted Publisher)
+    needs: build-dist
+    if: github.event_name == 'release' || github.event.inputs.repository == 'pypi'
+    runs-on: ubuntu-24.04
+    environment:
+      name: pypi
+      url: https://pypi.org/p/copack-agents
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+
+  publish-testpypi:
+    name: Publish to TestPyPI (Trusted Publisher)
+    needs: build-dist
+    if: github.event_name == 'workflow_dispatch' && github.event.inputs.repository == 'testpypi'
+    runs-on: ubuntu-24.04
+    environment:
+      name: testpypi
+      url: https://test.pypi.org/p/copack-agents
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-package-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          repository-url: https://test.pypi.org/legacy/
