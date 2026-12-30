@@ -12,17 +12,29 @@ Instead, please report them privately using **GitHub Private Vulnerability Repor
 If GitHub Private Vulnerability Reporting is unavailable, open a minimal issue asking for a private contact channel without including exploit details.
 
 ### What to Include
-- Component affected (e.g., `csrc/uffd_daemon.c`, `csrc/merge_diff.c`, `copack_agents/runtime/copackd.py`, `PhaseMapSHM` / `BudgetSHM`, `copack_agents/runtime/fc_coordinator.py`)
+- Component affected (e.g., `csrc/uffd_daemon.c`, `csrc/merge_diff.c`, `copack_agents/runtime/copackd.py`, `plugins/openclaw/copack/`, `PhaseMapSHM` / `BudgetSHM`, `copack_agents/runtime/fc_coordinator.py`)
 - Reproduction steps or proof-of-concept
-- Affected OS, kernel version, Python version, and commit SHA
+- Affected OS, kernel version, Python/Node version, and commit SHA
 
 We aim to acknowledge reports within **72 hours** and provide a remediation plan or status update within **7 days**.
 
 ## Security Scope & Deployment Hardening Notes
 
-`copack-agents` is a systems research prototype targeting single-node hosts (`cgroup v2`, `userfaultfd`, shared memory, and local OpenAI-compatible LLM proxies). When deploying or testing:
+`copack-agents` is a single-node co-packing runtime (`cgroup v2`, shared memory, local OpenAI-compatible LLM proxy, and optional Firecracker/KVM helpers). When deploying or testing:
 
-- **`copackd` OpenAI reverse proxy (`copack_agents/runtime/copackd.py`):** Always bind to `127.0.0.1` unless fronted by TLS/reverse-proxy authentication, and set an admin bearer token (`--admin-token` / `COPACKD_ADMIN_TOKEN`) when exposing `/copack/v1/*` control endpoints.
+- **`copackd` OpenAI reverse proxy (`copack_agents/runtime/copackd.py`):**
+  - Always bind to `127.0.0.1` unless fronted by TLS/reverse-proxy authentication.
+  - Set `--admin-token` to protect `/v1/copack/*` and `/metrics` endpoints.
+- **Session-Scoped Cleanup & Cross-Session Authorization (`v1.0.0+`):**
+  - `copackd` mints a per-daemon, session-scoped 256-bit HMAC token (`X-CoPack-Session-Token`) bound strictly to each `agent_id` on `POST /v1/copack/agents/<id>/phase`.
+  - Destructive session-close endpoints (`DELETE /v1/copack/agents/<id>`, `POST /v1/copack/agents/<id>/close`, and `POST /v1/copack/agents/<id>/phase` with `phase="CLOSED"`) enforce caller ownership:
+    - If `X-CoPack-Session-Token` is presented, it must cryptographically match the target session (`403 session_token_mismatch` otherwise).
+    - If `X-CoPack-Caller-Session` is empty or unknown (`""`, `"unknown"`, `"anonymous"`), the request fails closed (`403 missing_caller_identity`).
+    - Cross-session deletion (`X-CoPack-Caller-Session != target`) is rejected (`403 cross_session_reap_forbidden`) unless `--admin-token` is configured on `copackd`, a matching admin token is presented, **and** `X-CoPack-Admin-Action: cross-session-reap` is explicitly supplied.
+  - Every allowed and denied destructive close is recorded in structured audit logs (caller principal, invoking session, target session, authorization decision, reason, and result) without logging tokens or secrets.
+- **OpenClaw Plugin (`openclaw-copack`, `plugins/openclaw/copack/`):**
+  - `copack_reap_session` is registered via OpenClaw's tool factory (`api.registerTool((ctx) => ...)`) and bound strictly to the authenticated invoking session from OpenClaw's trusted execution context. It accepts **no** model-supplied target session parameter and **fails closed** (tool withheld) whenever caller identity is unavailable.
+  - Arbitrary cross-session reaping is separated into `copack_admin_reap_session`, which is **disabled by default** (`allowAdminReap: false`) and exposed only when `allowAdminReap: true`, `toolCtx.senderIsOwner === true`, a trusted invoking session is present, **and** `adminToken` is configured for server-side verification in `copackd`.
 - **Shared memory segments (`PhaseMapSHM`, `BudgetSHM`, `NVMeIOGate`):** Created with restrictive permissions (`0o600` / `0o660`) and symlink checks. Do not place shared-memory files in world-writable directories with untrusted multi-tenant local users.
 - **Per-agent `cache_salt`:** `HMAC-SHA256` per-agent `cache_salt` prevents accidental prefix-cache sharing across agents inside `vLLM`, but is a mitigation — not a cryptographic isolation boundary against side-channel attacks on shared GPU hardware.
-- **C11 helpers (`csrc/`):** Compiled with `-O2 -Wall -Wextra -Werror`. Run `uffd_daemon` and `merge_diff` with minimal required privileges (`vm.unprivileged_userfaultfd=1` or scoped `CAP_SYS_PTRACE`) rather than broad root privileges where possible.
+- **C11 helpers (`csrc/`):** Optional standalone Linux KVM helpers compiled with `-O2 -Wall -Wextra -Werror` (not used by `copackd` or OpenClaw). Run `uffd_daemon` and `merge_diff` with minimal required privileges (`vm.unprivileged_userfaultfd=1` or scoped `CAP_SYS_PTRACE`) rather than broad root privileges where possible.

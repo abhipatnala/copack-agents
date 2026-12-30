@@ -307,6 +307,152 @@ class TestOpenClawDaemonIntegration(unittest.TestCase):
                 daemon.stop()
                 mock_vllm.close()
 
+    def test_session_close_authorization_and_audit(self) -> None:
+        mock_srv = _MockLlamaServer()
+        secret_admin = "test-admin-secret-999"
+        daemon_auth = CoPackDaemon(
+            backend_url=mock_srv.url,
+            backend_type="llamacpp",
+            listen_port=0,
+            admin_token=secret_admin,
+            idle_close_ttl_s=0.0,
+        )
+        daemon_no_admin = CoPackDaemon(
+            backend_url=mock_srv.url,
+            backend_type="llamacpp",
+            listen_port=0,
+            admin_token=None,
+            idle_close_ttl_s=0.0,
+        )
+        try:
+            daemon_auth.start(background=True)
+            daemon_no_admin.start(background=True)
+            base_auth = daemon_auth.base_url
+            base_open = daemon_no_admin.base_url
+            auth_hdr = {"X-CoPack-Admin-Token": secret_admin}
+
+            # Register sessions A and B and obtain session-scoped HMAC tokens
+            st, ph_a = _http_json(
+                f"{base_auth}/v1/copack/agents/sessA/phase",
+                method="POST",
+                payload={"phase": "THINKING", "qos_class": "NORMAL"},
+                headers=auth_hdr,
+            )
+            self.assertEqual(st, 200)
+            tok_a = ph_a["session_token"]
+            st, ph_b = _http_json(
+                f"{base_auth}/v1/copack/agents/sessB/phase",
+                method="POST",
+                payload={"phase": "THINKING", "qos_class": "HIGH"},
+                headers=auth_hdr,
+            )
+            self.assertEqual(st, 200)
+            self.assertNotEqual(tok_a, ph_b["session_token"])
+
+            # 1. Cross-session DELETE without explicit admin action -> 403 Forbidden
+            st, err = _http_json(
+                f"{base_auth}/v1/copack/agents/sessB",
+                method="DELETE",
+                headers={**auth_hdr, "X-CoPack-Caller-Session": "sessA"},
+            )
+            self.assertEqual(st, 403)
+            self.assertEqual(err["code"], "cross_session_reap_forbidden")
+
+            # 2. Cross-session POST /close and POST /phase CLOSED -> 403 Forbidden
+            st, err = _http_json(
+                f"{base_auth}/v1/copack/agents/sessB/close",
+                method="POST",
+                payload={"caller_session": "sessA"},
+                headers=auth_hdr,
+            )
+            self.assertEqual(st, 403)
+            self.assertEqual(err["code"], "cross_session_reap_forbidden")
+
+            st, err = _http_json(
+                f"{base_auth}/v1/copack/agents/sessB/phase",
+                method="POST",
+                payload={"phase": "CLOSED", "caller_session": "sessA"},
+                headers=auth_hdr,
+            )
+            self.assertEqual(st, 403)
+            self.assertEqual(err["code"], "cross_session_reap_forbidden")
+
+            # 3. Session A token presented against Session B -> 403 session_token_mismatch
+            st, err = _http_json(
+                f"{base_auth}/v1/copack/agents/sessB",
+                method="DELETE",
+                headers={
+                    **auth_hdr,
+                    "X-CoPack-Caller-Session": "sessB",
+                    "X-CoPack-Session-Token": tok_a,
+                },
+            )
+            self.assertEqual(st, 403)
+            self.assertEqual(err["code"], "session_token_mismatch")
+
+            # 4. Empty or unknown caller identity -> 403 missing_caller_identity
+            for bad_caller in ("", "unknown", "anonymous"):
+                st, err = _http_json(
+                    f"{base_auth}/v1/copack/agents/sessB",
+                    method="DELETE",
+                    headers={**auth_hdr, "X-CoPack-Caller-Session": bad_caller},
+                )
+                self.assertEqual(st, 403)
+                self.assertEqual(err["code"], "missing_caller_identity")
+
+            # 5. Unauthenticated daemon (admin_token=None) ALWAYS rejects cross-session reap
+            st, err = _http_json(
+                f"{base_open}/v1/copack/agents/sessB",
+                method="DELETE",
+                headers={
+                    "X-CoPack-Caller-Session": "sessA",
+                    "X-CoPack-Admin-Action": "cross-session-reap",
+                },
+            )
+            self.assertEqual(st, 403)
+            self.assertEqual(err["code"], "cross_session_reap_forbidden")
+
+            # 6. Self-reap with matching caller + session token -> 200 OK
+            st, ok_self = _http_json(
+                f"{base_auth}/v1/copack/agents/sessA",
+                method="DELETE",
+                headers={
+                    **auth_hdr,
+                    "X-CoPack-Caller-Session": "sessA",
+                    "X-CoPack-Session-Token": tok_a,
+                },
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(ok_self["closed"])
+            self.assertEqual(ok_self["reason"], "self_session_reap")
+
+            # 7. Explicitly authorized admin cross-session reap -> 200 OK
+            st, ok_admin = _http_json(
+                f"{base_auth}/v1/copack/agents/sessB",
+                method="DELETE",
+                headers={
+                    **auth_hdr,
+                    "X-CoPack-Caller-Session": "owner-main",
+                    "X-CoPack-Caller-Principal": "owner-uid-1",
+                    "X-CoPack-Admin-Action": "cross-session-reap",
+                },
+            )
+            self.assertEqual(st, 200)
+            self.assertTrue(ok_admin["closed"])
+            self.assertEqual(ok_admin["reason"], "authorized_admin_cross_session_reap")
+
+            # 8. Verify audit log recorded denials + successes without leaking tokens
+            st, status = _http_json(f"{base_auth}/v1/copack/status", headers=auth_hdr)
+            self.assertEqual(st, 200)
+            self.assertEqual(status["close_denied_total"], 7)
+            serialized_audit = json.dumps(list(daemon_auth._audit_log))
+            self.assertNotIn(secret_admin, serialized_audit)
+            self.assertNotIn(tok_a, serialized_audit)
+        finally:
+            daemon_auth.stop()
+            daemon_no_admin.stop()
+            mock_srv.close()
+
 
 class TestOpenClawCLIAndConfigGen(unittest.TestCase):
     def test_detect_and_generate_both_profiles(self) -> None:
