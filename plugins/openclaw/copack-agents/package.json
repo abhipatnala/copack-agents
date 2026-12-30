@@ -1,5 +1,5 @@
 {
-  "name": "openclaw-copack",
+  "name": "copack-agents",
   "version": "1.0.0",
   "description": "CoPack-Agents plugin for OpenClaw: QoS pacing, heavy-tool gating, and bidirectional elastic KV-sandbox RAM coordination for local multi-agent LLM fleets",
   "type": "module",
@@ -32,7 +32,7 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/abhipatnala/copack-agents.git",
-    "directory": "plugins/openclaw/copack"
+    "directory": "plugins/openclaw/copack-agents"
   },
   "homepage": "https://github.com/abhipatnala/copack-agents#readme",
   "bugs": {

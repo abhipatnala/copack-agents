@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * Zero-dependency build script for `openclaw-copack`.
+ * Zero-dependency build script for `copack-agents`.
  *
  * Uses Node's built-in `module.stripTypeScriptTypes()` to emit pure ESM
  * JavaScript (`dist/core.js`, `dist/index.js`) from `src/*.ts` so the plugin

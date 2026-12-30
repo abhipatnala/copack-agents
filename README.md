@@ -1,7 +1,7 @@
 # CoPack-Agents
 
 [![CI](https://github.com/abhipatnala/copack-agents/actions/workflows/ci.yml/badge.svg)](https://github.com/abhipatnala/copack-agents/actions/workflows/ci.yml)
-[![ClawHub](https://img.shields.io/badge/ClawHub-openclaw--copack-111827.svg)](https://clawhub.ai)
+[![ClawHub](https://img.shields.io/badge/ClawHub-copack--agents-111827.svg)](https://clawhub.ai)
 [![arXiv Paper 1](https://img.shields.io/badge/arXiv-2612.35695-b31b1b.svg)](https://arxiv.org/abs/2612.35695)
 [![License: Apache-2.0](https://img.shields.io/badge/License-Apache--2.0-blue.svg)](LICENSE)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-3776AB.svg)](pyproject.toml)
@@ -46,9 +46,9 @@ pip install --no-deps -e .
 python3 -m unittest discover -s tests  # verify local test suite (Linux C helpers: `make build`)
 ```
 
-### 2. Use with OpenClaw (`openclaw-copack`)
+### 2. Use with OpenClaw (`copack-agents`)
 
-Install the unified, zero-dependency TypeScript plugin from [ClawHub](https://clawhub.ai) ([`plugins/openclaw/copack/`](plugins/openclaw/copack/), plugin ID `copack`) — one package adapts automatically (`mode: "auto"`) across any OS and local LLM backend ([full plugin docs](plugins/openclaw/README.md)):
+Install the unified, zero-dependency plugin from [ClawHub](https://clawhub.ai) ([`plugins/openclaw/copack-agents/`](plugins/openclaw/copack-agents/)) — one package adapts automatically (`mode: "auto"`) across any OS and local LLM backend ([full plugin docs](plugins/openclaw/README.md)):
 
 | Mode | Best For | What It Does |
 |---|---|---|
@@ -56,7 +56,7 @@ Install the unified, zero-dependency TypeScript plugin from [ClawHub](https://cl
 | **`elastic`** | Linux unified-memory & single-GPU hosts (`vLLM 0.35.0+` + Docker `cgroup v2`) | Unpaced native-priority `vLLM` (`--max-inflight 0`) + bidirectional KV slabs ↔ `openclaw-sandboxes.slice`; pushes OpenClaw lifecycle hooks into `PhaseMapSHM` for instant slab reaping |
 
 ```bash
-openclaw plugins install openclaw-copack                              # install from ClawHub
+openclaw plugins install copack-agents                                # install from ClawHub
 copack-agents openclaw detect                                         # inspect OS, RAM, GPU, local backends
 copack-agents openclaw init --profile auto --out-dir ./copack-setup   # generates openclaw.snippet.json + start-copackd.sh
 ```
@@ -99,7 +99,7 @@ copack-agents gen-vllm-config \
 ## Repository Layout
 
 - `copack_agents/` — Core stdlib package (`common/`, `ipc/`, `memory/`, `scheduling/`, `runtime/`, `telemetry/`, `integrations/`, `cli.py`, `config.py`).
-- `plugins/openclaw/` — Unified publish-ready TypeScript plugin ([`openclaw-copack`](plugins/openclaw/copack/), `qos` & `elastic` modes) + Node E2E and `npm pack` tests.
+- `plugins/openclaw/` — Unified publish-ready OpenClaw plugin ([`copack-agents`](plugins/openclaw/copack-agents/), `qos` & `elastic` modes) + Node E2E and `npm pack` tests.
 - `csrc/` — Optional C11 Linux KVM helpers (`uffd_daemon`, `merge_diff`, `pagemap_trim`, `memtouch_vsock`) used only by the standalone Firecracker microVM coordinator (not needed for `copackd` or OpenClaw).
 - `benchmarks/` & `scripts/` — Evaluation harnesses and launch scripts (`spark/`, `firecracker/`, `gcp/`, `vllm/`).
 - `results/` — [Benchmark summary](results/README.md) and raw datasets (`paper1_gcp/`, `paper2_dgx_spark/`).

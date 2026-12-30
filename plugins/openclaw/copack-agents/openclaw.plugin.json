@@ -1,6 +1,6 @@
 {
-  "id": "copack",
-  "name": "CoPack-Agents (QoS Pacing & Elastic KV-Sandbox RAM)",
+  "id": "copack-agents",
+  "name": "CoPack-Agents",
   "description": "Coordinates multi-agent OpenClaw fleets sharing a local LLM: protects interactive chat via QoS classification and heavy-tool gating across any OpenAI-compatible engine, and unlocks bidirectional mmap/munmap KV-sandbox RAM sharing and instant PHASE_CLOSED slab reaping on Linux vLLM + cgroup v2 hosts.",
   "activation": {
     "onStartup": true

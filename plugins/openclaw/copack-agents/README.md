@@ -1,6 +1,6 @@
-# `openclaw-copack` — CoPack-Agents Plugin for OpenClaw
+# `copack-agents` — CoPack-Agents Plugin for OpenClaw
 
-Zero-dependency plugin (`id: "copack"`) connecting [OpenClaw](https://openclaw.ai) multi-agent fleets to [`copack-agents`](https://github.com/abhipatnala/copack-agents) (`copackd`).
+Zero-dependency plugin (`id: "copack-agents"`) connecting [OpenClaw](https://openclaw.ai) multi-agent fleets to [`copack-agents`](https://github.com/abhipatnala/copack-agents) (`copackd`).
 
 One plugin adapts automatically (`mode: "auto"`) to any local hardware and OpenAI-compatible LLM engine:
 
@@ -17,10 +17,10 @@ One plugin adapts automatically (`mode: "auto"`) to any local hardware and OpenA
 
 ```bash
 # From ClawHub:
-openclaw plugins install openclaw-copack
+openclaw plugins install copack-agents
 
 # Or directly from a local clone of copack-agents:
-openclaw plugins install ./plugins/openclaw/copack
+openclaw plugins install ./plugins/openclaw/copack-agents
 ```
 
 ## Quick Setup with `copack-agents`
@@ -40,7 +40,7 @@ Merge `./copack-setup/openclaw.snippet.json` into `~/.openclaw/openclaw.json`, t
 {
   "plugins": {
     "entries": {
-      "copack": {
+      "copack-agents": {
         "enabled": true,
         "config": {
           "mode": "auto",
