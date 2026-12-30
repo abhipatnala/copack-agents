@@ -16,7 +16,7 @@ One plugin adapts automatically (`mode: "auto"`) to any local hardware and OpenA
 ## Install
 
 ```bash
-# From ClawHub (once published):
+# From ClawHub:
 openclaw plugins install openclaw-copack
 
 # Or directly from a local clone of copack-agents:
@@ -26,7 +26,7 @@ openclaw plugins install ./plugins/openclaw/copack
 ## Quick Setup with `copack-agents`
 
 ```bash
-pip install --no-deps -e .                                           # from the copack-agents repo
+pip install copack-agents
 copack-agents openclaw detect                                        # inspect OS, RAM, GPU, local backends
 copack-agents openclaw init --profile auto --out-dir ./copack-setup  # generates openclaw.snippet.json + start-copackd.sh
 ./copack-setup/start-copackd.sh

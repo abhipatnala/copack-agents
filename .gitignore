@@ -16,26 +16,16 @@ bin/
 *.o
 *.so
 
-# LaTeX build intermediates of Paper 1 (v0.0.1) and Paper 2 (v0.0.2)
-# (keep main.tex, references.bib, figures/, main.pdf).
-paper-v0.0.1/*.aux
-paper-v0.0.1/*.bbl
-paper-v0.0.1/*.blg
-paper-v0.0.1/*.fdb_latexmk
-paper-v0.0.1/*.fls
-paper-v0.0.1/*.log
-paper-v0.0.1/*.out
-paper-v0.0.1/*.synctex.gz
-paper-v0.0.1/*.toc
-paper-v0.0.2/*.aux
-paper-v0.0.2/*.bbl
-paper-v0.0.2/*.blg
-paper-v0.0.2/*.fdb_latexmk
-paper-v0.0.2/*.fls
-paper-v0.0.2/*.log
-paper-v0.0.2/*.out
-paper-v0.0.2/*.synctex.gz
-paper-v0.0.2/*.toc
+# LaTeX build intermediates under papers/ (keep main.tex, references.bib, figures/, main.pdf).
+papers/*/*.aux
+papers/*/*.bbl
+papers/*/*.blg
+papers/*/*.fdb_latexmk
+papers/*/*.fls
+papers/*/*.log
+papers/*/*.out
+papers/*/*.synctex.gz
+papers/*/*.toc
 
 # OS & editor files
 .DS_Store
