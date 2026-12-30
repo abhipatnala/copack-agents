@@ -1,6 +1,6 @@
 {
   "name": "openclaw-copack",
-  "version": "0.0.2",
+  "version": "1.0.0",
   "description": "CoPack-Agents plugin for OpenClaw: QoS pacing, heavy-tool gating, and bidirectional elastic KV-sandbox RAM coordination for local multi-agent LLM fleets",
   "type": "module",
   "main": "./dist/index.js",

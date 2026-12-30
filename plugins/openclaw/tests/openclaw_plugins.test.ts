@@ -4,7 +4,8 @@
  *   - `qos` mode (Ollama / llama.cpp / MLX + `--pacing-auto-engage` + heavy-tool gate + slot erase)
  *   - `elastic` mode (vLLM + `PhaseMapSHM` + `BudgetSHM` + unpaced native priority + instant slab reap)
  *   - `auto` mode dynamic detection from live `copackd` status
- *   - Self-contained `npm pack` tarball verification (extracts to isolated temp dir and imports cleanly)
+ *   - Authorization & fail-closed security boundary (`MCP07` cross-session reap protection & audit logs)
+ *   - Self-contained `npm pack` tarball verification (extracts to isolated temp dir and imports `dist/index.js`)
  */
 
 import test from "node:test";
@@ -18,10 +19,13 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import copackPlugin, {
   classifyOpenClawSession,
   resolveEffectiveMode,
+  resolveTrustedToolSession,
   type OpenClawHookContext,
   type OpenClawHookEvent,
   type OpenClawPluginApi,
   type OpenClawToolCallDecision,
+  type OpenClawToolContext,
+  type OpenClawToolFactory,
   type OpenClawToolSpec,
 } from "../copack/src/index.ts";
 
@@ -36,7 +40,8 @@ type HookFn = (
 
 class MockOpenClawGateway {
   readonly hooks = new Map<string, HookFn[]>();
-  readonly tools = new Map<string, OpenClawToolSpec>();
+  readonly staticTools = new Map<string, OpenClawToolSpec>();
+  readonly toolFactories: OpenClawToolFactory[] = [];
   readonly logs: string[] = [];
 
   createApi(pluginConfig: Record<string, unknown>): OpenClawPluginApi {
@@ -53,10 +58,25 @@ class MockOpenClawGateway {
         list.push(handler);
         this.hooks.set(hookName, list);
       },
-      registerTool: (spec) => {
-        this.tools.set(spec.name, spec);
+      registerTool: (specOrFactory) => {
+        if (typeof specOrFactory === "function") {
+          this.toolFactories.push(specOrFactory);
+        } else {
+          this.staticTools.set(specOrFactory.name, specOrFactory);
+        }
       },
     };
+  }
+
+  resolveTools(ctx: OpenClawToolContext): Map<string, OpenClawToolSpec> {
+    const resolved = new Map<string, OpenClawToolSpec>(this.staticTools);
+    for (const factory of this.toolFactories) {
+      const tool = factory(ctx);
+      if (tool) {
+        resolved.set(tool.name, tool);
+      }
+    }
+    return resolved;
   }
 
   async emit(
@@ -84,7 +104,10 @@ interface StartedDaemon {
   stop: () => Promise<void>;
 }
 
-async function startLiveCoPackFixture(mode: "qos" | "elastic"): Promise<StartedDaemon> {
+async function startLiveCoPackFixture(
+  mode: "qos" | "elastic",
+  adminToken?: string,
+): Promise<StartedDaemon> {
   const pyScript = `
 import json, sys, tempfile, threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -95,6 +118,7 @@ from copack_agents.runtime.copackd import CoPackDaemon
 from copack_agents.ipc.phase_shm import PhaseMapSHM
 
 mode = sys.argv[1]
+admin_token = sys.argv[2] if len(sys.argv) > 2 and sys.argv[2] else None
 erased_slots = []
 chat_count = 0
 td = tempfile.TemporaryDirectory()
@@ -133,7 +157,16 @@ class MockBackend(BaseHTTPRequestHandler):
                                 phase_map[key] = {"phase": slot["phase"], "qos": slot["qos_class"], "tool_s": round(slot["expected_tool_s"], 3)}
                 finally:
                     r.close()
-            body = json.dumps({"erased_slots": erased_slots, "chat_count": chat_count, "phase_map": phase_map}).encode()
+            with daemon._lock:
+                active_ids = sorted(daemon._sessions.keys())
+                denied_total = daemon._close_denied_total
+            body = json.dumps({
+                "erased_slots": erased_slots,
+                "chat_count": chat_count,
+                "phase_map": phase_map,
+                "active_sessions": active_ids,
+                "close_denied_total": denied_total,
+            }).encode()
         else:
             self.send_response(404); self.end_headers(); return
         self.send_response(200)
@@ -180,6 +213,7 @@ daemon = CoPackDaemon(
     max_concurrent_heavy_tools=(1 if mode == "qos" else 4),
     heavy_tool_high_reserve=1,
     sandbox_driver=driver,
+    admin_token=admin_token,
     idle_close_ttl_s=0.0,
 )
 daemon.start(background=True)
@@ -192,7 +226,7 @@ finally:
     td.cleanup()
 `;
 
-  const proc = spawn("python3", ["-c", pyScript, mode], {
+  const proc = spawn("python3", ["-c", pyScript, mode, adminToken ?? ""], {
     cwd: REPO_ROOT,
     stdio: ["pipe", "pipe", "pipe"],
   });
@@ -254,9 +288,13 @@ test("OpenClaw session QoS classifier maps main, subagent, and cron sessions acc
   const cronCls = classifyOpenClawSession({}, { sessionKey: "agent:main:cron:nightly-digest" });
   assert.equal(cronCls.qosClass, "BATCH");
   assert.equal(cronCls.sessionKind, "cron");
+
+  assert.equal(resolveTrustedToolSession({}), null);
+  assert.equal(resolveTrustedToolSession({ sessionKey: "unknown" }), null);
+  assert.equal(resolveTrustedToolSession({ sessionKey: "agent:main:main" }), "agent:main:main");
 });
 
-test("Plugin manifest & package.json declare valid ClawHub/npm metadata", () => {
+test("Plugin manifest & package.json declare valid ClawHub/npm metadata at v1.0.0", () => {
   const manifest = JSON.parse(
     fs.readFileSync(path.join(PLUGIN_DIR, "openclaw.plugin.json"), "utf8"),
   );
@@ -265,7 +303,9 @@ test("Plugin manifest & package.json declare valid ClawHub/npm metadata", () => 
   assert.equal(manifest.id, "copack");
   assert.equal(manifest.configSchema.type, "object");
   assert.deepEqual(manifest.configSchema.properties.mode.enum, ["auto", "qos", "elastic"]);
+  assert.equal(manifest.configSchema.properties.allowAdminReap.default, false);
   assert.equal(pkg.name, "openclaw-copack");
+  assert.equal(pkg.version, "1.0.0");
   assert.deepEqual(pkg.openclaw.extensions, ["./dist/index.js"]);
   assert.ok(pkg.openclaw.compat?.pluginApi);
   assert.ok(Array.isArray(pkg.files) && pkg.files.includes("openclaw.plugin.json"));
@@ -273,7 +313,7 @@ test("Plugin manifest & package.json declare valid ClawHub/npm metadata", () => 
   assert.equal(resolveEffectiveMode("auto", null), "qos");
 });
 
-test("npm pack builds a self-contained tarball that imports cleanly outside the repo", async () => {
+test("npm pack builds a self-contained tarball that imports compiled dist/index.js cleanly outside the repo", async () => {
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "openclaw-copack-pack-"));
   try {
     const tgzName = execFileSync(
@@ -309,8 +349,18 @@ test("npm pack builds a self-contained tarball that imports cleanly outside the 
     assert.equal(mod.default.id, "copack");
     const gw = new MockOpenClawGateway();
     mod.default.register(gw.createApi({ copackUrl: "http://127.0.0.1:19999" }));
-    assert.ok(gw.tools.has("copack_status"));
-    assert.ok(gw.tools.has("copack_reap_session"));
+
+    // Fail-closed with empty caller context: only read-only copack_status is exposed
+    const anonTools = gw.resolveTools({});
+    assert.ok(anonTools.has("copack_status"));
+    assert.ok(!anonTools.has("copack_reap_session"));
+    assert.ok(!anonTools.has("copack_admin_reap_session"));
+
+    // Authenticated session context gets self-only copack_reap_session (no sessionKey param)
+    const userTools = gw.resolveTools({ sessionKey: "agent:main:subagent:1", senderIsOwner: false });
+    assert.ok(userTools.has("copack_reap_session"));
+    assert.ok(!userTools.has("copack_admin_reap_session"));
+    assert.deepEqual(userTools.get("copack_reap_session")!.parameters.properties, {});
   } finally {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
@@ -331,8 +381,9 @@ test("QoS mode (auto): end-to-end auto-pacing, heavy-tool pressure shedding, and
       }),
     );
 
-    assert.ok(gw.tools.has("copack_status"));
-    assert.ok(gw.tools.has("copack_reap_session"));
+    const tools = gw.resolveTools({ sessionKey: "agent:main:subagent:99", senderIsOwner: false });
+    assert.ok(tools.has("copack_status"));
+    assert.ok(tools.has("copack_reap_session"));
 
     // 1. Subagent spawned + hits copackd chat endpoint (assigns llama-server slot 0)
     await gw.emit("subagent_spawned", { childSessionKey: "agent:main:subagent:99" });
@@ -395,7 +446,7 @@ test("QoS mode (auto): end-to-end auto-pacing, heavy-tool pressure shedding, and
     assert.deepEqual(state.erased_slots, [0]);
 
     // 5. Status tool auto-detects qos mode and returns formatted telemetry
-    const statusRes = await gw.tools.get("copack_status")!.execute("t1", {});
+    const statusRes = await tools.get("copack_status")!.execute("t1", {});
     assert.match(statusRes.content[0].text, /qos \/ llamacpp/);
     assert.match(statusRes.content[0].text, /auto_engage=true/);
     assert.equal((statusRes.details as Record<string, unknown>).effective_mode, "qos");
@@ -418,8 +469,9 @@ test("Elastic mode (auto): end-to-end PhaseMapSHM transitions, instant PHASE_CLO
       }),
     );
 
-    assert.ok(gw.tools.has("copack_status"));
-    assert.ok(gw.tools.has("copack_reap_session"));
+    const tools = gw.resolveTools({ sessionKey: "agent:main:subagent:99", senderIsOwner: false });
+    assert.ok(tools.has("copack_status"));
+    assert.ok(tools.has("copack_reap_session"));
 
     // 1. llm_input -> THINKING in PhaseMapSHM
     await gw.emit("llm_input", { model: "Qwen2.5-Coder-7B", provider: "copack" }, { sessionKey: "agent:main:subagent:99" });
@@ -444,12 +496,159 @@ test("Elastic mode (auto): end-to-end PhaseMapSHM transitions, instant PHASE_CLO
     assert.equal(state.phase_map["agent:main:subagent:99"].phase, "CLOSED");
 
     // 4. copack_status auto-detects elastic mode and reports BudgetSHM slabs & hit rate
-    const statusRes = await gw.tools.get("copack_status")!.execute("t2", {});
+    const statusRes = await tools.get("copack_status")!.execute("t2", {});
     assert.match(statusRes.content[0].text, /elastic \/ vllm \/ openclaw-sandboxes\.slice/);
     assert.match(statusRes.content[0].text, /28 slabs/);
     assert.match(statusRes.content[0].text, /Tier-2 hit rate=90\.0%/);
     assert.match(statusRes.content[0].text, /enabled=false/);
     assert.equal((statusRes.details as Record<string, unknown>).effective_mode, "elastic");
+  } finally {
+    await fx.stop();
+  }
+});
+
+test("Security (MCP07): caller-scoped reaping, fail-closed missing context, owner-only admin reap, and token-free audit logs", async () => {
+  const adminSecret = "copack-super-secret-admin-token-42";
+  const fx = await startLiveCoPackFixture("qos", adminSecret);
+  try {
+    // Plugin A: default secure config (allowAdminReap=false)
+    const gwDefault = new MockOpenClawGateway();
+    copackPlugin.register(
+      gwDefault.createApi({
+        copackUrl: fx.copackUrl,
+        adminToken: adminSecret,
+      }),
+    );
+
+    // Seed two live sessions in copackd
+    await gwDefault.emit("llm_input", { model: "local" }, { sessionKey: "agent:main:main" });
+    await gwDefault.emit("llm_input", { model: "local" }, { sessionKey: "agent:main:subagent:99" });
+
+    // 1. Missing or unknown caller context -> fails closed (no reap tools registered)
+    assert.ok(!gwDefault.resolveTools({}).has("copack_reap_session"));
+    assert.ok(!gwDefault.resolveTools({ sessionKey: "unknown" }).has("copack_reap_session"));
+    assert.ok(!gwDefault.resolveTools({ sessionKey: "   " }).has("copack_reap_session"));
+
+    // 2. Owner session WITHOUT allowAdminReap=true does NOT get copack_admin_reap_session
+    const ownerDefaultTools = gwDefault.resolveTools({
+      sessionKey: "agent:main:main",
+      requesterSenderId: "owner-1",
+      senderIsOwner: true,
+    });
+    assert.ok(ownerDefaultTools.has("copack_reap_session"));
+    assert.ok(!ownerDefaultTools.has("copack_admin_reap_session"));
+
+    // 3. Ordinary subagent cannot reap another session even if passing model-supplied sessionKey
+    const subTools = gwDefault.resolveTools({
+      sessionKey: "agent:main:subagent:99",
+      requesterSenderId: "subagent-worker",
+      senderIsOwner: false,
+    });
+    assert.ok(!subTools.has("copack_admin_reap_session"));
+    const crossAttempt = await subTools
+      .get("copack_reap_session")!
+      .execute("sec-1", { sessionKey: "agent:main:main" });
+    assert.equal((crossAttempt.details as Record<string, unknown>).closed, false);
+    assert.equal((crossAttempt.details as Record<string, unknown>).authorized, false);
+    assert.equal(
+      (crossAttempt.details as Record<string, unknown>).reason,
+      "cross_session_target_rejected",
+    );
+
+    // Confirm victim session `agent:main:main` is still alive in copackd
+    let state = (await (await fetch(`${fx.controlUrl}/_fixture/state`)).json()) as {
+      active_sessions: string[];
+      close_denied_total: number;
+    };
+    assert.ok(state.active_sessions.includes("agent:main:main"));
+    assert.ok(state.active_sessions.includes("agent:main:subagent:99"));
+
+    // 4. Ordinary subagent CAN reap its own invoking session
+    const selfReap = await subTools.get("copack_reap_session")!.execute("sec-2", {});
+    assert.equal((selfReap.details as Record<string, unknown>).closed, true);
+    assert.equal((selfReap.details as Record<string, unknown>).authorized, true);
+    state = (await (await fetch(`${fx.controlUrl}/_fixture/state`)).json()) as typeof state;
+    assert.ok(!state.active_sessions.includes("agent:main:subagent:99"));
+    assert.ok(state.active_sessions.includes("agent:main:main"));
+
+    // 5. Plugin B: allowAdminReap=true, but non-owner still gets NO admin tool; owner WITH valid token CAN reap target
+    const gwAdmin = new MockOpenClawGateway();
+    copackPlugin.register(
+      gwAdmin.createApi({
+        copackUrl: fx.copackUrl,
+        adminToken: adminSecret,
+        allowAdminReap: true,
+      }),
+    );
+    await gwAdmin.emit("llm_input", { model: "local" }, { sessionKey: "agent:main:cron:nightly" });
+
+    // Non-owner NEVER gets copack_admin_reap_session even when allowAdminReap=true
+    const nonOwnerAdminTools = gwAdmin.resolveTools({
+      sessionKey: "agent:main:subagent:99",
+      requesterSenderId: "untrusted-user",
+      senderIsOwner: false,
+    });
+    assert.ok(!nonOwnerAdminTools.has("copack_admin_reap_session"));
+
+    // Owner without adminToken configured gets NO copack_admin_reap_session
+    const gwNoToken = new MockOpenClawGateway();
+    copackPlugin.register(
+      gwNoToken.createApi({
+        copackUrl: fx.copackUrl,
+        allowAdminReap: true,
+      }),
+    );
+    assert.ok(
+      !gwNoToken
+        .resolveTools({ sessionKey: "agent:main:main", senderIsOwner: true })
+        .has("copack_admin_reap_session"),
+    );
+
+    // Explicitly authorized owner CAN cross-session reap `agent:main:cron:nightly`
+    const ownerAdminTools = gwAdmin.resolveTools({
+      sessionKey: "agent:main:main",
+      requesterSenderId: "owner-1",
+      senderIsOwner: true,
+    });
+    assert.ok(ownerAdminTools.has("copack_admin_reap_session"));
+    const adminReap = await ownerAdminTools
+      .get("copack_admin_reap_session")!
+      .execute("sec-3", { sessionKey: "agent:main:cron:nightly" });
+    assert.equal((adminReap.details as Record<string, unknown>).closed, true);
+    assert.equal((adminReap.details as Record<string, unknown>).authorized, true);
+
+    state = (await (await fetch(`${fx.controlUrl}/_fixture/state`)).json()) as typeof state;
+    assert.ok(!state.active_sessions.includes("agent:main:cron:nightly"));
+    assert.ok(state.active_sessions.includes("agent:main:main"));
+
+    // 6. Owner with WRONG admin token is rejected by copackd (server-side enforcement)
+    const gwBadToken = new MockOpenClawGateway();
+    copackPlugin.register(
+      gwBadToken.createApi({
+        copackUrl: fx.copackUrl,
+        adminToken: "wrong-admin-token",
+        allowAdminReap: true,
+      }),
+    );
+    const badOwnerTools = gwBadToken.resolveTools({
+      sessionKey: "agent:main:main",
+      requesterSenderId: "owner-1",
+      senderIsOwner: true,
+    });
+    const deniedReap = await badOwnerTools
+      .get("copack_admin_reap_session")!
+      .execute("sec-4", { sessionKey: "agent:main:subagent:99" });
+    assert.equal((deniedReap.details as Record<string, unknown>).closed, false);
+    assert.equal((deniedReap.details as Record<string, unknown>).authorized, false);
+    assert.equal((deniedReap.details as Record<string, unknown>).status, 401);
+
+    // 7. Audit logs captured caller/invoking/target/decision/result and NEVER leaked adminSecret
+    const allLogs = [...gwDefault.logs, ...gwAdmin.logs, ...gwBadToken.logs].join("\n");
+    assert.match(allLogs, /\[copack-audit\].*cross_session_target_rejected/);
+    assert.match(allLogs, /\[copack-audit\].*authorized_admin_cross_session_reap/);
+    assert.match(allLogs, /\[copack-audit\].*missing_trusted_caller_context/);
+    assert.ok(!allLogs.includes(adminSecret), "Audit logs must NEVER include adminToken!");
+    assert.ok(!allLogs.includes("wrong-admin-token"), "Audit logs must NEVER include secrets!");
   } finally {
     await fx.stop();
   }
