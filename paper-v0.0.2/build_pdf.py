@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Compile vector PDF figures (for pdflatex/Overleaf/arXiv) and two-column paper2/main.pdf.
+"""Compile vector PDF figures (for pdflatex/Overleaf/arXiv) and two-column paper-v0.0.2/main.pdf.
 
 Uses local Google Chrome headless printing to produce crisp vector PDFs with zero
-LaTeX installation required, while keeping paper2/main.tex + paper2/figures/*.pdf
+LaTeX installation required, while keeping paper-v0.0.2/main.tex + paper-v0.0.2/figures/*.pdf
 100% synchronized and ready for Overleaf or TeX Live compilation.
 """
 
@@ -29,7 +29,7 @@ def _find_chrome() -> str:
     for c in CHROME_CANDIDATES:
         if c and Path(c).exists():
             return c
-    raise SystemExit("Google Chrome / Chromium not found; compile paper2/main.tex via pdflatex.")
+    raise SystemExit("Google Chrome / Chromium not found; compile paper-v0.0.2/main.tex via pdflatex.")
 
 
 def _chrome_print(chrome: str, html_path: Path, pdf_path: Path) -> None:

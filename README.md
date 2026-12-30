@@ -26,14 +26,14 @@ copack-agents demo --fast
 ## Papers & Deeper Reading
 
 - **Paper 1 (`v0.0.1`):** *CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents* — [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [PDF](paper-v0.0.1/main.pdf) &middot; [LaTeX](paper-v0.0.1/main.tex) &middot; [GCP results](results/)
-- **Paper 2 (`v0.0.2`):** *Elastic Unified-Memory Co-Packing for Multi-Agent LLM Workloads* — [PDF](paper2/main.pdf) &middot; [LaTeX](paper2/main.tex) &middot; [DGX Spark E1–E5 dataset](results/paper2_dgx_spark/)
+- **Paper 2 (`v0.0.2`):** *Elastic Unified-Memory Co-Packing for Multi-Agent LLM Workloads* — [PDF](paper-v0.0.2/main.pdf) &middot; [LaTeX](paper-v0.0.2/main.tex) &middot; [DGX Spark E1–E6 dataset](results/paper2_dgx_spark/)
 - **Replication & Setup:** [Replication Guide](docs/REPLICATION_GUIDE.md) &middot; [Changelog](CHANGELOG.md)
 
 ---
 
 ## `v0.0.1` vs. `v0.0.2` — What Changed
 
-| Area | `v0.0.1` (Paper 1, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695)) | `v0.0.2` (Paper 2, [paper2/main.pdf](paper2/main.pdf)) |
+| Area | `v0.0.1` (Paper 1, [arXiv:2612.35695](https://arxiv.org/abs/2612.35695)) | `v0.0.2` (Paper 2, [paper-v0.0.2/main.pdf](paper-v0.0.2/main.pdf)) |
 |---|---|---|
 | **Core idea** | Zero-swap dirty-page sandbox freezing (`userfaultfd` + `O_DIRECT` delta paging), `PhaseMapSHM`, `auto_belady` KV eviction, and `vft` deadline queue key | **Bidirectional elastic RAM sharing** between sandboxes and `vLLM`'s offloaded KV cache inside one conserved host RAM pool |
 | **Host RAM boundary** | Static RAM split (sandbox cgroup vs. startup-pinned `vLLM` CPU KV tier) | `BudgetSHM` v2 two-phase shrink-before-grow conservation + `ElasticSlabPool` (`mmap`/`munmap` slabs) + `effective_working_bytes` stripping dead cgroup v2 `inactive_file` |
@@ -48,7 +48,7 @@ copack-agents demo --fast
 
 ## Paper 2 Observed Improvements (Live NVIDIA DGX Spark `GB10`)
 
-Strictly matched total host RAM pools (sandbox cgroup `memory.max` + Tier-1 CPU + Tier-2 Elastic DRAM) on live `vllm/vllm-openai:v0.35.0` ([`results/paper2_dgx_spark/`](results/paper2_dgx_spark/)). Full methodology and ablations are in [paper2/main.pdf](paper2/main.pdf).
+Strictly matched total host RAM pools (sandbox cgroup `memory.max` + Tier-1 CPU + Tier-2 Elastic DRAM) on live `vllm/vllm-openai:v0.35.0` ([`results/paper2_dgx_spark/`](results/paper2_dgx_spark/)). Full methodology and ablations are in [paper-v0.0.2/main.pdf](paper-v0.0.2/main.pdf).
 
 | Experiment | Matched Pool | Baseline | CoPack `v0.0.2` (`Elastic`) | Observed Improvement & Honest Trade-Off |
 |---|---:|---|---|---|
@@ -114,5 +114,5 @@ copack-agents serve --backend-url http://127.0.0.1:8000 --listen-port 8080
 - `copack_agents/` — Elastic slab pool, `BudgetSHM`, `ElasticMemoryOrchestrator`, `PhaseMapSHM`, `vLLM` eviction plugin, `QueuePacingGate`, `copackd`, Firecracker coordinator, CLI & demo.
 - `csrc/` — Four C11 helpers (`uffd_daemon`, `merge_diff`, `pagemap_trim`, `memtouch_vsock`).
 - `benchmarks/` & `scripts/` — DGX Spark density & E1–E5 harnesses, Firecracker/L4 harnesses, GIF generator.
-- `paper-v0.0.1/` & `paper2/` — Paper 1 (`arXiv:2612.35695`) and Paper 2 (`v0.0.2`) LaTeX, figure scripts, and PDFs.
+- `paper-v0.0.1/` & `paper-v0.0.2/` — Paper 1 (`arXiv:2612.35695`) and Paper 2 (`v0.0.2`) LaTeX, figure scripts, and PDFs.
 - `docs/` — [Replication Guide](docs/REPLICATION_GUIDE.md) and animated breathing trace GIF.
