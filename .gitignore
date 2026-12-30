@@ -16,9 +16,8 @@ bin/
 *.o
 *.so
 
-# LaTeX build intermediates of the v0.0.1 report (keep paper-v0.0.1/main.tex,
-# paper-v0.0.1/references.bib, paper-v0.0.1/figures/, paper-v0.0.1/main.pdf).
-# The paper in paper/ has its own .gitignore.
+# LaTeX build intermediates of Paper 1 (v0.0.1) and Paper 2 (v0.0.2)
+# (keep main.tex, references.bib, figures/, main.pdf).
 paper-v0.0.1/*.aux
 paper-v0.0.1/*.bbl
 paper-v0.0.1/*.blg
@@ -28,17 +27,15 @@ paper-v0.0.1/*.log
 paper-v0.0.1/*.out
 paper-v0.0.1/*.synctex.gz
 paper-v0.0.1/*.toc
-# LaTeX build intermediates of the Paper 2 (v0.0.2) report (keep paper2/main.tex,
-# paper2/references.bib, paper2/figures/, paper2/main.pdf).
-paper2/*.aux
-paper2/*.bbl
-paper2/*.blg
-paper2/*.fdb_latexmk
-paper2/*.fls
-paper2/*.log
-paper2/*.out
-paper2/*.synctex.gz
-paper2/*.toc
+paper-v0.0.2/*.aux
+paper-v0.0.2/*.bbl
+paper-v0.0.2/*.blg
+paper-v0.0.2/*.fdb_latexmk
+paper-v0.0.2/*.fls
+paper-v0.0.2/*.log
+paper-v0.0.2/*.out
+paper-v0.0.2/*.synctex.gz
+paper-v0.0.2/*.toc
 
 # OS & editor files
 .DS_Store
@@ -49,6 +46,7 @@ Thumbs.db
 
 # Runtime / benchmark scratch logs & exploratory caches
 results/*.log
+results/**/*.log
 results/*.done
 results/**/*.done
 results/dgx_spark/
