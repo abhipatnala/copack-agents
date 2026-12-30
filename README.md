@@ -27,7 +27,7 @@ copack-agents demo --fast
 
 - **Paper 1 (`v0.0.1`):** *CoPack-Agents: Zero-Swap Memory Reclamation and Phase-Aware KV Scheduling for Co-Located AI Agents* — [arXiv:2612.35695](https://arxiv.org/abs/2612.35695) &middot; [PDF](paper-v0.0.1/main.pdf) &middot; [LaTeX](paper-v0.0.1/main.tex) &middot; [GCP results](results/)
 - **Paper 2 (`v0.0.2`):** *Elastic Unified-Memory Co-Packing for Multi-Agent LLM Workloads* — [PDF](paper2/main.pdf) &middot; [LaTeX](paper2/main.tex) &middot; [DGX Spark E1–E5 dataset](results/paper2_dgx_spark/)
-- **Deep Technical Reference & Replication:** [Full Reference, Setup & Pilot Docs](docs/REFERENCE.md) &middot; [Replication Guide](docs/REPLICATION_GUIDE.md) &middot; [*Freeze and Exit* Manuscript](paper/main.pdf)
+- **Replication & Setup:** [Replication Guide](docs/REPLICATION_GUIDE.md) &middot; [Changelog](CHANGELOG.md)
 
 ---
 
@@ -115,4 +115,4 @@ copack-agents serve --backend-url http://127.0.0.1:8000 --listen-port 8080
 - `csrc/` — Four C11 helpers (`uffd_daemon`, `merge_diff`, `pagemap_trim`, `memtouch_vsock`).
 - `benchmarks/` & `scripts/` — DGX Spark density & E1–E5 harnesses, Firecracker/L4 harnesses, GIF generator.
 - `paper-v0.0.1/` & `paper2/` — Paper 1 (`arXiv:2612.35695`) and Paper 2 (`v0.0.2`) LaTeX, figure scripts, and PDFs.
-- `docs/REFERENCE.md` — Full host setup, `Freeze and Exit` manuscript details, AWS pilots, and result-row schemas.
+- `docs/` — [Replication Guide](docs/REPLICATION_GUIDE.md) and animated breathing trace GIF.

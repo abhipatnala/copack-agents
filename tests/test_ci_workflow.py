@@ -13,7 +13,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 CI = REPO / ".github" / "workflows" / "ci.yml"
 COMPILE_STEP = "Compile-check all Python modules"
-FOLDERS = ("copack_agents", "benchmarks", "analysis", "tests")
+FOLDERS = ("copack_agents", "benchmarks", "tests")
 
 
 def step_script(workflow: str, name: str) -> str:
@@ -49,7 +49,7 @@ class CiWorkflowTest(unittest.TestCase):
             # The workflow runs a step with `bash -e`.
             return subprocess.run(["bash", "-e", "-c", script], cwd=tmp, capture_output=True, text=True, timeout=120)
 
-    def test_compile_step_names_the_four_folders(self) -> None:
+    def test_compile_step_names_the_three_folders(self) -> None:
         script = step_script(self.text, COMPILE_STEP)
         self.assertIn("python3 -m compileall -q " + " ".join(FOLDERS), script)
 

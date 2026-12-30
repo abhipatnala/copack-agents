@@ -1,6 +1,0 @@
-# taken 2026-12-18T23:21:30.090Z procs_in_cgroup=463
-# name            <active_objs> <num_objs> <objsize> <objperslab> <pagesperslab> : tunables <limit> <batchcount> <sharedfactor> : slabdata <active_slabs> <num_slabs> <sharedavail>
-kvm_gmem_inode_cache     28     51    640   51    8 : tunables    0    0    0 : slabdata      1      1      0
-kvm_vcpu             634    636   9344    3    8 : tunables    0    0    0 : slabdata    212    212      0
-kvm_mmu_page_header 136513 136532    184   44    2 : tunables    0    0    0 : slabdata   3103   3103      0
-x86_emulator        1039   1045   2816   11    8 : tunables    0    0    0 : slabdata     95     95      0

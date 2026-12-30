@@ -30,7 +30,7 @@ jobs:
   python-tests:
     name: Python ${{ matrix.python-version }} unit tests & CLI checks
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    timeout-minutes: 20
     strategy:
       matrix:
         python-version: ["3.11", "3.12"]
@@ -53,14 +53,12 @@ jobs:
       - name: Compile-check all Python modules
         # compileall returns 0 for a folder that does not exist, so each folder is checked first.
         run: |
-          for d in copack_agents benchmarks analysis tests; do
+          for d in copack_agents benchmarks tests; do
             [ -d "$d" ] || { echo "missing folder: $d" >&2; exit 1; }
           done
-          python3 -m compileall -q copack_agents benchmarks analysis tests
+          python3 -m compileall -q copack_agents benchmarks tests
       - name: Run unit test suite
         run: python3 -m unittest discover -s tests -v
-      - name: Build the number macros and figures from the tracked results
-        run: python3 -m analysis --results results --out analysis/out
       - name: Verify CLI staging-cliff guard rejects undersized CPU KV buffer
         run: |
           if copack-agents gen-vllm-config --model Qwen/Qwen2.5-Coder-14B-Instruct-AWQ --max-prompt-tokens 24576 --cpu-gb 2.0; then

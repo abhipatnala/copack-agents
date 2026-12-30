@@ -1,7 +1,0 @@
-low 0
-high 0
-max 46914
-oom 68
-oom_kill 2
-oom_group_kill 0
-sock_throttled 0

@@ -1,7 +1,0 @@
-pilot,tier_gib,cpu_buf,ctx_tokens,cold_ms,gpu_hit_ms,reload_ms,speedup_vs_cold,nvme_read_mb,model,vllm_version,torch_version,gpu,driver,host_type,kernel,commit,run_date_utc,runs
-reload,2.0,2.0G_cliff,8192,4381.8,114.9,689.0,6.36,1344.0,Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,0.35.0,2.14.0+cu130,NVIDIA L4,620.70.10,g6.8xlarge,7.0.0-1021-aws,df43d56833c6888fa08ed88415686c9242996a54,2026-12-19,1
-reload,2.0,2.0G_cliff,16384,9067.0,128.3,10153.3,0.89,4032.0,Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,0.35.0,2.14.0+cu130,NVIDIA L4,620.70.10,g6.8xlarge,7.0.0-1021-aws,df43d56833c6888fa08ed88415686c9242996a54,2026-12-19,1
-reload,2.0,2.0G_cliff,24576,14724.6,139.0,15817.8,0.93,4032.0,Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,0.35.0,2.14.0+cu130,NVIDIA L4,620.70.10,g6.8xlarge,7.0.0-1021-aws,df43d56833c6888fa08ed88415686c9242996a54,2026-12-19,1
-reload,6.0,6.0G_fixed,8192,4455.4,114.6,688.2,6.47,1344.0,Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,0.35.0,2.14.0+cu130,NVIDIA L4,620.70.10,g6.8xlarge,7.0.0-1021-aws,df43d56833c6888fa08ed88415686c9242996a54,2026-12-19,1
-reload,6.0,6.0G_fixed,16384,9078.8,124.8,2018.2,4.5,2592.0,Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,0.35.0,2.14.0+cu130,NVIDIA L4,620.70.10,g6.8xlarge,7.0.0-1021-aws,df43d56833c6888fa08ed88415686c9242996a54,2026-12-19,1
-reload,6.0,6.0G_fixed,24576,14703.9,137.5,3439.0,4.28,3840.0,Qwen/Qwen2.5-Coder-14B-Instruct-AWQ,0.35.0,2.14.0+cu130,NVIDIA L4,620.70.10,g6.8xlarge,7.0.0-1021-aws,df43d56833c6888fa08ed88415686c9242996a54,2026-12-19,1

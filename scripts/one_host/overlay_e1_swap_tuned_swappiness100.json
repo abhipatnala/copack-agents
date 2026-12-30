@@ -1,1 +1,0 @@
-{"sandbox_mode": "swap_tuned", "tuned_setting": "swappiness100", "swap_max_mb": 307200, "swap_file_backend": true}

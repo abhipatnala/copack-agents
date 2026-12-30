@@ -4,7 +4,7 @@ BIN_DIR := bin
 
 TEST_HELPERS := $(BIN_DIR)/merge_diff $(BIN_DIR)/uffd_daemon $(BIN_DIR)/pagemap_trim
 
-.PHONY: all build test check analysis figures pdf clean
+.PHONY: all build test check figures pdf clean
 
 all: build
 
@@ -29,14 +29,9 @@ test: $(TEST_HELPERS)
 	python3 -m unittest discover -s tests -v
 
 check: $(TEST_HELPERS)
-	python3 -m compileall -q copack_agents benchmarks analysis tests
+	python3 -m compileall -q copack_agents benchmarks tests
 	python3 -m unittest discover -s tests -v
 
-analysis:
-	python3 -m analysis --results results --out analysis/out --config analysis/contrasts.json --experiment-ids plan/experiment-ids.csv
-
-# figures and pdf build the earlier technical report of v0.0.1 (paper-v0.0.1/).
-# The paper in paper/ has its own build: paper/build.sh, see paper/BUILD.md.
 figures:
 	python3 paper-v0.0.1/generate_figures.py
 	python3 paper2/generate_figures.py
